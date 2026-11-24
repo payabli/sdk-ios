@@ -89,6 +89,7 @@
 		406400000000000000000002 /* TokenServerCodeAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000001 /* TokenServerCodeAnswer.swift */; };
 		406400000000000000000012 /* ActivationCodeEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000011 /* ActivationCodeEntry.swift */; };
 		406400000000000000000022 /* TokenServerActivation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000021 /* TokenServerActivation.swift */; };
+		406400000000000000000052 /* ActivationSheetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000051 /* ActivationSheetViews.swift */; };
 		406400000000000000000003 /* TokenServerCodeAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000001 /* TokenServerCodeAnswer.swift */; };
 		406400000000000000000013 /* ActivationCodeEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000011 /* ActivationCodeEntry.swift */; };
 		406400000000000000000033 /* TokenServerCodeAnswerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000031 /* TokenServerCodeAnswerTests.swift */; };
@@ -238,6 +239,7 @@
 		406400000000000000000001 /* TokenServerCodeAnswer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerCodeAnswer.swift; sourceTree = "<group>"; };
 		406400000000000000000011 /* ActivationCodeEntry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivationCodeEntry.swift; sourceTree = "<group>"; };
 		406400000000000000000021 /* TokenServerActivation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerActivation.swift; sourceTree = "<group>"; };
+		406400000000000000000051 /* ActivationSheetViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivationSheetViews.swift; sourceTree = "<group>"; };
 		406400000000000000000031 /* TokenServerCodeAnswerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerCodeAnswerTests.swift; sourceTree = "<group>"; };
 		406400000000000000000041 /* ActivationCodeEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivationCodeEntryTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB01 /* TokenServerHealth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerHealth.swift; sourceTree = "<group>"; };
@@ -424,6 +426,7 @@
 				406400000000000000000001 /* TokenServerCodeAnswer.swift */,
 				406400000000000000000011 /* ActivationCodeEntry.swift */,
 				406400000000000000000021 /* TokenServerActivation.swift */,
+				406400000000000000000051 /* ActivationSheetViews.swift */,
 			);
 			path = TapToPay;
 			sourceTree = "<group>";
@@ -891,6 +894,7 @@
 				406400000000000000000002 /* TokenServerCodeAnswer.swift in Sources */,
 				406400000000000000000012 /* ActivationCodeEntry.swift in Sources */,
 				406400000000000000000022 /* TokenServerActivation.swift in Sources */,
+				406400000000000000000052 /* ActivationSheetViews.swift in Sources */,
 				A1B2C3D4E5F600000000BB52 /* LoggableError.swift in Sources */,
 				A1B2C3D4E5F600000000AA02 /* DemoCustomerSetting.swift in Sources */,
 				A1B2C3D4E5F600000000AB12 /* QAAmount.swift in Sources */,
