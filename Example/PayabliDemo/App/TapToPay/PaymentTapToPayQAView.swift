@@ -9,11 +9,14 @@ struct PaymentTapToPayQAView: View {
     @EnvironmentObject private var tokenProbes: TokenProbeResults
     @EnvironmentObject private var demoCustomer: DemoCustomerSetting
     @State private var amountText = "1.00"
+    @AppStorage(ConfigurationQAView.activatesAutomaticallyKey) private var activatesAutomatically = true
     @State private var codeEntry = ActivationCodeEntry()
     @State private var enableMessage = ""
     @State private var termsMessage = ""
     @State private var activationMessage = ""
+    @State private var activationPath = ""
     @State private var sheetMessage = ""
+    @State private var handledActivationId: String?
     @State private var chargeMessage = ""
     @State private var closeTransId = ""
     @State private var stateLog: [TapToPayQAStateEntry] = []
@@ -51,7 +54,13 @@ struct PaymentTapToPayQAView: View {
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
             .sheet(isPresented: $isActivationPresented) { activationSheet }
-            .onChange(of: terminal.status, perform: logState)
+            .onChange(of: terminal.status) { status in
+                logState(status)
+                actOnPendingActivation()
+            }
+            // A session that reached pending activation during another operation is acted on once that ends.
+            .onChange(of: isWorking) { _ in actOnPendingActivation() }
+            .onAppear { actOnPendingActivation() }
         }
     }
 
@@ -139,6 +148,8 @@ struct PaymentTapToPayQAView: View {
                     stepOutcome(activationMessage)
                 }
             }
+            // Outside `StepRow`, so the path stays named once the step is done.
+            stepOutcome(activationPath)
 
             configurationProgressSection
 
@@ -436,6 +447,7 @@ struct PaymentTapToPayQAView: View {
         termsMessage = ""
         chargeMessage = ""
         activationMessage = ""
+        activationPath = ""
         activationOutcome = .none
     }
 
@@ -705,6 +717,66 @@ private extension PaymentTapToPayQAView {
             enableMessage = ActionLine.failed(error)
             logEnableFailure(error)
             activationMessage = "✓ Activated. Enabling the terminal failed — see step 2."
+        }
+    }
+
+    /// Acts once on each activation ID the session publishes: with "Activate automatically" on, fetches the code
+    /// and activates; off, reports the ID to the token server and waits for the code in the sheet.
+    func actOnPendingActivation() {
+        guard !isWorking, terminal.status == .pendingActivation, let activationId = terminal.activationId else { return }
+        guard activationId != handledActivationId else {
+            if activationPath.isEmpty { activationPath = "Waiting for the activation code" }
+            return
+        }
+        handledActivationId = activationId
+        if activatesAutomatically {
+            runAutomaticActivation(activationId)
+        } else {
+            runReportActivationId(activationId)
+        }
+    }
+
+    /// Fetches this device's code from the token server and activates with it. Any failure says what failed and
+    /// opens the sheet; nothing is retried.
+    func runAutomaticActivation(_ activationId: String) {
+        activationPath = "Getting the activation code from the token server"
+        isWorking = true
+        Task { @MainActor in
+            defer { isWorking = false }
+            let code: String
+            do {
+                code = try await TokenServerActivation.issueCode(for: activationId)
+            } catch {
+                activationPath = "Waiting for the activation code"
+                activationMessage = "✗ The token server issued no code: \(error.localizedDescription)"
+                sheetMessage = activationMessage
+                isActivationPresented = true
+                return
+            }
+            if let refusal = await activate(code: code) {
+                activationPath = "Waiting for the activation code"
+                sheetMessage = refusal
+                isActivationPresented = true
+                return
+            }
+            activationPath = "Activated automatically from the token server"
+            await enableAfterActivation()
+        }
+    }
+
+    /// Tells the local token server this device's activation ID, so a code requested for the entry point is
+    /// this device's. A failure is reported and blocks nothing.
+    func runReportActivationId(_ activationId: String) {
+        activationPath = "Waiting for the activation code"
+        isWorking = true
+        Task { @MainActor in
+            defer { isWorking = false }
+            do {
+                try await TokenServerActivation.reportId(activationId)
+                activationMessage = "✓ Activation ID reported to the token server"
+            } catch {
+                activationMessage = "✗ The token server did not take the activation ID: \(error.localizedDescription)"
+            }
         }
     }
 
