@@ -86,8 +86,11 @@
 		A1B2C3D4E5F600000000BB72 /* TokenHostOverride.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000BB71 /* TokenHostOverride.swift */; };
 		A1B2C3D4E5F600000000BB73 /* TokenHostOverride.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000BB71 /* TokenHostOverride.swift */; };
 		A1B2C3D4E5F600000000BB82 /* TokenHostOverrideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000BB81 /* TokenHostOverrideTests.swift */; };
+		406400000000000000000002 /* TokenServerCodeAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000001 /* TokenServerCodeAnswer.swift */; };
 		406400000000000000000012 /* ActivationCodeEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000011 /* ActivationCodeEntry.swift */; };
+		406400000000000000000003 /* TokenServerCodeAnswer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000001 /* TokenServerCodeAnswer.swift */; };
 		406400000000000000000013 /* ActivationCodeEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000011 /* ActivationCodeEntry.swift */; };
+		406400000000000000000033 /* TokenServerCodeAnswerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000031 /* TokenServerCodeAnswerTests.swift */; };
 		406400000000000000000043 /* ActivationCodeEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000041 /* ActivationCodeEntryTests.swift */; };
 		A1B2C3D4E5F600000000BB42 /* EntryPointLookupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000BB41 /* EntryPointLookupTests.swift */; };
 		A1B2C3D4E5F60000000000F3 /* TokenProbeResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60000000000F1 /* TokenProbeResults.swift */; };
@@ -231,7 +234,9 @@
 		A1B2C3D4E5F600000000BB41 /* EntryPointLookupTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = EntryPointLookupTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB71 /* TokenHostOverride.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenHostOverride.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB81 /* TokenHostOverrideTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenHostOverrideTests.swift; sourceTree = "<group>"; };
+		406400000000000000000001 /* TokenServerCodeAnswer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerCodeAnswer.swift; sourceTree = "<group>"; };
 		406400000000000000000011 /* ActivationCodeEntry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivationCodeEntry.swift; sourceTree = "<group>"; };
+		406400000000000000000031 /* TokenServerCodeAnswerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerCodeAnswerTests.swift; sourceTree = "<group>"; };
 		406400000000000000000041 /* ActivationCodeEntryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ActivationCodeEntryTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB01 /* TokenServerHealth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerHealth.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB11 /* TokenServerHealthTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerHealthTests.swift; sourceTree = "<group>"; };
@@ -414,6 +419,7 @@
 				A1B2C3D4E5F60000000000A1 /* PaymentTapToPayQAView.swift */,
 				A1B2C3D4E5F60000000000B1 /* TapToPayPreflight.swift */,
 				D10000000000000000000006 /* TerminalReadinessView.swift */,
+				406400000000000000000001 /* TokenServerCodeAnswer.swift */,
 				406400000000000000000011 /* ActivationCodeEntry.swift */,
 			);
 			path = TapToPay;
@@ -545,6 +551,7 @@
 				A1B2C3D4E5F600000000BB11 /* TokenServerHealthTests.swift */,
 				A1B2C3D4E5F600000000BB41 /* EntryPointLookupTests.swift */,
 				A1B2C3D4E5F600000000BB81 /* TokenHostOverrideTests.swift */,
+				406400000000000000000031 /* TokenServerCodeAnswerTests.swift */,
 				406400000000000000000041 /* ActivationCodeEntryTests.swift */,
 				A1B2C3D4E5F600000000AC11 /* QAAmountTests.swift */,
 				5DC0000000000000000E0011 /* AmountEntryTests.swift */,
@@ -817,7 +824,9 @@
 				A1B2C3D4E5F600000000BB42 /* EntryPointLookupTests.swift in Sources */,
 				A1B2C3D4E5F600000000BB73 /* TokenHostOverride.swift in Sources */,
 				A1B2C3D4E5F600000000BB82 /* TokenHostOverrideTests.swift in Sources */,
+				406400000000000000000003 /* TokenServerCodeAnswer.swift in Sources */,
 				406400000000000000000013 /* ActivationCodeEntry.swift in Sources */,
+				406400000000000000000033 /* TokenServerCodeAnswerTests.swift in Sources */,
 				406400000000000000000043 /* ActivationCodeEntryTests.swift in Sources */,
 				A1B2C3D4E5F600000000AC02 /* QAIdentityTests.swift in Sources */,
 				A1B2C3D4E5F600000000AC12 /* QAAmountTests.swift in Sources */,
@@ -876,6 +885,7 @@
 				A1B2C3D4E5F600000000BB02 /* TokenServerHealth.swift in Sources */,
 				A1B2C3D4E5F600000000BB32 /* EntryPointLookup.swift in Sources */,
 				A1B2C3D4E5F600000000BB72 /* TokenHostOverride.swift in Sources */,
+				406400000000000000000002 /* TokenServerCodeAnswer.swift in Sources */,
 				406400000000000000000012 /* ActivationCodeEntry.swift in Sources */,
 				A1B2C3D4E5F600000000BB52 /* LoggableError.swift in Sources */,
 				A1B2C3D4E5F600000000AA02 /* DemoCustomerSetting.swift in Sources */,
