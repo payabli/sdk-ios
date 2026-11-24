@@ -16,11 +16,14 @@ struct ConfigurationQAView: View {
     @EnvironmentObject private var tokenProbes: TokenProbeResults
     @EnvironmentObject private var demoCustomer: DemoCustomerSetting
     @AppStorage(Self.showsSimpleCaptureKey) private var showsSimpleCapture = false
+    @AppStorage(Self.activatesAutomaticallyKey) private var activatesAutomatically = true
     @State private var healthCheckText = ""
     @State private var isWorking = false
     @State private var deviceId = SupportDeviceId.reading
 
     static let showsSimpleCaptureKey = "showsSimpleCapture"
+    /// Whether the Tap to Pay screen fetches the activation code from the token server and activates by itself.
+    static let activatesAutomaticallyKey = "activatesAutomatically"
 
     var body: some View {
         NavigationStack {
@@ -159,6 +162,20 @@ struct ConfigurationQAView: View {
                     + "A paypoint with custom identifiers rejects a sale that names nobody."
                     : "Charging names nobody, for a paypoint with no custom identifiers, and "
                     + "records no customer. A paypoint that has them rejects the sale."
+            )
+            .font(.caption)
+            .foregroundColor(.payabliOnSurfaceVariant)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Toggle("Activate automatically", isOn: $activatesAutomatically)
+                .font(.subheadline)
+            Text(
+                activatesAutomatically
+                    ? "A device waiting for activation gets its code from the token server, standing in for "
+                    + "the merchant's backend, and activates with no typing. In production the code reaches "
+                    + "the merchant out of band."
+                    : "A device waiting for activation reports its activation ID to the token server and "
+                    + "asks for the code in a sheet, as a merchant would type it."
             )
             .font(.caption)
             .foregroundColor(.payabliOnSurfaceVariant)
