@@ -36,6 +36,8 @@ Start the server:
 node server.mjs
 ```
 
+Run its tests with `npm test`, which needs no `.env` and no network.
+
 By default the server binds only to `127.0.0.1`. Keep that default when testing
 in Simulator so local credentials and returned access tokens are not exposed on
 your LAN. The server authenticates no caller: a request with no `Origin` header
@@ -304,10 +306,26 @@ share one serial.
 A host app reads the id from the session state, `.pendingActivation(activationId:)`,
 and sends it here as `deviceId`. The sample app shows it on the activation sheet.
 
-With no `deviceId`, the server uses the newest pending device. `resolvedFrom`
-reports which path was used: `request`, `onlyPendingDevice`, or
-`newestOf<count>Pending` — the count is in the value, so `newestOf8Pending`
-tells you the choice was made from eight candidates and is worth checking.
+An app can report its activation ID first, so a request with no `deviceId`
+still names exactly that device:
+
+```bash
+curl -X POST http://127.0.0.1:8787/payabli/activation-id \
+  -H 'Content-Type: application/json' \
+  -d '{"deviceId":"4da924ef-..."}'
+```
+
+The server keeps the latest reported ID per entry point, in memory only, and
+answers `204`. `entry` defaults as it does for the activation code; a request
+with no `deviceId` answers `400`. The sample app reports its ID when
+**Activate automatically** is off, before it shows the activation sheet.
+
+With no `deviceId`, the server uses the ID reported for the entry point, and
+otherwise the newest pending device. `resolvedFrom` reports which path was
+used: `request`, `reported`, `onlyPendingDevice`, or `newestOf<count>Pending` —
+the count is in the value, so `newestOf8Pending` tells you the choice was made
+from eight candidates and is worth checking. A reported device whose challenge
+is declined answers the decline; it never falls back to another device.
 
 Device listing uses `/Cloud/list`.
 
@@ -332,6 +350,7 @@ can request one and how it reaches the user.
 | `POST /payabli/exchange-token` | `{ "accessToken": "...", "upstreamStatus": 200, "source": "credential-exchange" }` |
 | `GET \| POST /payabli/devices` | `{ "entry": "...", "devices": [ … ] }` |
 | `POST /payabli/activation-code` | `{ "code": "123456", "expiresAt": "...", "alreadyIssued": false, … }` |
+| `POST /payabli/activation-id` | `204`, no body. Takes `{ "entry"?: "...", "deviceId": "..." }` |
 
 The token shape is what the app's access-token callbacks expect. The two device
 endpoints exist so device setup can be scripted; a production backend decides

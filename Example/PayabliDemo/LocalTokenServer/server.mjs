@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 
+import { reportActivationId } from "./lib/activation-ids.mjs";
 import { listTapToPayDevices, requestActivationCode } from "./lib/card-present.mjs";
 import { LocalTokenServerError, publicErrorMessage, redactSensitiveText } from "./lib/errors.mjs";
 import { readJsonBody, sendJson, setCorsHeaders } from "./lib/http.mjs";
@@ -88,6 +89,14 @@ async function handleRequest(req, res) {
     return;
   }
 
+  if (url.pathname === "/payabli/activation-id" && req.method === "POST") {
+    const body = await readJsonBody(req);
+    reportActivationId(stringValue(body.entry) || defaultEntry, stringValue(body.deviceId));
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
   sendJson(res, 404, { error: "Not found" });
 }
 
@@ -103,6 +112,7 @@ server.listen(port, bindHost, () => {
   console.log(`Access token endpoint: http://${bindHost}:${port}/payabli/access-token`);
   console.log(`Tap to Pay devices:    http://${bindHost}:${port}/payabli/devices`);
   console.log(`Activation code:       http://${bindHost}:${port}/payabli/activation-code`);
+  console.log(`Activation ID report:  http://${bindHost}:${port}/payabli/activation-id`);
   if (!defaultEntry) {
     console.log("PAYABLI_ENTRY is not set; pass entry in the request body for the Tap to Pay endpoints.");
   }
