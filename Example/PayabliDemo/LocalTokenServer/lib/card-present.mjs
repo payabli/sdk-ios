@@ -1,5 +1,6 @@
 // The Tap to Pay device list and the activation challenge.
 
+import { chooseDevice, reportedActivationId } from "./activation-ids.mjs";
 import { LocalTokenServerError } from "./errors.mjs";
 import { defaultEntry, envFilePath, stringValue } from "./settings.mjs";
 import { payabliApi } from "./payabli-api.mjs";
@@ -101,27 +102,29 @@ export async function requestActivationCode(options = {}) {
     );
   }
 
-  let deviceId = stringValue(options.deviceId);
-  let resolvedFrom = "request";
+  const requested = stringValue(options.deviceId);
+  const reported = reportedActivationId(entry);
 
   // A serial number is the app's identifierForVendor and is shared by every
   // record a reinstall leaves behind, so it cannot pick one device out. Only a
   // deviceId does. Falling back to the newest pending device is a convenience
-  // for a single-device QA setup, and reports itself as such.
-  if (!deviceId) {
+  // for a single-device QA setup, and reports itself as such. A reported device
+  // that is declined answers the decline rather than falling back to another.
+  let pending = [];
+  if (!requested && !reported) {
     const { devices } = await listTapToPayDevices(entry, options);
-    const pending = devices.filter((device) => device.deviceStatus === DEVICE_STATUS_PENDING);
-
-    if (pending.length === 0) {
-      throw new LocalTokenServerError(
-        404,
-        `No pending Tap to Pay devices on ${entry}. Pass deviceId to target a specific device.`
-      );
-    }
-
-    deviceId = stringValue(pending[0].deviceId);
-    resolvedFrom = pending.length === 1 ? "onlyPendingDevice" : `newestOf${pending.length}Pending`;
+    pending = devices.filter((device) => device.deviceStatus === DEVICE_STATUS_PENDING);
   }
+
+  const choice = chooseDevice({ requested, reported, pending });
+  if (!choice) {
+    throw new LocalTokenServerError(
+      404,
+      `No pending Tap to Pay devices on ${entry}. Pass deviceId to target a specific device.`
+    );
+  }
+  const deviceId = stringValue(choice.deviceId);
+  const { resolvedFrom } = choice;
 
   const payload = await payabliApi("/v2/device/taptopay/activate/challenge", {
     method: "POST",
