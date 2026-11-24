@@ -710,41 +710,10 @@ private extension PaymentTapToPayQAView {
         Task { @MainActor in
             defer { isWorking = false }
             do {
-                activationCode = try await TokenServerActivationCode.issue(for: activationId)
+                activationCode = try await TokenServerActivation.issueCode(for: activationId)
             } catch {
                 codeFetchMessage = "✗ The token server issued no code: \(error.localizedDescription)"
             }
-        }
-    }
-}
-
-/// The local token server's activation code for a pending device.
-private enum TokenServerActivationCode {
-    /// - Parameter deviceId: the device's `activationId`.
-    /// - Returns: the code the token server issued.
-    /// - Throws: a transport error, or ``Refusal`` carrying the server's `detail` when the answer carries no code.
-    static func issue(for deviceId: String) async throws -> String {
-        var request = URLRequest(url: DemoConfiguration.TokenServer.activationCodeURL, timeoutInterval: 60)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: ["entry": DemoConfiguration.entryPoint, "deviceId": deviceId]
-        )
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard (200 ..< 300).contains(status), let code = body?["code"] as? String, !code.isEmpty else {
-            let detail = body?["detail"] as? String ?? body?["error"] as? String
-            throw Refusal(message: "HTTP \(status)" + (detail.map { ": \($0)" } ?? ""))
-        }
-        return code
-    }
-
-    /// The token server's answer when it issued no code.
-    struct Refusal: LocalizedError {
-        let message: String
-        var errorDescription: String? {
-            message
         }
     }
 }
