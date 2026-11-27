@@ -7,12 +7,8 @@ import Foundation
 package enum ReaderFailureKind: String, Sendable {
     /// The reader holds no usable session, and only arming it again fixes that.
     case sessionUnusable = "session_unusable"
-    /// The handset has no contactless radio the reader can use.
-    case contactlessUnavailable = "contactless_unavailable"
     /// The contactless radio is switched off.
     case contactlessDisabled = "contactless_disabled"
-    /// The reader did not answer inside the time it was given.
-    case timedOut = "timed_out"
     /// The vendor refused this handset, with a code whose meaning it states.
     case deviceDenied = "device_denied"
     /// The vendor refused this handset with a code whose meaning it has not stated.
