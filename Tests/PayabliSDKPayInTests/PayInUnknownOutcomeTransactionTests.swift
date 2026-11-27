@@ -130,4 +130,59 @@ final class PayInUnknownOutcomeTransactionTests: XCTestCase {
         }
         XCTAssertNil(unsettled.paymentTransId)
     }
+
+    func testADuplicatePaymentNamesTheEarlierPaymentAndStaysAConflict() async {
+        let unsettled = await Self.unsettled(
+            answering: #"{"isSuccess":false,"responseText":"Duplicate","responseData":{"referenceId":" 101-first ","resultCode":3}}"#,
+            status: 409
+        )
+
+        XCTAssertEqual(unsettled?.type, .conflict)
+        XCTAssertEqual(unsettled?.paymentTransId, "101-first")
+    }
+
+    func testTheIdempotencyChecksConflictNamesNoTransaction() async {
+        let unsettled = await Self.unsettled(answering: "Duplicated idempotencyKey: reserved-dup", status: 409)
+
+        XCTAssertEqual(unsettled?.type, .conflict)
+        XCTAssertNil(unsettled?.paymentTransId)
+    }
+
+    func testAReferenceIdIsReadUnderItsExactSpellingOnly() async {
+        let unsettled = await Self.unsettled(
+            answering: #"{"isSuccess":false,"responseData":{"ReferenceId":"101-first"}}"#,
+            status: 409
+        )
+
+        XCTAssertNil(unsettled?.paymentTransId)
+    }
+
+    func testAnAnswerNamingBothKeepsThePaymentTransId() async {
+        let unsettled = await Self.unsettled(
+            answering: #"{"code":"E9999","data":{"paymentTransId":"101-v2"},"responseData":{"referenceId":"101-v1"}}"#,
+            status: 500
+        )
+
+        XCTAssertEqual(unsettled?.paymentTransId, "101-v2")
+    }
+
+    /// The unsettled outcome a capture answered with `body` at `status` reports, or nil after failing the test.
+    ///
+    /// - Parameter body: the answer's body.
+    /// - Parameter status: the answer's HTTP status.
+    /// - Returns: the outcome a host receives.
+    private static func unsettled(answering body: String, status: Int) async -> PayabliPayInError.Unsettled? {
+        let flow = PayInFixture.makeFlow(
+            transport: RecordingIdempotencyTransport(body: Data(body.utf8), status: status),
+            key: "reserved-\(status)"
+        )
+
+        let failure = await PayInFixture.failure(from: { _ = try await flow.capture(PayInFixture.request()) })
+
+        guard let unsettled = failure as? PayabliPayInError.Unsettled else {
+            XCTFail("expected Unsettled, got \(failure)")
+            return nil
+        }
+        return unsettled
+    }
 }

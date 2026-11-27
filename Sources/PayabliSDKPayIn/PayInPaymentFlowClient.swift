@@ -391,8 +391,9 @@ final class PayInPaymentFlowClient: Sendable {
         }
     }
 
-    /// The `data.paymentTransId` an answer that left the outcome open names, if any. Only that field is
-    /// decoded, so an answer that could not otherwise be read still names its transaction.
+    /// The transaction a failed answer names: `data.paymentTransId`, else the older body's `responseData.referenceId`,
+    /// which a duplicate-payment refusal uses for the earlier payment. Only those fields are decoded, so an answer that
+    /// could not otherwise be read still names its transaction.
     ///
     /// - Parameter answer: the answer the failed send got, nil when there was none.
     /// - Returns: the transaction the answer names, trimmed, or nil when it names none.
@@ -400,6 +401,7 @@ final class PayInPaymentFlowClient: Sendable {
         guard let answer else { return nil }
         let decoded = try? JSONDecoder().decode(NamedTransaction.self, from: answer.body)
         return decoded?.data?.paymentTransId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
+            ?? decoded?.responseData?.referenceId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
     }
 
     private func decodeResult(from response: PayabliResponse) throws -> PayabliPayInResult {
@@ -409,7 +411,11 @@ final class PayInPaymentFlowClient: Sendable {
         let transaction = Self.namedTransaction(in: response)
         // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
         if let code = fraudBlockCode(of: response) {
-            throw PayabliPayInError.Refused(failure: Self.fraudBlock(code, answeredBy: response).naming(transaction))
+            throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
+        }
+        // Before the status: a code that leaves the outcome open decides at any status, since the payment may have been taken.
+        if let code = serviceCode(of: response), PayabliPayInError.ServiceError.openOutcome(code: code) != nil {
+            throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
         // First, because the envelope decodes this body too and keeps none of the fields it names.
         if response.statusCode == 400 {
@@ -451,12 +457,12 @@ final class PayInPaymentFlowClient: Sendable {
             : PayabliPayInError.ServiceError(failure: failure)
     }
 
-    /// The refusal a fraud block describes.
+    /// The failure an answer whose code decides it describes.
     ///
-    /// - Parameter code: the block's code, as the body named it.
+    /// - Parameter code: the code, as the body named it.
     /// - Parameter response: the answer carrying it.
     /// - Returns: the failure as the envelope reads it, or one carrying only the code and status when it can't be read.
-    private static func fraudBlock(_ code: String, answeredBy response: PayabliResponse) -> PayabliPayInFailure {
+    private static func failure(coded code: String, answeredBy response: PayabliResponse) -> PayabliPayInFailure {
         let envelope = try? JSONDecoder().decode(PayInPaymentFlowFailureEnvelope.self, from: response.body)
         return envelope?.failure(httpStatusCode: response.statusCode)
             ?? PayabliPayInFailure(code: code, httpStatusCode: response.statusCode)
@@ -503,13 +509,29 @@ private extension PayabliPayInFailure {
 /// The status the service answers a declined payment or authorization with.
 private let declinedStatus = 402
 
-/// The one field an unknown outcome keeps from the answer.
+/// The fields a failed answer names its transaction in, each decoded on its own so a malformed one costs only itself.
 private struct NamedTransaction: Decodable {
     struct Payload: Decodable {
         let paymentTransId: String?
     }
 
+    struct OlderPayload: Decodable {
+        let referenceId: String?
+    }
+
     let data: Payload?
+    let responseData: OlderPayload?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        data = try? c.decodeIfPresent(Payload.self, forKey: .data)
+        responseData = try? c.decodeIfPresent(OlderPayload.self, forKey: .responseData)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case responseData
+    }
 }
 
 /// A 409 whose body is not a JSON object, which only the check that refuses a key it has already seen sends.

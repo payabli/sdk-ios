@@ -73,7 +73,7 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
             )
         }
 
-        /// What a described failure amounts to: a `402` whose code leaves the outcome open, then a `D` code (a
+        /// What a described failure amounts to: a code that leaves the outcome open, at any status, then a `D` code (a
         /// money-moving route answers `200` with the outcome in the body), then the envelope's status, else the
         /// transport's, through ``mapPayabliHTTPError``, the one place a status becomes a classification.
         ///
@@ -101,13 +101,20 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
             }
         }
 
-        /// The open outcome a declined status's code reports instead of a decline: the payment may have been taken.
+        /// The open outcome a failure's code reports, whatever status carries it: the payment may have been taken.
         ///
         /// - Parameter failure: the failed attempt as the envelope read it.
-        /// - Returns: `.unknown` or `.serverError` for a `402` whose code leaves the outcome open; otherwise nil.
+        /// - Returns: `.unknown` or `.serverError` when its code leaves the outcome open; otherwise nil.
         static func openOutcome(of failure: PayabliPayInFailure) -> PayabliErrorType? {
-            guard failure.httpStatusCode == 402, let code = failure.code else { return nil }
-            return openOutcomeCodes[code]
+            failure.code.flatMap(openOutcome(code:))
+        }
+
+        /// The open outcome a service code reports.
+        ///
+        /// - Parameter code: the code exactly as the service wrote it.
+        /// - Returns: `.unknown` for `E9060`, `.serverError` for `E9999`; otherwise nil.
+        static func openOutcome(code: String) -> PayabliErrorType? {
+            openOutcomeCodes[code]
         }
     }
 

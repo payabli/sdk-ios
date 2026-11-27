@@ -404,9 +404,65 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(payabli.rawCode, "9001")
     }
 
+    func testAnOpenCodeLeavesTheOutcomeOpenOnEveryMoneyRouteWhateverTheStatus() async throws {
+        let codes: [(code: String, type: PayabliErrorType)] = [("E9060", .unknown), ("E9999", .serverError)]
+        let routes = ["capture", "authorize", "captureAuthorized", "void"]
+        for answer in codes {
+            for status in [400, 424, 500] {
+                for route in routes {
+                    let label = "\(answer.code) \(status) \(route)"
+                    let body = #"{"code":"\#(answer.code)","reason":"Timeout threshold with processor exceeded.","#
+                        + #""explanation":"Transaction may have been successful on processor.","data":{"paymentTransId":"trans-open"}}"#
+                    let transport = RecordingIdempotencyTransport(body: Data(body.utf8), status: status)
+                    let flow = PayInFixture.makeFlow(transport: transport, key: "k-\(label)")
+
+                    let error = await PayInFixture.failure(from: { try await Self.send(route, on: flow) })
+
+                    let unsettled = try XCTUnwrap(error as? PayabliPayInError.Unsettled, "\(label): got \(error)")
+                    XCTAssertEqual(unsettled.type, answer.type, label)
+                    XCTAssertEqual(unsettled.httpStatus, status, label)
+                    XCTAssertEqual(unsettled.rawCode, answer.code, label)
+                    XCTAssertEqual(unsettled.paymentTransId, "trans-open", label)
+                    XCTAssertEqual(RedactedCause.simpleName(unsettled.redactedCause.originalType), "ServiceError", label)
+                }
+            }
+        }
+    }
+
+    func testA400WhoseCodeDoesNotLeaveTheOutcomeOpenIsStillAValidationRefusal() async throws {
+        let body = #"{"code":"E9001","reason":"Invalid entry point","data":{"paymentTransId":"trans-x"}}"#
+        let flow = PayInFixture.makeFlow(transport: RecordingIdempotencyTransport(body: Data(body.utf8), status: 400), key: "k-e9001")
+
+        let error = await PayInFixture.failure(from: { _ = try await flow.capture(PayInFixture.request(cardOnly: true)) })
+
+        XCTAssertNil(error as? PayabliPayInError.Unsettled, "got \(error)")
+        let payabli = try XCTUnwrap(error as? any PayabliError)
+        XCTAssertEqual(payabli.type, .validation)
+        XCTAssertEqual(payabli.rawCode, "E9001")
+    }
+
     // MARK: - Fixtures
 
     private static let request = PayInFixture.request(cardOnly: true)
+
+    /// Sends one money route through the facade.
+    ///
+    /// - Parameter route: `capture`, `authorize`, `captureAuthorized` or `void`.
+    /// - Parameter flow: the facade to send it on.
+    private static func send(_ route: String, on flow: PayabliPayIn) async throws {
+        switch route {
+        case "capture":
+            _ = try await flow.capture(PayInFixture.request(cardOnly: true))
+        case "authorize":
+            _ = try await flow.authorize(PayInFixture.request(cardOnly: true))
+        case "captureAuthorized":
+            _ = try await flow.captureAuthorizedTransaction(
+                PayabliPayInAuthorizedRequest(transId: "t-auth", paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10))
+            )
+        default:
+            _ = try await flow.voidTransaction("t-void")
+        }
+    }
 
     private static let card = PayabliPayInCardData(
         cardNumber: "4111 1111 1111 1111",
