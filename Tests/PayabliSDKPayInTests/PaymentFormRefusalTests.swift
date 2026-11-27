@@ -13,16 +13,16 @@ final class PaymentFormRefusalTests: XCTestCase {
         let transport = RecordingTransport()
         let viewModel = form(
             on: transport,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 1.00, currency: .usd),
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 0, currency: .usd),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         fillCard(viewModel)
 
         do {
             _ = try await viewModel.submit()
-            XCTFail("a fee equal to the total is refused")
+            XCTFail("a total of zero is refused")
         } catch let refusal as PayabliPayInError.InvalidInput {
-            XCTAssertEqual(refusal.reason, "Service fee and surcharge must be less than the total amount.")
+            XCTAssertEqual(refusal.reason, "Total amount must be greater than 0.")
             XCTAssertEqual(refusal.field, "paymentDetails.totalAmount")
         }
         let requests = await transport.requests
@@ -57,7 +57,7 @@ final class PaymentFormRefusalTests: XCTestCase {
     func testAnAmountRefusalKeepsTheBankFields() async throws {
         let viewModel = form(
             on: RecordingTransport(),
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 0.30, surchargeFee: 0.50, currency: .usd),
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 0.30, surchargeFee: -0.50, currency: .usd),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.bankAccount], defaultMethod: .bankAccount)
         )
         viewModel.accountHolder = "Jane Business"
@@ -66,7 +66,7 @@ final class PaymentFormRefusalTests: XCTestCase {
 
         do {
             _ = try await viewModel.submit()
-            XCTFail("a surcharge above the total is refused")
+            XCTFail("a negative surcharge is refused")
         } catch is PayabliPayInError.InvalidInput {}
         XCTAssertEqual(viewModel.routingNumber, "123456780")
         XCTAssertEqual(viewModel.accountNumber, "1111111111")
@@ -93,6 +93,37 @@ final class PaymentFormRefusalTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
         XCTAssertEqual(viewModel.cardNumber.filter(\.isNumber), "4111111111111111")
         XCTAssertEqual(viewModel.cardCvv, "999")
+    }
+
+    func testFeesThatReachTheTotalAreSentAsSuppliedAndStillDrawTheirRows() async throws {
+        let transport = RecordingTransport()
+        let paymentDetails = PayabliPayInPaymentDetails(
+            totalAmount: 1.00,
+            serviceFee: 0.60,
+            surchargeFee: 0.40,
+            currency: .usd
+        )
+        let configuration = PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
+        let viewModel = form(on: transport, paymentDetails: paymentDetails, configuration: configuration)
+        fillCard(viewModel)
+
+        do {
+            _ = try await viewModel.submit()
+            XCTFail("the send fails")
+        } catch let refusal as PayabliPayInError.InvalidInput {
+            XCTFail("refused on the device: \(refusal.reason)")
+        } catch {}
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.body)) as? [String: Any])
+        let sent = try XCTUnwrap(body["paymentDetails"] as? [String: Any])
+        XCTAssertEqual((sent["totalAmount"] as? NSNumber)?.decimalValue, Decimal(string: "1"))
+        XCTAssertEqual((sent["serviceFee"] as? NSNumber)?.decimalValue, Decimal(string: "0.6"))
+        XCTAssertEqual((sent["surchargeFee"] as? NSNumber)?.decimalValue, Decimal(string: "0.4"))
+
+        let summary = PayInSummaryPlacement.place(configuration.cardSections, paymentDetails: paymentDetails).last
+        XCTAssertEqual(summary?.rows.map(\.field), [.serviceFee, .surchargeFee])
+        XCTAssertEqual(summary?.total, Decimal(string: "1"))
     }
 
     func testAFailureAfterSendingClearsTheCardFields() async throws {

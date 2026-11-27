@@ -32,10 +32,8 @@ extension PayabliPayInPaymentMethod {
 }
 
 extension PayabliPayInPaymentDetails {
-    /// Each amount is checked as it is sent, at two places, so a total of `0.001`, sent as `0.00`, is refused.
-    ///
-    /// A negative surcharge, or a service fee and surcharge that together reach the total, cannot be charged,
-    /// so it is refused before sending, from the form and from a direct call.
+    /// Each amount is checked on its own, as it is sent, at two places, so a total of `0.001`, sent as `0.00`, is
+    /// refused. A negative fee or surcharge is refused before sending, from the form and from a direct call.
     func validate() throws {
         guard let total = PayInAmount.sendable(totalAmount) else {
             throw PayabliPayInError.InvalidInput(field: PayInFieldPath.totalAmount, reason: "Total amount is out of range.")
@@ -58,13 +56,6 @@ extension PayabliPayInPaymentDetails {
             guard surcharge >= 0 else {
                 throw PayabliPayInError.InvalidInput(field: PayInFieldPath.surchargeFee, reason: "Surcharge cannot be negative.")
             }
-        }
-        let fees = (serviceFee.flatMap(PayInAmount.sendable) ?? 0) + (surchargeFee.flatMap(PayInAmount.sendable) ?? 0)
-        guard fees < total else {
-            throw PayabliPayInError.InvalidInput(
-                field: PayInFieldPath.totalAmount,
-                reason: "Service fee and surcharge must be less than the total amount."
-            )
         }
     }
 }

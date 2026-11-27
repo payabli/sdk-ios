@@ -58,29 +58,16 @@ final class PaymentDetailsValidationTests: XCTestCase {
         XCTAssertNil(refusal(PayabliPayInPaymentDetails(totalAmount: 12.34, surchargeFee: 0)))
     }
 
-    func testASurchargeAboveTheTotalIsRefused() {
-        XCTAssertEqual(
-            refusal(PayabliPayInPaymentDetails(totalAmount: 0.30, surchargeFee: 0.50)),
-            "Service fee and surcharge must be less than the total amount."
-        )
-    }
-
-    func testAServiceFeeEqualToTheTotalIsRefused() {
-        XCTAssertEqual(
-            refusal(PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 1.00)),
-            "Service fee and surcharge must be less than the total amount."
-        )
-    }
-
-    func testAFeeAndSurchargeACentBelowTheTotalAreAccepted() {
-        XCTAssertNil(refusal(PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 0.50, surchargeFee: 0.49)))
-    }
-
-    func testFeesAreComparedWithTheTotalAtTheTwoPlacesSent() {
-        XCTAssertEqual(
-            refusal(PayabliPayInPaymentDetails(totalAmount: 1.004, serviceFee: 0.5, surchargeFee: 0.5)),
-            "Service fee and surcharge must be less than the total amount."
-        )
+    func testFeesThatReachOrPassTheTotalAreNotRefused() {
+        let reaching = [
+            PayabliPayInPaymentDetails(totalAmount: 0.30, surchargeFee: 0.50),
+            PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 1.00),
+            PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 0.60, surchargeFee: 0.40),
+            PayabliPayInPaymentDetails(totalAmount: 1.004, serviceFee: 0.5, surchargeFee: 0.5)
+        ]
+        for paymentDetails in reaching {
+            XCTAssertNil(refusal(paymentDetails), "\(paymentDetails)")
+        }
     }
 
     func testAdditionalDataIsSentAsTheHostGaveItWhateverItsKeysAreCalled() throws {

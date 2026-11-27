@@ -215,14 +215,13 @@ code is `Billing postal code`.
 ## Payment Summary
 
 Capture and authorize forms include a non-editable payment summary section,
-drawn from `PayabliPayInPaymentDetails`. A fee or surcharge sent as something
-other than zero gets its own row, an Amount row shows the total less the fee
-and the surcharge beside either one, and Total, what the payment charges, ends the summary
-whenever it is not zero. With a $1.00 total and a $0.10 fee it reads:
+drawn from `PayabliPayInPaymentDetails`. Each row shows a figure as you supplied
+it: a fee or surcharge sent as something other than zero gets its own row, and
+Total, what the payment charges, ends the summary whenever it is not zero. With a
+$1.00 total and a $0.10 fee it reads:
 
 | Label | Figure |
 | --- | --- |
-| Amount | $0.90 |
 | Fee | $0.10 |
 | Total | $1.00 |
 

@@ -771,7 +771,7 @@ let sheetConfiguration = PayabliPayInSheetConfiguration(
 
 | Field | Description |
 | --- | --- |
-| `totalAmount` | Required amount charged, including any surcharge sent. Must be greater than 0, and greater than `serviceFee` plus `surchargeFee`. |
+| `totalAmount` | Required amount charged, including any surcharge sent. Must be greater than 0. |
 | `serviceFee` | Optional service fee. Must not be negative. Serialized as currency, for example `0.10`. |
 | `surchargeFee` | Optional surcharge, already included in `totalAmount`. Must not be negative. Serialized as currency, for example `0.30`. |
 | `currency` | Optional `PayabliCurrency`, for example `.usd`. When omitted, the payment is sent in USD. |

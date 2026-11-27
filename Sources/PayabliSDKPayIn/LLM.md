@@ -306,7 +306,7 @@ recognizable on the store route, so a key sent there is read by nothing.
 
 | Field | Notes |
 | --- | --- |
-| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0, and greater than `serviceFee` plus `surchargeFee`. |
+| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0. |
 | `serviceFee` | Optional. Must not be negative. Currency JSON is normalized to two decimals such as `0.10`. |
 | `surchargeFee` | Optional. Already included in `totalAmount`. Must not be negative. Currency JSON is normalized to two decimals such as `0.30`. |
 | `currency` | Optional `PayabliCurrency`, for example `.usd`. When omitted, the payment is sent in USD. |
@@ -546,9 +546,8 @@ intentionally overrides the label.
 ## Payment Summary
 
 Capture and authorize hosted forms display read-only payment summary rows before
-submit: Fee and Surcharge when sent as something other than zero, Amount (the total
-less the fee and the surcharge) beside either one, and Total
-whenever it is not zero. The last `.summary` section listed places and titles them;
+submit: Fee and Surcharge when sent as something other than zero, and Total
+whenever it is not zero, each the figure supplied. The last `.summary` section listed places and titles them;
 without one, a summary is added after the inputs. Rows are vertical. Labels are left aligned; values are right aligned.
 Relabel a money row through `PayabliPayInFormLabels.fieldLabels`, and the Total label
 through `PayabliPayInFormLabels.total`.
