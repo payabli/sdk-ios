@@ -36,7 +36,6 @@ extension PayabliPayInFormConfiguration {
             "formatting:\(formatting.payabliViewModelSignature)",
             "required:\(requiredFields.map(\.rawValue).sorted().joined(separator: ","))",
             "paymentSummary:\(paymentSummary.payabliViewModelSignature)",
-            "showsBaseAmount:\(showsBaseAmount)",
             "showsFailureMessage:\(showsFailureMessage)"
         ])
     }

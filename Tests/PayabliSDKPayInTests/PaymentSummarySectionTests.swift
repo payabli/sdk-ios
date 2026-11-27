@@ -97,8 +97,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         )
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, currency: .usd),
-            showsBaseAmount: true
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, currency: .usd)
         )
 
         XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount])
@@ -121,8 +120,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         )
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31),
-            showsBaseAmount: true
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
         XCTAssertEqual(drawn.last?.rows.map(\.field), [.amount, .serviceFee, .surchargeFee])
@@ -139,8 +137,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         )
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31),
-            showsBaseAmount: true
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
         XCTAssertEqual(drawn.filter(\.isSummary).map(\.title), ["Fees"])
@@ -158,8 +155,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         )
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31),
-            showsBaseAmount: true
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
         XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount, .surchargeFee])
@@ -175,8 +171,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         let configuration = PayabliPayInFormConfiguration(allowedMethods: [.card], cardSections: defaults + [hostSummary])
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31),
-            showsBaseAmount: true
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
         XCTAssertEqual(drawn.filter(\.isSummary).map(\.title), ["Due today"])

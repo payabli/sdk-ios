@@ -116,48 +116,6 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
         XCTAssertNotEqual(first, next)
     }
 
-    func testChangingTheBaseAmountSwitchAloneIsAConfigurationChange() {
-        let withBaseAmount = PayInFormInputs(
-            component: inputsComponent,
-            operation: Self.capture,
-            configuration: configuration(showsBaseAmount: true),
-            labels: PayabliPayInFormLabels()
-        )
-        let withoutBaseAmount = PayInFormInputs(
-            component: inputsComponent,
-            operation: Self.capture,
-            configuration: configuration(showsBaseAmount: false),
-            labels: PayabliPayInFormLabels()
-        )
-
-        XCTAssertNotEqual(withBaseAmount, withoutBaseAmount)
-    }
-
-    @MainActor
-    func testTheSheetHeaderMoveKeepsTheBaseAmountSwitch() {
-        let payIn = flowOnSession()
-        let content = PayabliPayInSheetContent(
-            isPresented: .constant(true),
-            payIn: payIn,
-            operation: .storePaymentMethod(),
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                showsBaseAmount: false
-            ),
-            labels: PayabliPayInFormLabels(),
-            sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
-            style: nil,
-            onCompleted: { _ in },
-            onFailed: { _ in },
-            onMethodChanged: { _ in }
-        )
-
-        XCTAssertFalse(
-            content.configuration.showsBaseAmount,
-            "the sheet hands the form the configuration it was given, so the switch a host set must survive the move"
-        )
-    }
-
     func testChangingTheTotalLabelAloneIsAConfigurationChange() {
         let before = PayInFormInputs(
             component: inputsComponent,
@@ -173,6 +131,31 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
         )
 
         XCTAssertNotEqual(before, after)
+    }
+
+    @MainActor
+    func testTheSheetHeaderMoveKeepsTheFailureMessageSwitch() {
+        let payIn = flowOnSession()
+        let content = PayabliPayInSheetContent(
+            isPresented: .constant(true),
+            payIn: payIn,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(
+                allowedMethods: [.card],
+                showsFailureMessage: false
+            ),
+            labels: PayabliPayInFormLabels(),
+            sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
+            style: nil,
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
+        )
+
+        XCTAssertFalse(
+            content.configuration.showsFailureMessage,
+            "the sheet hands the form the configuration it was given, so the switch a host set must survive the move"
+        )
     }
 
     @MainActor
@@ -322,14 +305,12 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
     // MARK: - Fixtures
 
     private func configuration(
-        allowedMethods: [PayabliPayInMethodType] = [.card],
-        showsBaseAmount: Bool = true
+        allowedMethods: [PayabliPayInMethodType] = [.card]
     ) -> PayabliPayInFormConfiguration {
         PayabliPayInFormConfiguration(
             allowedMethods: allowedMethods,
             defaultMethod: .card,
-            cardFieldOrder: [.amount] + PayabliPayInFormConfiguration.defaultCardFieldOrder,
-            showsBaseAmount: showsBaseAmount
+            cardFieldOrder: [.amount] + PayabliPayInFormConfiguration.defaultCardFieldOrder
         )
     }
 
