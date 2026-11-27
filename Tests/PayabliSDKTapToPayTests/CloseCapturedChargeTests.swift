@@ -574,6 +574,7 @@ final class CloseWire: @unchecked Sendable {
     private var answered = 0
     private var recorded: [Update] = []
     private var opened = 0
+    private var openingCode = "A01"
     private var holding: DispatchSemaphore?
 
     static func path(_ paymentTransId: String) -> String {
@@ -588,8 +589,16 @@ final class CloseWire: @unchecked Sendable {
             answered = 0
             recorded = []
             opened = 0
+            openingCode = "A01"
             holding = nil
         }
+    }
+
+    /// Answers every opening with `code` instead of an approval, so no payment opens.
+    ///
+    /// - Parameter code: the envelope's code, which approves only when it starts with `A`.
+    func refuseOpening(code: String) {
+        lock.withLock { openingCode = code }
     }
 
     /// - Parameters:
@@ -661,8 +670,13 @@ final class CloseWire: @unchecked Sendable {
         var status = 200
         let body: [String: Any]
         if path.contains("/MoneyIn/initiate") {
-            lock.withLock { opened += 1 }
-            body = ["code": "A01", "data": ["paymentTransId": "TXN-OPENED"]]
+            let code = lock.withLock {
+                opened += 1
+                return openingCode
+            }
+            body = code.hasPrefix("A")
+                ? ["code": code, "data": ["paymentTransId": "TXN-OPENED"]]
+                : ["code": code, "reason": "refused"]
         } else if path.contains("/MoneyIn/update/") {
             let held: DispatchSemaphore? = lock.withLock {
                 recorded.append(Update(

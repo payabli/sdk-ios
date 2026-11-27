@@ -3,6 +3,36 @@ import Foundation
     import ProximityReader
 #endif
 
+/// Which reader failure it was, in terms of what can be done about it. Reported as the `reason` of a failed read.
+package enum ReaderFailureKind: String, Sendable {
+    /// The reader holds no usable session, and only arming it again fixes that.
+    case sessionUnusable = "session_unusable"
+    /// The handset has no contactless radio the reader can use.
+    case contactlessUnavailable = "contactless_unavailable"
+    /// The contactless radio is switched off.
+    case contactlessDisabled = "contactless_disabled"
+    /// The reader did not answer inside the time it was given.
+    case timedOut = "timed_out"
+    /// The vendor refused this handset, with a code whose meaning it states.
+    case deviceDenied = "device_denied"
+    /// The vendor refused this handset with a code whose meaning it has not stated.
+    case deviceDeniedUnconfirmed = "device_denied_unconfirmed"
+    /// Nothing more specific is known; only the code may say which failure it was.
+    case unclassified
+}
+
+/// A refusal the card reader's vendor named: the code it sent, and what that code means for the session.
+package struct ReaderRefusal: Equatable, Sendable {
+    package let kind: ReaderFailureKind
+    /// The vendor's code, from a fixed vocabulary. Never the vendor's words.
+    package let code: String
+
+    package init(kind: ReaderFailureKind, code: String) {
+        self.kind = kind
+        self.code = code
+    }
+}
+
 /// Whether the reader session is gone, or only this read failed.
 ///
 /// A dead session needs a fresh config and a reader re-prepare; a failed read needs neither. The set is

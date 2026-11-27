@@ -89,7 +89,7 @@ extension FiservCardReader {
         /// The refusal the vendor named, where the failure reason it kept carries the processor's own code.
         ///
         /// Only a code that decodes out names a refusal; an error whose reason is not the vendor's JSON keeps the
-        /// caller's own classification.
+        /// caller's own classification. The refusal keeps the code that decided it, and the first one otherwise.
         ///
         /// - Parameter error: what the reader stack threw, before it was translated for the host.
         /// - Parameter shown: the detail a host is shown, which the refusal carries as its reason.
@@ -98,16 +98,24 @@ extension FiservCardReader {
             guard let readerError = error as? FiservTTPCardReaderError,
                   let body = readerError.failureReason?.data(using: .utf8),
                   let codes = try? JSONDecoder().decode(VendorFailure.self, from: body).codes,
-                  !codes.isEmpty
+                  let first = codes.first
             else { return nil }
-            if codes.contains(where: deviceDeniedCodes.contains) {
-                return .readerDeviceRefused(reason: shown)
+            if let denied = codes.first(where: deviceDeniedCodes.contains) {
+                return .readerDeviceRefused(reason: shown, refusal: ReaderRefusal(kind: .deviceDenied, code: denied))
             }
-            return .readerUnavailable(reason: shown)
+            if let denied = codes.first(where: unconfirmedDenialCodes.contains) {
+                let refusal = ReaderRefusal(kind: .deviceDeniedUnconfirmed, code: denied)
+                return .readerDeviceRefused(reason: shown, refusal: refusal)
+            }
+            return .readerUnavailable(reason: shown, refusal: ReaderRefusal(kind: .unclassified, code: first))
         }
 
-        /// The vendor's codes that say it refused the handset, the refusal confirmed or not.
-        private static let deviceDeniedCodes: Set<String> = ["677", "018", "670", "202", "745", "705"]
+        /// The vendor's codes that say it refused the handset, by its own documentation or its error table.
+        private static let deviceDeniedCodes: Set<String> = ["677", "018", "670", "202", "745"]
+
+        /// The vendor's codes treated as a refusal of the handset on measurement alone: it has not said what they
+        /// mean.
+        private static let unconfirmedDenialCodes: Set<String> = ["705"]
 
         /// The vendor's failure reason, decoded: a top-level `responseCode`, and the `code` of each entry in the
         /// `error` list its server error envelope carries.
