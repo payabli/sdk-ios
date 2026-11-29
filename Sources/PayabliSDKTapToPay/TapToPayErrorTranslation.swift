@@ -266,7 +266,8 @@ final class ChargeProgress {
     var reserved = false
     var resentKey = false
     var retriesHeldSale = false
-    /// Whether the read ended in a cancellation, which the `nfcFailed` it is reported as no longer shows.
+    /// Whether the caller cancelled the read or the payer dismissed it, which the failure that reaches the host may
+    /// no longer show.
     var readCancelled = false
 }
 

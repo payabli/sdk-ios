@@ -127,7 +127,7 @@ final class TapToPayReports {
     /// - Parameter error: what the charge threw, before it was translated for the host.
     /// - Parameter told: the error the host is handed.
     /// - Parameter askedForCard: whether the reader was asked for a card.
-    /// - Parameter withdrawn: whether the caller cancelled the charge.
+    /// - Parameter withdrawn: whether the caller cancelled the charge or the payer dismissed the tap.
     /// - Parameter duration: how long the charge took.
     func chargeEnded(_ error: Error, told: Error, askedForCard: Bool, withdrawn: Bool, after duration: Duration) {
         let now = Date()

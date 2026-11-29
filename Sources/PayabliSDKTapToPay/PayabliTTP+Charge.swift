@@ -232,8 +232,9 @@ extension PayabliTTP {
         do {
             readResult = try await readCard(readRequest, paymentTransId: paymentTransId)
         } catch {
-            progress.readCancelled = error is CancellationError
             let failure = readFailure(error, paymentTransId: paymentTransId)
+            progress.readCancelled = error is CancellationError
+                || (TapToPayErrorTranslation.hostError(for: failure) as? any PayabliError)?.type == .userCancelled
             let touchedNoCard = Self.touchedNoCard(failure)
 
             // Best-effort backend notify so the transaction isn't left dangling.
