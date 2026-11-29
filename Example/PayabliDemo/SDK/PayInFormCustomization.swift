@@ -241,7 +241,7 @@ struct PayInFormCustomization: Hashable {
         }
     }
 
-    /// The SDK always adds the amount rows to a capture, so an untitled section is as far as they go.
+    /// The SDK always adds the summary rows to a capture, so an untitled section is as far as they go.
     private func sections(
         paymentFields: [PayabliPayInField],
         sectionTitle: String

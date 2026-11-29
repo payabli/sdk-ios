@@ -91,7 +91,7 @@ enum PayInForms {
                         .cardPostalCode
                     ]),
                     sectionTitled("Customer Information", fields: captureCustomerFields),
-                    sectionTitled("Payment Information", fields: [.amount, .serviceFee], style: .summary)
+                    sectionTitled("Payment Information", fields: [.serviceFee], style: .summary)
                 ],
                 bankSections: [
                     sectionTitled("Bank Information", fields: [
@@ -101,7 +101,7 @@ enum PayInForms {
                         .accountType
                     ]),
                     sectionTitled("Customer Information", fields: captureCustomerFields),
-                    sectionTitled("Payment Information", fields: [.amount, .serviceFee], style: .summary)
+                    sectionTitled("Payment Information", fields: [.serviceFee], style: .summary)
                 ],
                 labelLayout: PayInSharedConfiguration.labelLayout,
                 showsFieldLabels: PayInSharedConfiguration.showsFieldLabels,
