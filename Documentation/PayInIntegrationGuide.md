@@ -404,7 +404,7 @@ This configuration creates:
 - placeholder-only card and customer inputs
 - tight vertical spacing in `Card Information`
 - separate `Customer Information` and `Payment Information` sections
-- read-only fee and total rows
+- read-only fee, surcharge and total rows
 - visible card brand icons
 - a holder type sent without showing the field
 
@@ -524,7 +524,7 @@ The wording is not part of the configuration: pass `labels` to `PayabliPayInForm
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
 | `showsFailureMessage` | `true` | Whether the form draws its failure message. The marks a failure puts on fields stay, and the failure still reaches the host. |
 | `requiredFields` | `[]` | Optional visible fields to require. Amount is always required. |
-| `paymentSummary` | default summary | Read-only amount and fee text/styles. |
+| `paymentSummary` | default summary | Read-only fee, surcharge and total text/styles. |
 
 ### `PayabliPayInFieldSection`
 

@@ -325,9 +325,9 @@ public struct PayabliPayInFormConfiguration: Sendable {
         let sourceSections = sections?.isEmpty == false ? sections ?? [] : defaultSections
         var seenFields = Set<PayabliPayInField>()
         // A summary draws amounts only, so a field the payer fills in that a host listed there is moved to an
-        // inputs section, as a money field listed among the inputs is drawn in the summary.
+        // inputs section, as a money field listed among the inputs is moved to the summary.
         var displaced: [PayabliPayInField] = []
-        // With a summary, every money field is its row: none stays among the inputs, so the summary's own
+        // With a summary, every money field belongs to it: none stays among the inputs, so the summary's own
         // listing and then the standard order decide where each row goes.
         let hasSummary = sourceSections.contains { $0.style == .summary }
         // Only the last summary is drawn, so an earlier one claims no row.
