@@ -416,7 +416,7 @@ final class PayInErrorStatusTests: XCTestCase {
                     let transport = RecordingIdempotencyTransport(body: Data(body.utf8), status: status)
                     let flow = PayInFixture.makeFlow(transport: transport, key: "k-\(label)")
 
-                    let error = await PayInFixture.failure(from: { try await Self.send(route, on: flow) })
+                    let error = await PayInFixture.failure(from: { try await Self.send(route, transId: "t-\(label)", on: flow) })
 
                     let unsettled = try XCTUnwrap(error as? PayabliPayInError.Unsettled, "\(label): got \(error)")
                     XCTAssertEqual(unsettled.type, answer.type, label)
@@ -424,6 +424,7 @@ final class PayInErrorStatusTests: XCTestCase {
                     XCTAssertEqual(unsettled.rawCode, answer.code, label)
                     XCTAssertEqual(unsettled.paymentTransId, "trans-open", label)
                     XCTAssertEqual(RedactedCause.simpleName(unsettled.redactedCause.originalType), "ServiceError", label)
+                    XCTAssertEqual(transport.sentKeys, ["k-\(label)"], label)
                 }
             }
         }
@@ -448,8 +449,9 @@ final class PayInErrorStatusTests: XCTestCase {
     /// Sends one money route through the facade.
     ///
     /// - Parameter route: `capture`, `authorize`, `captureAuthorized` or `void`.
+    /// - Parameter transId: the transaction a capture of an authorization or a void names.
     /// - Parameter flow: the facade to send it on.
-    private static func send(_ route: String, on flow: PayabliPayIn) async throws {
+    private static func send(_ route: String, transId: String, on flow: PayabliPayIn) async throws {
         switch route {
         case "capture":
             _ = try await flow.capture(PayInFixture.request(cardOnly: true))
@@ -457,10 +459,12 @@ final class PayInErrorStatusTests: XCTestCase {
             _ = try await flow.authorize(PayInFixture.request(cardOnly: true))
         case "captureAuthorized":
             _ = try await flow.captureAuthorizedTransaction(
-                PayabliPayInAuthorizedRequest(transId: "t-auth", paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10))
+                PayabliPayInAuthorizedRequest(transId: transId, paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10))
             )
+        case "void":
+            _ = try await flow.voidTransaction(transId)
         default:
-            _ = try await flow.voidTransaction("t-void")
+            XCTFail("no route named \(route)")
         }
     }
 

@@ -75,6 +75,7 @@ final class PayInPaymentObjCBridgeTests: XCTestCase {
         let failure = try XCTUnwrap(error)
         XCTAssertEqual(PayabliErrorTypeCode(rawValue: failure.code), .conflict)
         XCTAssertEqual(failure.userInfo["paymentTransId"] as? String, "101-first")
+        XCTAssertEqual(failure.userInfo["capture"] as? Int, 1)
     }
 
     func testAPaymentErrorSaysWhetherThePaymentMayHaveBeenTaken() async throws {
