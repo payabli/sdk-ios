@@ -104,7 +104,7 @@ final class PaymentSummaryPlacementTests: XCTestCase {
         XCTAssertEqual(drawn.filter(\.isSummary).count, 1)
     }
 
-    func testAMoneyFieldListedAmongTheInputsIsDrawnInTheSummary() {
+    func testAMoneyFieldListedAmongTheInputsLeavesTheInputs() {
         let mixed = PayabliPayInFieldSection(title: "Card", fields: [.cardNumber, .amount])
         let drawn = place([mixed], details(12.34, fee: 0.5))
 
