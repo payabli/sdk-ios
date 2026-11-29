@@ -555,8 +555,8 @@ A host that draws its own summary reads each row from `PayabliPayInSummaryRows`.
 `rowAmount(for:paymentDetails:)` and `totalRowAmount(paymentDetails:)` give the figures as
 `Decimal?`, where nil means the form draws no row. When submit would refuse the payment details,
 every figure is nil and the form draws no summary. A card or bank account submit refuses does not
-empty the summary. Amount is the total amount less the service
-fee and any surcharge, and Total is the total amount, which includes any surcharge sent.
+empty the summary. The fee and surcharge figures are the ones supplied, `.amount` has none, and
+Total is the total amount, which includes any surcharge sent.
 `formattedAmount(_:currency:)` writes a
 figure the way the form does. Pass the payment details' `PayabliCurrency?`; nil is drawn as USD, the currency an omitted one is sent in.
 
