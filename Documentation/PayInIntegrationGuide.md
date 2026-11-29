@@ -455,7 +455,7 @@ let configuration = PayabliPayInFormConfiguration(
         ),
         PayabliPayInFieldSection(
             title: "Payment Information",
-            fields: [.amount, .serviceFee],
+            fields: [.serviceFee],
             inputVerticalSpacing: 6,
             style: .summary
         )
@@ -473,7 +473,7 @@ let configuration = PayabliPayInFormConfiguration(
         ),
         PayabliPayInFieldSection(
             title: "Payment Information",
-            fields: [.amount, .serviceFee],
+            fields: [.serviceFee],
             style: .summary
         )
     ],

@@ -155,7 +155,7 @@ Supported fields:
 | `.customerNumber` | Customer number | Customer information |
 | `.billingEmail` | Billing email | Customer information |
 | `.billingPostalCode` | Billing postal code | Customer information |
-| `.amount` | Amount | Read-only payment summary |
+| `.amount` | Amount | None: the summary draws no row for it |
 | `.serviceFee` | Fee | Read-only payment summary |
 | `.surchargeFee` | Surcharge | Read-only payment summary |
 

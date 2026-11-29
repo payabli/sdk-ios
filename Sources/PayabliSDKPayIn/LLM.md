@@ -435,7 +435,7 @@ All `PayabliPayInField` values:
 | `.customerNumber` | Customer number | Customer |
 | `.billingEmail` | Billing email | Customer |
 | `.billingPostalCode` | Billing postal code | Customer |
-| `.amount` | Amount | Payment summary |
+| `.amount` | Amount | Payment summary, drawing no row |
 | `.serviceFee` | Fee | Payment summary |
 | `.surchargeFee` | Surcharge | Payment summary |
 
