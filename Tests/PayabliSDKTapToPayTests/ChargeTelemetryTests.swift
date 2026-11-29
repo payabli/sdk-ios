@@ -4,7 +4,8 @@ import PayabliSDKTestUtils
 import XCTest
 
 /// A charge reports `ttp.charge.started`, then `ttp.charge.succeeded` or `ttp.charge.failed`; the read inside it
-/// reports `ttp.nfc.started`, then `ttp.nfc.succeeded` or `ttp.nfc.failed`. A failure says what the host was told.
+/// reports `ttp.nfc.started`, then `ttp.nfc.succeeded` or `ttp.nfc.failed`. A failure says what the host was told; a
+/// caller's withdrawal or a dismissed tap reports no end.
 @available(iOS 16.7, *)
 @MainActor
 final class ChargeTelemetryTests: XCTestCase {
@@ -167,6 +168,23 @@ final class ChargeTelemetryTests: XCTestCase {
         XCTAssertEqual(charge["code"], "E0402")
     }
 
+    func testACloseThatFailsAfterTheCallerWithdrawsIsStillAFailure() async throws {
+        let (terminal, _, transport) = try await makeReadyTerminal()
+        Self.wire.script(updates: [400], refusal: "E0402")
+        Self.wire.holdUpdates()
+
+        let charging = Task { try await terminal.charge(paymentDetails: Self.sale) }
+        await Self.wire.waitUntilAnUpdateArrives()
+        charging.cancel()
+        Self.wire.release()
+        let told = await Self.failure { _ = try await charging.value }
+
+        XCTAssertEqual(told?.type, .paymentNotClosed, "the fixture itself is broken if this fails")
+        let charge = try await oneEvent("ttp.charge.failed", terminal, transport).properties
+        XCTAssertEqual(charge["outcome"], "failed")
+        XCTAssertEqual(charge["code"], "E0402")
+    }
+
     func testAnOpeningTheServiceRefusesIsADecline() async throws {
         let (terminal, provider, transport) = try await makeReadyTerminal()
         Self.wire.refuseOpening(code: "D01")
@@ -210,6 +228,26 @@ final class ChargeTelemetryTests: XCTestCase {
 
         let events = await reported(terminal, transport)
         XCTAssertEqual(events.map(\.event), ["ttp.charge.started", "ttp.nfc.started"])
+    }
+
+    func testACallerWhoWithdrawsBeforeTheReadReportsNoFailure() async throws {
+        let (terminal, provider, transport) = try await makeReadyTerminal()
+
+        let charging = Task { try await terminal.charge(paymentDetails: Self.sale) }
+        charging.cancel()
+        let thrown: Error? = await {
+            do {
+                _ = try await charging.value
+                return nil
+            } catch {
+                return error
+            }
+        }()
+
+        XCTAssertTrue(thrown is CancellationError, "the fixture itself is broken if this fails: \(String(describing: thrown))")
+        XCTAssertEqual(provider.startReadingCalls, 0)
+        let events = await reported(terminal, transport)
+        XCTAssertEqual(events.map(\.event), ["ttp.charge.started"])
     }
 
     // MARK: - What no event carries

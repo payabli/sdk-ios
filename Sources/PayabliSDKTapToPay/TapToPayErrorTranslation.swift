@@ -266,6 +266,8 @@ final class ChargeProgress {
     var reserved = false
     var resentKey = false
     var retriesHeldSale = false
+    /// The read ended in the caller's cancellation, which the failure the read is reported as no longer carries.
+    var readCancelled = false
 }
 
 @available(iOS 16.7, *)

@@ -86,7 +86,7 @@ extension PayabliTTP {
                 error,
                 told: told,
                 askedForCard: progress.askedForCard,
-                withdrawn: Task.isCancelled,
+                withdrawn: error is CancellationError || progress.readCancelled,
                 after: clock.now - start
             )
             throw told
@@ -232,6 +232,7 @@ extension PayabliTTP {
         do {
             readResult = try await readCard(readRequest, paymentTransId: paymentTransId)
         } catch {
+            progress.readCancelled = error is CancellationError
             let failure = readFailure(error, paymentTransId: paymentTransId)
             let touchedNoCard = Self.touchedNoCard(failure)
 

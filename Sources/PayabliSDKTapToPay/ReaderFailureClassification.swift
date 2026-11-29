@@ -20,7 +20,7 @@ package enum ReaderFailureKind: String, Sendable {
 /// A refusal the card reader's vendor named: the code it sent, and what that code means for the session.
 package struct ReaderRefusal: Equatable, Sendable {
     package let kind: ReaderFailureKind
-    /// The vendor's code, from a fixed vocabulary. Never the vendor's words.
+    /// The response code the vendor sent, never its message.
     package let code: String
 
     package init(kind: ReaderFailureKind, code: String) {
