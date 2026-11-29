@@ -404,7 +404,7 @@ This configuration creates:
 - placeholder-only card and customer inputs
 - tight vertical spacing in `Card Information`
 - separate `Customer Information` and `Payment Information` sections
-- read-only amount and fee rows
+- read-only fee and total rows
 - visible card brand icons
 - a holder type sent without showing the field
 

@@ -126,7 +126,7 @@ The hosted form supports:
 - required optional customer fields
 - an account holder type sent without showing the field
 - card brand detection with leading, trailing, or hidden brand icons
-- read-only amount and fee summary rows for capture and authorize
+- read-only fee and total summary rows for capture and authorize
 - configurable fonts, colors, borders, input sizing, button styling, and layout
 - Dynamic Type and accessibility-size layout behavior
 

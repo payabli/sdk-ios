@@ -414,7 +414,7 @@ display.
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
 | `showsFailureMessage` | `true` | Whether the form draws its failure message. The marks a failure puts on fields stay, and the failure still reaches the host. |
 | `requiredFields` | amount always required | Optional fields that should be required when visible. |
-| `paymentSummary` | amount/fee defaults | Read-only Amount and Fee rows for capture/authorize. |
+| `paymentSummary` | fee/total defaults | Read-only Fee, Surcharge and Total rows for capture/authorize. |
 
 All `PayabliPayInField` values:
 
