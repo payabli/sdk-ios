@@ -87,10 +87,14 @@ final class PaymentSummaryPlacementTests: XCTestCase {
     }
 
     func testOnlyTheLastSummarySectionIsDrawn() {
-        let drawn = place([card, summary([.amount]), summary([.serviceFee], title: "Fees")], details(12.34, fee: 0.5))
+        let earlier = summary([.surchargeFee, .serviceFee])
+        let drawn = place(
+            [card, earlier, summary([.serviceFee], title: "Fees")],
+            details(12.34, fee: 0.5, surcharge: 0.3)
+        )
 
         XCTAssertEqual(drawn.map(\.section.title), ["Card", "Fees"])
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
     func testAnEarlierSummaryBeforeTheInputsDrawsNothingThere() {
