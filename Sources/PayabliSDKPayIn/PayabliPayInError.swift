@@ -112,7 +112,7 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
         /// The open outcome a service code reports.
         ///
         /// - Parameter code: the code exactly as the service wrote it.
-        /// - Returns: the classification the code reports, or nil when it leaves the outcome settled.
+        /// - Returns: `.unknown` or `.serverError` when the code leaves the outcome open; otherwise nil.
         static func openOutcome(code: String) -> PayabliErrorType? {
             openOutcomeCodes[code]
         }

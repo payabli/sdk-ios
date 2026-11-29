@@ -391,7 +391,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
     }
 
-    /// The transaction a failed answer names: `data.paymentTransId`, else the older body's `responseData.referenceId`,
+    /// The transaction a failed answer names: `data.paymentTransId`, else the v1 body's `responseData.referenceId`,
     /// which a duplicate-payment refusal uses for the earlier payment. Only those fields are decoded, so an answer that
     /// could not otherwise be read still names its transaction.
     ///
@@ -465,7 +465,7 @@ final class PayInPaymentFlowClient: Sendable {
         serviceCode(of: response).flatMap(PayabliPayInError.ServiceError.openOutcome(code:)) != nil
     }
 
-    /// The failure an answer whose code decides it describes.
+    /// The failure an answer describes, read from its envelope, else from its code and status alone.
     ///
     /// - Parameter code: the code, as the body named it.
     /// - Parameter response: the answer carrying it.
