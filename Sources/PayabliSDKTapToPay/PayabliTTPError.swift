@@ -140,7 +140,6 @@ package extension PayabliTTPError {
 }
 
 package extension PayabliTTPError {
-    /// The refusal the card reader's vendor named, or `nil` where it named none.
     var readerRefusal: ReaderRefusal? {
         switch self {
         case let .readerUnavailable(_, _, _, refusal), let .readerDeviceRefused(_, _, _, refusal):

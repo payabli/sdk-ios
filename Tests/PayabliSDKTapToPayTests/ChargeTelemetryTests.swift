@@ -154,7 +154,6 @@ final class ChargeTelemetryTests: XCTestCase {
         XCTAssertEqual(charge["error_number"], told.map { String($0.code) })
     }
 
-    /// The telemetry half of "a close that failed reaches the caller and telemetry as the payment not closed".
     func testAnApprovalWhoseCloseFailsIsAFailureAndNeverADecline() async throws {
         let (terminal, _, transport) = try await makeReadyTerminal()
         Self.wire.script(updates: [400], refusal: "E0402")
