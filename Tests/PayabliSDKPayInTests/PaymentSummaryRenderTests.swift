@@ -14,7 +14,7 @@ final class PaymentSummaryRenderTests: XCTestCase {
             PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31, currency: .usd)
         )
 
-        XCTAssertGreaterThan(withFee, totalOnly, "a fee adds the Amount and Fee rows above Total")
+        XCTAssertGreaterThan(withFee, totalOnly, "a fee adds its own row above Total")
         XCTAssertGreaterThan(withBoth, withFee, "a surcharge adds its own row")
     }
 

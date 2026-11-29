@@ -149,7 +149,7 @@ final class PaymentSummarySectionTests: XCTestCase {
             allowedMethods: [.card],
             cardSections: [
                 PayabliPayInFieldSection(fields: [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode]),
-                PayabliPayInFieldSection(title: "Payment", fields: [.amount], style: .summary),
+                PayabliPayInFieldSection(title: "Payment", fields: [.surchargeFee], style: .summary),
                 PayabliPayInFieldSection(title: "Payment", fields: [.serviceFee], style: .summary)
             ]
         )
@@ -158,6 +158,7 @@ final class PaymentSummarySectionTests: XCTestCase {
             paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
+        XCTAssertEqual(configuration.cardSections[1].fields, [])
         XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
