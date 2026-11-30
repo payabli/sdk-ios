@@ -166,6 +166,24 @@ final class PayInUnknownOutcomeTransactionTests: XCTestCase {
         XCTAssertEqual(unsettled?.paymentTransId, "101-v2")
     }
 
+    func testAMalformedPaymentTransIdStillLetsTheReferenceIdName() async {
+        let unsettled = await Self.unsettled(
+            answering: #"{"code":"E9999","data":{"paymentTransId":101},"responseData":{"referenceId":"101-v1"}}"#,
+            status: 500
+        )
+
+        XCTAssertEqual(unsettled?.paymentTransId, "101-v1")
+    }
+
+    func testAMalformedReferenceIdStillLetsThePaymentTransIdName() async {
+        let unsettled = await Self.unsettled(
+            answering: #"{"code":"E9999","data":{"paymentTransId":"101-v2"},"responseData":{"referenceId":101}}"#,
+            status: 500
+        )
+
+        XCTAssertEqual(unsettled?.paymentTransId, "101-v2")
+    }
+
     /// The unsettled outcome a capture answered with `body` at `status` reports, or nil after failing the test.
     ///
     /// - Parameter body: the answer's body.
