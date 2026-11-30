@@ -225,6 +225,19 @@ final class ChargeTelemetryTests: XCTestCase {
         XCTAssertEqual(events.map(\.event), ["ttp.charge.started", "ttp.nfc.started"])
     }
 
+    func testACancelledReadWhoseCloseTheProcessorHasNoRecordOfReportsOnlyTheClose() async throws {
+        let (terminal, _, transport) = try await makeReadyTerminal(readFailure: CancellationError())
+        Self.wire.script(updates: [400], detail: "Unable to locate the transaction with the payment processor")
+
+        let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
+
+        XCTAssertEqual(told?.type, .paymentNotTaken, "the fixture itself is broken if this fails")
+        let events = await reported(terminal, transport)
+        XCTAssertEqual(events.map(\.event), ["ttp.charge.started", "ttp.nfc.started"])
+        let closes = await transport.batches.flatMap { $0 }.filter { $0.event == "ttp.close.failed" }
+        XCTAssertEqual(closes.map { $0.properties["reason"] }, ["processor_no_record"])
+    }
+
     func testACallerWhoWithdrawsWhileTheReaderWaitsReportsNoFailure() async throws {
         let (terminal, provider, transport) = try await makeReadyTerminal(readFailure: CancellationError())
         let asked = expectation(description: "the reader is waiting for a card")
