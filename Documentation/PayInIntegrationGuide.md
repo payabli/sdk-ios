@@ -404,7 +404,7 @@ This configuration creates:
 - placeholder-only card and customer inputs
 - tight vertical spacing in `Card Information`
 - separate `Customer Information` and `Payment Information` sections
-- read-only amount and fee rows
+- read-only fee, surcharge and total rows
 - visible card brand icons
 - a holder type sent without showing the field
 
@@ -455,7 +455,7 @@ let configuration = PayabliPayInFormConfiguration(
         ),
         PayabliPayInFieldSection(
             title: "Payment Information",
-            fields: [.amount, .serviceFee],
+            fields: [.serviceFee],
             inputVerticalSpacing: 6,
             style: .summary
         )
@@ -473,7 +473,7 @@ let configuration = PayabliPayInFormConfiguration(
         ),
         PayabliPayInFieldSection(
             title: "Payment Information",
-            fields: [.amount, .serviceFee],
+            fields: [.serviceFee],
             style: .summary
         )
     ],
@@ -524,7 +524,7 @@ The wording is not part of the configuration: pass `labels` to `PayabliPayInForm
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
 | `showsFailureMessage` | `true` | Whether the form draws its failure message. The marks a failure puts on fields stay, and the failure still reaches the host. |
 | `requiredFields` | `[]` | Optional visible fields to require. Amount is always required. |
-| `paymentSummary` | default summary | Read-only amount and fee text/styles. |
+| `paymentSummary` | default summary | Read-only fee, surcharge and total text/styles. |
 
 ### `PayabliPayInFieldSection`
 
@@ -771,7 +771,7 @@ let sheetConfiguration = PayabliPayInSheetConfiguration(
 
 | Field | Description |
 | --- | --- |
-| `totalAmount` | Required amount charged, including any surcharge sent. Must be greater than 0, and greater than `serviceFee` plus `surchargeFee`. |
+| `totalAmount` | Required amount charged, including any surcharge sent. Must be greater than 0. |
 | `serviceFee` | Optional service fee. Must not be negative. Serialized as currency, for example `0.10`. |
 | `surchargeFee` | Optional surcharge, already included in `totalAmount`. Must not be negative. Serialized as currency, for example `0.30`. |
 | `currency` | Optional `PayabliCurrency`, for example `.usd`. When omitted, the payment is sent in USD. |

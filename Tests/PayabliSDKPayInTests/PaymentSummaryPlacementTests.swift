@@ -64,30 +64,37 @@ final class PaymentSummaryPlacementTests: XCTestCase {
     }
 
     func testTheHostSummaryKeepsItsPlaceItsTitleAndItsOrder() {
-        let drawn = place([card, summary([.serviceFee, .amount]), customer], details(12.34, fee: 0.5))
+        let drawn = place(
+            [card, summary([.surchargeFee, .serviceFee]), customer],
+            details(12.34, fee: 0.5, surcharge: 0.31)
+        )
 
         XCTAssertEqual(drawn.map(\.section.title), ["Card", "Due today", "Customer"])
-        XCTAssertEqual(drawn[1].rows.map(\.field), [.serviceFee, .amount])
+        XCTAssertEqual(drawn[1].rows.map(\.field), [.surchargeFee, .serviceFee])
     }
 
     func testASummaryThatListsOnlyTheAmountStillShowsEveryFigure() {
         let drawn = place([card, summary([.amount])], details(12.34, fee: 0.5))
 
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.amount, .serviceFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee])
     }
 
     func testASummaryListingNoFieldsStillPlacesTheAmountsUnderItsTitle() {
         let drawn = place([card, summary([])], details(12.34, fee: 0.5))
 
         XCTAssertEqual(drawn.last?.section.title, "Due today")
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.amount, .serviceFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee])
     }
 
     func testOnlyTheLastSummarySectionIsDrawn() {
-        let drawn = place([card, summary([.amount]), summary([.serviceFee], title: "Fees")], details(12.34, fee: 0.5))
+        let earlier = summary([.surchargeFee, .serviceFee])
+        let drawn = place(
+            [card, earlier, summary([.serviceFee], title: "Fees")],
+            details(12.34, fee: 0.5, surcharge: 0.3)
+        )
 
         XCTAssertEqual(drawn.map(\.section.title), ["Card", "Fees"])
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
     func testAnEarlierSummaryBeforeTheInputsDrawsNothingThere() {
@@ -97,12 +104,12 @@ final class PaymentSummaryPlacementTests: XCTestCase {
         XCTAssertEqual(drawn.filter(\.isSummary).count, 1)
     }
 
-    func testAMoneyFieldListedAmongTheInputsIsDrawnInTheSummary() {
+    func testAMoneyFieldListedAmongTheInputsLeavesTheInputs() {
         let mixed = PayabliPayInFieldSection(title: "Card", fields: [.cardNumber, .amount])
         let drawn = place([mixed], details(12.34, fee: 0.5))
 
         XCTAssertEqual(drawn.first?.section.fields, [.cardNumber])
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.amount, .serviceFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee])
     }
 
     func testNothingButZeroOrNothingChargedDrawsNoSummary() {
@@ -112,21 +119,17 @@ final class PaymentSummaryPlacementTests: XCTestCase {
 
     // MARK: - Which rows
 
-    func testTheAmountIsTheChargeLessTheFeeAndTheTotalIsTheCharge() {
+    func testBesideAFeeTheSummaryDrawsTheFeeAndTheTotalAndNoAmount() {
         let drawn = place([card], details(12.34, fee: 0.5)).last
 
-        XCTAssertEqual(drawn?.rows, [
-            PayInDrawnSection.Row(field: .amount, amount: amount("11.84")),
-            PayInDrawnSection.Row(field: .serviceFee, amount: amount("0.5"))
-        ])
+        XCTAssertEqual(drawn?.rows, [PayInDrawnSection.Row(field: .serviceFee, amount: amount("0.5"))])
         XCTAssertEqual(drawn?.total, amount("12.34"))
     }
 
-    func testOnASurchargedChargeTheAmountTakesOutTheSurchargeAndTheTotalIsTheCharge() {
+    func testBesideASurchargeTheSummaryDrawsTheSurchargeAndTheTotalAndNoAmount() {
         let drawn = place([card], details(10.30, surcharge: 0.30)).last
 
-        XCTAssertEqual(drawn?.rows.map(\.field), [.amount, .surchargeFee])
-        XCTAssertEqual(drawn?.rows.map(\.amount), [amount("10"), amount("0.3")])
+        XCTAssertEqual(drawn?.rows, [PayInDrawnSection.Row(field: .surchargeFee, amount: amount("0.3"))])
         XCTAssertEqual(drawn?.total, amount("10.3"))
     }
 
@@ -137,18 +140,19 @@ final class PaymentSummaryPlacementTests: XCTestCase {
         XCTAssertEqual(drawn?.total, amount("12.34"))
     }
 
-    func testFeesACentBelowTheTotalDrawEveryRow() {
-        let drawn = place([card], details(1, fee: 0.5, surcharge: 0.49)).last
+    func testFeesThatReachTheTotalStillDrawTheirRows() {
+        let both = place([card], details(1, fee: 0.5, surcharge: 0.5)).last
+        let over = place([card], details(0.30, surcharge: 0.50)).last
 
-        XCTAssertEqual(drawn?.rows.map(\.field), [.amount, .serviceFee, .surchargeFee])
-        XCTAssertEqual(drawn?.rows.first?.amount, amount("0.01"))
-        XCTAssertEqual(drawn?.total, amount("1"))
+        XCTAssertEqual(both?.rows.map(\.field), [.serviceFee, .surchargeFee])
+        XCTAssertEqual(both?.total, amount("1"))
+        XCTAssertEqual(over?.rows, [PayInDrawnSection.Row(field: .surchargeFee, amount: amount("0.5"))])
+        XCTAssertEqual(over?.total, amount("0.3"))
     }
 
     func testAPaymentSubmitRefusesDrawsNoSummary() {
         let refusals = [
             details(12.34, fee: -0.5), details(-5, surcharge: 1), details(0.001, fee: 0.5),
-            details(0.30, surcharge: 0.50), details(0.30, surcharge: 0.30), details(1, fee: 1),
             details(12.34, surcharge: -0.31)
         ]
         for refused in refusals {

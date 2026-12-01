@@ -126,7 +126,7 @@ The hosted form supports:
 - required optional customer fields
 - an account holder type sent without showing the field
 - card brand detection with leading, trailing, or hidden brand icons
-- read-only amount and fee summary rows for capture and authorize
+- read-only fee, surcharge and total summary rows for capture and authorize
 - configurable fonts, colors, borders, input sizing, button styling, and layout
 - Dynamic Type and accessibility-size layout behavior
 
@@ -155,7 +155,7 @@ Supported fields:
 | `.customerNumber` | Customer number | Customer information |
 | `.billingEmail` | Billing email | Customer information |
 | `.billingPostalCode` | Billing postal code | Customer information |
-| `.amount` | Amount | Read-only payment summary |
+| `.amount` | Amount | None: the summary draws no row for it |
 | `.serviceFee` | Fee | Read-only payment summary |
 | `.surchargeFee` | Surcharge | Read-only payment summary |
 
@@ -215,14 +215,13 @@ code is `Billing postal code`.
 ## Payment Summary
 
 Capture and authorize forms include a non-editable payment summary section,
-drawn from `PayabliPayInPaymentDetails`. A fee or surcharge sent as something
-other than zero gets its own row, an Amount row shows the total less the fee
-and the surcharge beside either one, and Total, what the payment charges, ends the summary
-whenever it is not zero. With a $1.00 total and a $0.10 fee it reads:
+drawn from `PayabliPayInPaymentDetails`. Each row shows a figure as you supplied
+it: a fee or surcharge sent as something other than zero gets its own row, and
+Total, what the payment charges, ends the summary whenever it is not zero. With a
+$1.00 total and a $0.10 fee it reads:
 
 | Label | Figure |
 | --- | --- |
-| Amount | $0.90 |
 | Fee | $0.10 |
 | Total | $1.00 |
 

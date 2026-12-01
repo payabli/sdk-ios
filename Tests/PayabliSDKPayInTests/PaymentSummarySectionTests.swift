@@ -92,15 +92,15 @@ final class PaymentSummarySectionTests: XCTestCase {
                     .cardPostalCode,
                     .serviceFee
                 ]),
-                PayabliPayInFieldSection(title: "Due today", fields: [.serviceFee, .amount], style: .summary)
+                PayabliPayInFieldSection(title: "Due today", fields: [.surchargeFee, .serviceFee], style: .summary)
             ]
         )
         let drawn = PayInSummaryPlacement.place(
             configuration.cardSections,
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, currency: .usd)
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31, currency: .usd)
         )
 
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.surchargeFee, .serviceFee])
     }
 
     func testRowsTheSummaryDoesNotListFollowInTheStandardOrder() {
@@ -123,7 +123,7 @@ final class PaymentSummarySectionTests: XCTestCase {
             paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.amount, .serviceFee, .surchargeFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
     func testAnEarlierSummaryClaimsNoRow() {
@@ -141,7 +141,7 @@ final class PaymentSummarySectionTests: XCTestCase {
         )
 
         XCTAssertEqual(drawn.filter(\.isSummary).map(\.title), ["Fees"])
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount, .surchargeFee])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
     func testAnEarlierSummarySharingTheLastOnesTitleClaimsNoRow() {
@@ -149,7 +149,7 @@ final class PaymentSummarySectionTests: XCTestCase {
             allowedMethods: [.card],
             cardSections: [
                 PayabliPayInFieldSection(fields: [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode]),
-                PayabliPayInFieldSection(title: "Payment", fields: [.amount], style: .summary),
+                PayabliPayInFieldSection(title: "Payment", fields: [.surchargeFee], style: .summary),
                 PayabliPayInFieldSection(title: "Payment", fields: [.serviceFee], style: .summary)
             ]
         )
@@ -158,7 +158,8 @@ final class PaymentSummarySectionTests: XCTestCase {
             paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, serviceFee: 0.5, surchargeFee: 0.31)
         )
 
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .amount, .surchargeFee])
+        XCTAssertEqual(configuration.cardSections[1].fields, [])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.serviceFee, .surchargeFee])
     }
 
     func testAHostSummaryAppendedToTheDefaultSectionsIsTheOneDrawn() {
@@ -176,7 +177,7 @@ final class PaymentSummarySectionTests: XCTestCase {
 
         XCTAssertEqual(drawn.filter(\.isSummary).map(\.title), ["Due today"])
         XCTAssertEqual(drawn.last?.isSummary, true)
-        XCTAssertEqual(drawn.last?.rows.map(\.field), [.surchargeFee, .serviceFee, .amount])
+        XCTAssertEqual(drawn.last?.rows.map(\.field), [.surchargeFee, .serviceFee])
         XCTAssertEqual(configuration.cardSections.last?.fields, [.surchargeFee, .serviceFee, .amount])
     }
 

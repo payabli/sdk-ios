@@ -266,7 +266,7 @@ retried payment refused for a rate limit or a credential is still one that may h
 | `labelLayout`, `showsFieldLabels`, `hiddenFieldLabels` | Where labels sit, and whether they show |
 | `failureMessagePlacement`, `showsFailureMessage` | Where the form's failure message sits, and whether the form draws it; the marks a failure puts on fields stay |
 | `formatting`, `inputSizing`, `cardBrandIconPlacement` | Formatting, field sizes, and the card brand icon |
-| `paymentSummary` | The amount and fee rows |
+| `paymentSummary` | The fee, surcharge and total rows |
 
 The wording is separate: the form takes `labels: PayabliPayInFormLabels`. Its
 `declinedMessage`, `retryLaterMessage`, `outcomeUnknownMessage` and `otherMessage` replace the payer's
@@ -287,7 +287,7 @@ PayabliPayInFieldSection(
 )
 ```
 
-Capture and authorize forms add a summary section with the amount and fee. A form storing a payment method
+Capture and authorize forms add a summary section with the fee, the surcharge and the total. A form storing a payment method
 leaves it out. A summary section with no title is headed "Payment"; an inputs section with no title has no
 heading.
 

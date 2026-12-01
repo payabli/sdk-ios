@@ -47,12 +47,6 @@ final class PaymentSummaryAmountTests: XCTestCase {
 
     private let unsendable = 1e40
 
-    func testTheAmountIsEmptyWhenAnotherFigureCannotBeSent() {
-        let surcharged = details(12.34, fee: 0.5, surcharge: unsendable)
-
-        XCTAssertNil(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: surcharged))
-    }
-
     func testTheFeeIsEmptyWhenAnotherFigureCannotBeSent() {
         let surcharged = details(12.34, fee: 0.5, surcharge: unsendable)
 
@@ -76,7 +70,7 @@ final class PaymentSummaryAmountTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        for field in [PayabliPayInField.amount, .serviceFee, .surchargeFee] {
+        for field in [PayabliPayInField.serviceFee, .surchargeFee] {
             XCTAssertNil(
                 PayabliPayInSummaryRows.rowAmount(for: field, paymentDetails: paymentDetails),
                 "\(field)",
@@ -108,49 +102,51 @@ final class PaymentSummaryAmountTests: XCTestCase {
         XCTAssertNil(PayabliPayInSummaryRows.rowAmount(for: .cardNumber, paymentDetails: details(12.34, fee: 0.5)))
     }
 
-    // MARK: - The base and the total
+    // MARK: - The figures as supplied
 
-    func testTheAmountIsTheChargeLessTheFeeAndTheTotalIsTheCharge() {
+    func testTheAmountFieldHasNoFigureForAnyDetails() {
+        let cases: [PayabliPayInPaymentDetails?] = [
+            nil,
+            details(12.34),
+            details(12.34, fee: 0.5),
+            details(10.30, surcharge: 0.30),
+            details(10.80, fee: 0.5, surcharge: 0.30),
+            details(1, fee: 0.5, surcharge: 0.5)
+        ]
+        for paymentDetails in cases {
+            XCTAssertNil(
+                PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: paymentDetails),
+                "\(String(describing: paymentDetails))"
+            )
+        }
+    }
+
+    func testBesideAFeeTheFeeAndTheTotalAreTheFiguresSupplied() {
         let fee = details(12.34, fee: 0.5)
 
-        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: fee), amount("11.84"))
+        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .serviceFee, paymentDetails: fee), amount("0.5"))
         XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: fee), amount("12.34"))
     }
 
-    func testOnASurchargedChargeTheAmountTakesOutTheSurchargeAndTheTotalIsTheCharge() {
+    func testBesideASurchargeTheSurchargeAndTheTotalAreTheFiguresSupplied() {
         let surcharged = details(10.30, surcharge: 0.30)
 
-        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: surcharged), amount("10"))
         XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .surchargeFee, paymentDetails: surcharged), amount("0.3"))
         XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: surcharged), amount("10.3"))
     }
 
-    func testTheAmountTakesOutBothTheFeeAndTheSurcharge() {
-        let both = details(10.80, fee: 0.5, surcharge: 0.30)
+    func testFeesThatReachTheTotalKeepTheirFigures() {
+        let surchargeOverTotal = details(0.30, surcharge: 0.50)
+        let feeAtTotal = details(0.5, fee: 0.5)
+        let bothAtTotal = details(1, fee: 0.5, surcharge: 0.5)
 
-        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: both), amount("10"))
-        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: both), amount("10.8"))
-    }
-
-    func testWithNothingTakenOutOfTheChargeOnlyTheTotalHasAFigure() {
-        let plain = details(12.34)
-
-        XCTAssertNil(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: plain))
-        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: plain), amount("12.34"))
-    }
-
-    func testFeesThatReachTheTotalEmptyEveryFigure() {
-        assertEveryFigureIsEmpty(details(0.30, surcharge: 0.50))
-        assertEveryFigureIsEmpty(details(0.30, surcharge: 0.30))
-        assertEveryFigureIsEmpty(details(0.5, fee: 0.5))
-        assertEveryFigureIsEmpty(details(1, fee: 0.5, surcharge: 0.5))
-    }
-
-    func testFeesACentBelowTheTotalLeaveACentOfAmount() {
-        let tight = details(1, fee: 0.5, surcharge: 0.49)
-
-        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .amount, paymentDetails: tight), amount("0.01"))
-        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: tight), amount("1"))
+        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .surchargeFee, paymentDetails: surchargeOverTotal), amount("0.5"))
+        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: surchargeOverTotal), amount("0.3"))
+        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .serviceFee, paymentDetails: feeAtTotal), amount("0.5"))
+        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: feeAtTotal), amount("0.5"))
+        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .serviceFee, paymentDetails: bothAtTotal), amount("0.5"))
+        XCTAssertEqual(PayabliPayInSummaryRows.rowAmount(for: .surchargeFee, paymentDetails: bothAtTotal), amount("0.5"))
+        XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: bothAtTotal), amount("1"))
     }
 
     func testAChargeSentAsZeroHasNoTotalEvenBesideASurcharge() {

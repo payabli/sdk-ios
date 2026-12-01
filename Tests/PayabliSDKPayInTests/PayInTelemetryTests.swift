@@ -375,7 +375,7 @@ final class PayInTelemetryTests: XCTestCase {
         let viewModel = PayabliPayInViewModel(
             component: flow,
             operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 1.00, currency: .usd)
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: -0.10, currency: .usd)
             )),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
@@ -387,7 +387,7 @@ final class PayInTelemetryTests: XCTestCase {
 
         _ = await PayInFixture.failure { _ = try await viewModel.submit() }
 
-        XCTAssertEqual(transport.count, 0, "a fee equal to the total is refused before sending")
+        XCTAssertEqual(transport.count, 0, "a negative fee is refused before sending")
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.capture.completed")
         XCTAssertEqual(event.properties["origin"], "form")

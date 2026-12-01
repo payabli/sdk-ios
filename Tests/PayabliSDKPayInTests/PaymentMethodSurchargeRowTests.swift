@@ -25,8 +25,8 @@ final class PaymentMethodSurchargeRowTests: XCTestCase {
             PayabliPayInSummaryRows.rowAmount(for: row.field, paymentDetails: paymentDetails)
         }
 
-        XCTAssertEqual(summary.rows.map(\.field), [.amount, .surchargeFee])
-        XCTAssertEqual(summary.rows.map(\.amount), [Decimal(string: "10"), Decimal(string: "0.3")])
+        XCTAssertEqual(summary.rows.map(\.field), [.surchargeFee])
+        XCTAssertEqual(summary.rows.map(\.amount), [Decimal(string: "0.3")])
         XCTAssertEqual(read, summary.rows.map(\.amount))
         XCTAssertEqual(summary.total, Decimal(string: "10.3"))
         XCTAssertEqual(PayabliPayInSummaryRows.totalRowAmount(paymentDetails: paymentDetails), summary.total)

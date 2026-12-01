@@ -306,7 +306,7 @@ recognizable on the store route, so a key sent there is read by nothing.
 
 | Field | Notes |
 | --- | --- |
-| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0, and greater than `serviceFee` plus `surchargeFee`. |
+| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0. |
 | `serviceFee` | Optional. Must not be negative. Currency JSON is normalized to two decimals such as `0.10`. |
 | `surchargeFee` | Optional. Already included in `totalAmount`. Must not be negative. Currency JSON is normalized to two decimals such as `0.30`. |
 | `currency` | Optional `PayabliCurrency`, for example `.usd`. When omitted, the payment is sent in USD. |
@@ -414,7 +414,7 @@ display.
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
 | `showsFailureMessage` | `true` | Whether the form draws its failure message. The marks a failure puts on fields stay, and the failure still reaches the host. |
 | `requiredFields` | amount always required | Optional fields that should be required when visible. |
-| `paymentSummary` | amount/fee defaults | Read-only Amount and Fee rows for capture/authorize. |
+| `paymentSummary` | fee/total defaults | Read-only Fee, Surcharge and Total rows for capture/authorize. |
 
 All `PayabliPayInField` values:
 
@@ -435,7 +435,7 @@ All `PayabliPayInField` values:
 | `.customerNumber` | Customer number | Customer |
 | `.billingEmail` | Billing email | Customer |
 | `.billingPostalCode` | Billing postal code | Customer |
-| `.amount` | Amount | Payment summary |
+| `.amount` | Amount | Payment summary, drawing no row |
 | `.serviceFee` | Fee | Payment summary |
 | `.surchargeFee` | Surcharge | Payment summary |
 
@@ -546,9 +546,8 @@ intentionally overrides the label.
 ## Payment Summary
 
 Capture and authorize hosted forms display read-only payment summary rows before
-submit: Fee and Surcharge when sent as something other than zero, Amount (the total
-less the fee and the surcharge) beside either one, and Total
-whenever it is not zero. The last `.summary` section listed places and titles them;
+submit: Fee and Surcharge when sent as something other than zero, and Total
+whenever it is not zero, each the figure supplied. The last `.summary` section listed places and titles them;
 without one, a summary is added after the inputs. Rows are vertical. Labels are left aligned; values are right aligned.
 Relabel a money row through `PayabliPayInFormLabels.fieldLabels`, and the Total label
 through `PayabliPayInFormLabels.total`.
@@ -556,8 +555,8 @@ A host that draws its own summary reads each row from `PayabliPayInSummaryRows`.
 `rowAmount(for:paymentDetails:)` and `totalRowAmount(paymentDetails:)` give the figures as
 `Decimal?`, where nil means the form draws no row. When submit would refuse the payment details,
 every figure is nil and the form draws no summary. A card or bank account submit refuses does not
-empty the summary. Amount is the total amount less the service
-fee and any surcharge, and Total is the total amount, which includes any surcharge sent.
+empty the summary. The fee and surcharge figures are the ones supplied, `.amount` has none, and
+Total is the total amount, which includes any surcharge sent.
 `formattedAmount(_:currency:)` writes a
 figure the way the form does. Pass the payment details' `PayabliCurrency?`; nil is drawn as USD, the currency an omitted one is sent in.
 
