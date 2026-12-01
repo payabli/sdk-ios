@@ -315,10 +315,15 @@ curl -X POST http://127.0.0.1:8787/payabli/activation-id \
   -d '{"deviceId":"4da924ef-..."}'
 ```
 
-The server keeps the latest reported ID per entry point, in memory only, and
-answers `204`. `entry` defaults as it does for the activation code; a request
-with no `deviceId` answers `400`. The sample app reports its ID when
-**Activate automatically** is off, before it shows the activation sheet.
+The server answers `204`. `entry` defaults as it does for the activation code.
+A body that is not a JSON object, a request with no `deviceId`, and an `entry`
+or `deviceId` longer than 128 characters each answer `400`.
+
+A report is unauthenticated, like every route here. The server keeps one ID
+per entry point and the last report wins, so a second device reporting on the
+same entry point replaces the first. Reports live in memory until the server
+restarts. A script working with more than one pending device on an entry point
+must pass `deviceId` on every request rather than rely on a report.
 
 With no `deviceId`, the server uses the ID reported for the entry point, and
 otherwise the newest pending device. `resolvedFrom` reports which path was
@@ -336,10 +341,32 @@ Activation code behavior:
 - Idempotent within the validity window: an unexpired code is returned again
   with `alreadyIssued: true` rather than reissued, so a resend is a repeat call.
 - A device that is already active returns
-  `Activation challenge declined (400): Device is not pending activation.`
+  `Activation challenge for <deviceId> (resolvedFrom <path>) declined (400): Device is not pending activation.`
+  The message names the device and how it was chosen, so a stale report shows
+  as `resolvedFrom reported`.
 
 The SDK never requests an activation code. A production backend controls who
 can request one and how it reaches the user.
+
+### The sample app's "Activate automatically" switch
+
+The switch is under **Configuration** and is on by default. It is a QA
+shortcut against this server, not a pattern for a production app, which never
+fetches its own activation code.
+
+- On: when the session reaches `.pendingActivation`, the app requests the code
+  from `/payabli/activation-code` with its activation ID and activates with it.
+  It does this once per activation ID and never retries an activation by
+  itself, because five wrong attempts discard a code. The code sheet opens
+  when another code could help: the server issued none, or the code was
+  refused. A refusal that means the device must be set up again is left to
+  the enable step.
+- Off: the app reports its activation ID to `/payabli/activation-id` and opens
+  the code sheet. A report that failed is sent again the next time the screen
+  acts on that ID; reporting spends no activation attempt.
+
+Turning the switch while the session is waiting for a code acts again for that
+activation ID in the new mode.
 
 ## Contract
 
