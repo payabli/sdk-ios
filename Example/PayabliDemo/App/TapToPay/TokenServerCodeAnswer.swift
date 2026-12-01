@@ -1,9 +1,6 @@
 import Foundation
 
 /// The token server's answer to a request for an activation code.
-///
-/// Apart from `TokenServerActivation` because that type reads `DemoConfiguration`, which the demo's test target
-/// cannot compile.
 enum TokenServerCodeAnswer: Equatable, CustomStringConvertible {
     /// The code, kept as text so a leading zero survives.
     case code(String)
@@ -25,7 +22,9 @@ enum TokenServerCodeAnswer: Equatable, CustomStringConvertible {
 
     /// The code, or `nil` when the server issued none.
     var code: String? {
-        if case let .code(code) = self { return code }
+        if case let .code(code) = self {
+            return code
+        }
         return nil
     }
 
