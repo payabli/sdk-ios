@@ -39,6 +39,14 @@ final class ActivationCodeEntryTests: XCTestCase {
         XCTAssertFalse(ActivationCodeEntry.isCode("١٢٣٤٥٦"))
     }
 
+    func testACodeFromElsewhereIsTakenOnlyAsItStands() {
+        XCTAssertEqual(ActivationCodeEntry(exactly: "012345")?.digits, "012345")
+        XCTAssertNil(ActivationCodeEntry(exactly: "1234567"))
+        XCTAssertNil(ActivationCodeEntry(exactly: "12-3456"))
+        XCTAssertNil(ActivationCodeEntry(exactly: " 123456"))
+        XCTAssertNil(ActivationCodeEntry(exactly: "12345"))
+    }
+
     func testTheDescriptionNeverCarriesTheDigits() {
         XCTAssertFalse(String(describing: ActivationCodeEntry("987654")).contains("987654"))
     }

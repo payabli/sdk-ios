@@ -778,7 +778,12 @@ private extension PaymentTapToPayQAView {
         Task { @MainActor in
             defer { isWorking = false }
             do {
-                codeEntry = try await ActivationCodeEntry(TokenServerActivation.issueCode(for: activationId))
+                let code = try await TokenServerActivation.issueCode(for: activationId)
+                guard let entry = ActivationCodeEntry(exactly: code) else {
+                    sheetMessage = "✗ The token server's code is not six digits, so it was not filled in"
+                    return
+                }
+                codeEntry = entry
             } catch {
                 sheetMessage = "✗ The token server issued no code: \(error.localizedDescription)"
             }

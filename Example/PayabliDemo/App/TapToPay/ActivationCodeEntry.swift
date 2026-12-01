@@ -13,6 +13,15 @@ struct ActivationCodeEntry: Equatable, CustomStringConvertible {
         digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(Self.length))
     }
 
+    /// Takes a code from elsewhere, such as the token server, only as it stands.
+    ///
+    /// - Parameter code: The code as received.
+    /// - Returns: `nil` when `code` is not six ASCII digits and nothing else.
+    init?(exactly code: String) {
+        guard Self.isCode(code) else { return nil }
+        self.init(code)
+    }
+
     /// Whether `text` is an activation code as it stands: six ASCII digits and nothing else.
     ///
     /// - Parameter text: A code from elsewhere, such as the token server.
