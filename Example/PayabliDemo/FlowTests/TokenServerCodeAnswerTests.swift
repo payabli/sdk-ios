@@ -28,6 +28,14 @@ final class TokenServerCodeAnswerTests: XCTestCase {
         XCTAssertEqual(answer(200, #"{"code":12345}"#), .noCode("HTTP 200"))
     }
 
+    func testAnotherSuccessStatusWithACodeIsTheCode() {
+        XCTAssertEqual(answer(201, #"{"code":"654321"}"#), .code("654321"))
+    }
+
+    func testNoStatusIsNoCodeEvenWithACodeInTheBody() {
+        XCTAssertEqual(answer(0, #"{"code":"654321"}"#), .noCode("HTTP 0"))
+    }
+
     func testARefusalWithNoDetailNamesTheError() {
         XCTAssertEqual(answer(403, #"{"error":"Origin not allowed"}"#), .noCode("HTTP 403: Origin not allowed"))
     }
