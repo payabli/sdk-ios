@@ -45,6 +45,18 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         XCTAssertEqual(events.first?.sessionId, session.telemetry.sessionId)
     }
 
+    func testAPublicInitializeAfterAResetReportsThroughTheResetsTransport() async throws {
+        let transport = InMemoryTelemetryTransport()
+        PayabliSession.resetForTesting(telemetryTransport: transport)
+
+        let session = try await PayabliSession.initialize(config: makeConfig())
+        await session.telemetry.flush()
+
+        let events = await transport.batches.flatMap { $0 }
+        XCTAssertEqual(events.map(\.event), ["sdk.initialized"])
+        XCTAssertEqual(events.first?.sessionId, session.telemetry.sessionId)
+    }
+
     func testARefusedRepeatCallReportsOnlyItsFailureOnTheLiveSession() async throws {
         let transport = InMemoryTelemetryTransport()
         let live = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
