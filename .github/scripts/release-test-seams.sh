@@ -20,7 +20,7 @@ if [ ! -s "$object" ]; then
     exit 1
 fi
 
-# `nm` and the demangler fail into the pipeline's status rather than leaving an empty list that reads as clean.
+# A failure of `nm` or the demangler fails the script, so an unreadable object is never reported clean.
 symbols="$(nm "$object" | xcrun swift-demangle)"
 # A real core module has thousands of symbols; a handful means the wrong file or a stripped one.
 if [ "$(printf '%s\n' "$symbols" | grep -c 'PayabliSDKCore.PayabliSession')" -lt 10 ]; then
