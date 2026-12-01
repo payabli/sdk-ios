@@ -13,6 +13,15 @@ struct ActivationCodeEntry: Equatable, CustomStringConvertible {
         digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(Self.length))
     }
 
+    /// Whether `text` is an activation code as it stands: six ASCII digits and nothing else.
+    ///
+    /// - Parameter text: A code from elsewhere, such as the token server.
+    /// - Returns: `true` when keeping only its digits would change nothing and leave six.
+    static func isCode(_ text: String) -> Bool {
+        let entry = Self(text)
+        return entry.isComplete && entry.digits == text
+    }
+
     /// Whether the code can be sent.
     var isComplete: Bool {
         digits.count == Self.length
