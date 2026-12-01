@@ -185,6 +185,20 @@ jobs:
           name: coverage
           path: coverage.xml
 
+      # The tests run in Debug, so code compiled only in Release is otherwise built for the first time by a release.
+      - name: Compile Release and check no test seam ships
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -scheme PayabliSDK-Package \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/release-check \
+            -clonedSourcePackagesDirPath .build/checkouts \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO
+          .github/scripts/release-test-seams.sh build/release-check/Build/Products/Release-iphoneos
+
   test-demo:
     name: Sample app step sequences
     runs-on: macos-15
