@@ -171,11 +171,11 @@ struct ConfigurationQAView: View {
                 .font(.subheadline)
             Text(
                 activatesAutomatically
-                    ? "A device waiting for activation gets its code from the token server, standing in for "
-                    + "the merchant's backend, and activates with no typing. In production the code reaches "
-                    + "the merchant out of band."
-                    : "A device waiting for activation reports its activation ID to the token server and "
-                    + "asks for the code in a sheet, as a merchant would type it."
+                    ? "A device waiting for activation gets its code from the local token server and activates "
+                    + "with it, once per activation ID and with no retry. A QA shortcut: a production app never "
+                    + "fetches its own code."
+                    : "A device waiting for activation reports its activation ID to the local token server and "
+                    + "opens a sheet for the code, as a merchant would type it."
             )
             .font(.caption)
             .foregroundColor(.payabliOnSurfaceVariant)
