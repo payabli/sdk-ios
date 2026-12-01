@@ -2,8 +2,8 @@
 @testable import PayabliSDKPayIn
 import XCTest
 
-/// A money route answered 401 with a code that leaves the outcome open was answered after the processor ran, so the
-/// credential is not refreshed, the request is not replayed and the key stays held.
+/// A money route answered 401 with a code that leaves the outcome open is unsettled: the credential is not refreshed,
+/// the request is not replayed and the key stays held.
 @MainActor
 final class PayInOpenOutcome401Tests: XCTestCase {
     override func setUp() {
