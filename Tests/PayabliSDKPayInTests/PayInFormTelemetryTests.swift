@@ -91,6 +91,29 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertEqual(refused.map(\.properties), [["field": "billing_email", "reason": "notAccepted"]])
     }
 
+    func testARefusalLandingAfterTheFormIsHandedAnotherFlowIsStillReported() async throws {
+        let held = HeldRefusalTransport(body: Self.refusal(naming: ["paymentMethod.cardnumber"]))
+        let viewModel = cardForm(on: flow(held))
+        viewModel.appeared()
+        fillCard(viewModel)
+        let submission = Task { try await viewModel.submit() }
+        await held.waitForRequest()
+
+        let other = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: MockPaymentCaptureTransport(responseBody: "{}"))
+        viewModel.update(
+            component: other,
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+        await held.release()
+        _ = await submission.result
+
+        XCTAssertEqual(viewModel.rejectedFields, [], "the refusal marks nothing on the flow handed since")
+        let refused = try await events(named: "form.validationError")
+        XCTAssertEqual(refused.map(\.properties), [["field": "card_number", "reason": "notAccepted"]])
+    }
+
     func testNoPropertyCarriesWhatThePayerTyped() async {
         let viewModel = cardForm(on: flow(MockPaymentCaptureTransport(
             statusCode: 400,
@@ -239,5 +262,51 @@ private final class ArrivalClockTransport: PayabliTransport, @unchecked Sendable
 private struct NoBackgrounding: AppLifecycle {
     func backgroundings() -> AsyncStream<BackgroundWindow> {
         AsyncStream { _ in }
+    }
+}
+
+/// Holds the capture's response until ``release()``, then answers it with a 400 refusal.
+private actor HeldRefusalTransport: PayabliTransport {
+    private let refusal: MockPaymentCaptureTransport
+    private var requestArrived = false
+    private var requestWaiter: CheckedContinuation<Void, Never>?
+    private var responseWaiter: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    init(body: String) {
+        refusal = MockPaymentCaptureTransport(statusCode: 400, responseBody: body)
+    }
+
+    func waitForRequest() async {
+        guard !requestArrived else { return }
+        await withCheckedContinuation { requestWaiter = $0 }
+    }
+
+    func release() {
+        released = true
+        responseWaiter?.resume()
+        responseWaiter = nil
+    }
+
+    private func arrive() async {
+        requestArrived = true
+        requestWaiter?.resume()
+        requestWaiter = nil
+        if !released {
+            await withCheckedContinuation { responseWaiter = $0 }
+        }
+    }
+
+    func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
+        await arrive()
+        return try await refusal.perform(request)
+    }
+
+    func performV2<T: Decodable & Sendable>(
+        _ request: PayabliRequest,
+        decoding type: T.Type
+    ) async throws -> PayabliV2Envelope<T> {
+        await arrive()
+        return try await refusal.performV2(request, decoding: type)
     }
 }

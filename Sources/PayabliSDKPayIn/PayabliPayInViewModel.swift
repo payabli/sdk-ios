@@ -362,9 +362,10 @@ final class PayabliPayInViewModel: ObservableObject {
                 clearSensitiveFieldsAfterFailure()
             }
             // After the clear, because its edits take a mark off.
+            // Reported to the flow that was sent, even when the form has been handed another since.
+            submittedFlow.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
             if component === submittedFlow {
                 rejectedFields = PayabliPayInRejectedFields.fields(in: error).intersection(fields(for: method))
-                submittedFlow.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
                 keepFailure(for: error, operation: operation.kind)
             }
             throw error
