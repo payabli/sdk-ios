@@ -4,8 +4,8 @@
 #
 #   .github/scripts/release-test-seams.sh <Release-iphoneos products directory>
 #
-# The seams are compiled only in a debug build, so a change that moves one out of that condition still
-# compiles and passes every test, which run in Debug. Only the Release object shows it.
+# The tests run in Debug, so a seam compiled into Release passes every test and shows only in the Release
+# object. The optimizer removes a seam no Release code calls, which then does not ship and is not reported.
 
 set -euo pipefail
 
@@ -22,16 +22,23 @@ fi
 
 # A failure of `nm` or the demangler fails the script, so an unreadable object is never reported clean.
 symbols="$(nm "$object" | xcrun swift-demangle)"
-# A real core module has thousands of symbols; a handful means the wrong file or a stripped one.
-if [ "$(printf '%s\n' "$symbols" | grep -c 'PayabliSDKCore.PayabliSession')" -lt 10 ]; then
+# The core object names the session in dozens of symbols; fewer than ten means it is not that object.
+session_symbols="$(printf '%s\n' "$symbols" | awk '/PayabliSDKCore\.PayabliSession/ { n++ } END { print n + 0 }')"
+if [ "$session_symbols" -lt 10 ]; then
     echo "error: $object names almost no session symbols, so it cannot show what ships" >&2
     exit 1
 fi
 
 seams='resetForTesting|testTelemetryTransport|PayabliSession\.[^ ]*\((config: [^)]*)?(urlSession|deviceIdentity|telemetryTransport|makeSession):'
-if found="$(printf '%s\n' "$symbols" | grep -E "$seams")"; then
+# grep exits 1 for no match and 2 for an error, and only the first is clean.
+status=0
+found="$(printf '%s\n' "$symbols" | grep -oE "$seams")" || status=$?
+if [ "$status" -eq 0 ]; then
     echo "error: the Release core module carries test seams:" >&2
-    printf '%s\n' "$found" | grep -oE "$seams" | sort -u >&2
+    printf '%s\n' "$found" | sort -u >&2
+    exit 1
+elif [ "$status" -ne 1 ]; then
+    echo "error: the seam search failed (grep exit $status)" >&2
     exit 1
 fi
 
