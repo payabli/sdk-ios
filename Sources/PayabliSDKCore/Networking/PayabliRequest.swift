@@ -61,8 +61,7 @@ package struct PayabliRequest: Sendable {
     /// - Parameter jsonBody: the body value, encoded as JSON with ISO-8601 dates.
     /// - Parameter isCallerRefusal: whether a refused answer refuses this caller rather than its
     ///   credential, so it is returned as it arrived with no refresh and no replay.
-    /// - Parameter isOpenOutcome: whether an answer leaves the outcome open, so it is returned as it arrived with no
-    ///   refresh and no replay, and the send stays marked.
+    /// - Parameter isOpenOutcome: whether an answer leaves the outcome open, so it is returned unrecovered and marked.
     /// - Parameter isCredentialPinned: whether the request is bound to the exact credential it carries, so recovery
     ///   is skipped and a refusal reaches the caller as it arrived.
     /// - Parameter sendsOnHeldCredentialOnly: whether the request goes out only on a token already held.
