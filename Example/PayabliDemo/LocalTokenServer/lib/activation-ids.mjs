@@ -3,8 +3,26 @@
 // Held in memory only, so a restart forgets every report.
 
 import { LocalTokenServerError } from "./errors.mjs";
+import { stringValue } from "./settings.mjs";
 
 const reportedIds = new Map();
+
+/** The longest `entry` or `deviceId` a report may carry. */
+export const maxReportFieldLength = 128;
+
+/**
+ * Reads a report's body.
+ * @param {unknown} body The parsed JSON body.
+ * @param {string} fallbackEntry The entry point used when the body names none.
+ * @returns {{entry: string, deviceId: string}} The two fields, trimmed.
+ * @throws {LocalTokenServerError} 400 when the body is not a JSON object.
+ */
+export function activationIdReport(body, fallbackEntry) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    throw new LocalTokenServerError(400, "The request body must be a JSON object.");
+  }
+  return { entry: stringValue(body.entry) || fallbackEntry, deviceId: stringValue(body.deviceId) };
+}
 
 /**
  * Keeps the activation ID an app reported, replacing any earlier one for the entry point.
@@ -17,6 +35,9 @@ export function reportActivationId(entry, deviceId) {
   }
   if (!deviceId) {
     throw new LocalTokenServerError(400, "Pass deviceId in the request.");
+  }
+  if (entry.length > maxReportFieldLength || deviceId.length > maxReportFieldLength) {
+    throw new LocalTokenServerError(400, `entry and deviceId are at most ${maxReportFieldLength} characters.`);
   }
   reportedIds.set(entry, deviceId);
 }

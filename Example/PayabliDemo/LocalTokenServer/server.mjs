@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 
-import { reportActivationId } from "./lib/activation-ids.mjs";
+import { activationIdReport, reportActivationId } from "./lib/activation-ids.mjs";
 import { listTapToPayDevices, requestActivationCode } from "./lib/card-present.mjs";
 import { LocalTokenServerError, publicErrorMessage, redactSensitiveText } from "./lib/errors.mjs";
 import { readJsonBody, sendJson, setCorsHeaders } from "./lib/http.mjs";
@@ -90,8 +90,8 @@ async function handleRequest(req, res) {
   }
 
   if (url.pathname === "/payabli/activation-id" && req.method === "POST") {
-    const body = await readJsonBody(req);
-    reportActivationId(stringValue(body.entry) || defaultEntry, stringValue(body.deviceId));
+    const { entry, deviceId } = activationIdReport(await readJsonBody(req), defaultEntry);
+    reportActivationId(entry, deviceId);
     res.writeHead(204, { "Cache-Control": "no-store" });
     res.end();
     return;

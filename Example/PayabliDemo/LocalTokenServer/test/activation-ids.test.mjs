@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 
 import {
+  activationIdReport,
   chooseDevice,
   forgetReportedActivationIds,
+  maxReportFieldLength,
   reportActivationId,
   reportedActivationId
 } from "../lib/activation-ids.mjs";
 import { LocalTokenServerError } from "../lib/errors.mjs";
+
+const isBadRequest = (error) => error instanceof LocalTokenServerError && error.statusCode === 400;
 
 const older = { deviceId: "older-pending" };
 const newer = { deviceId: "newer-pending" };
@@ -78,4 +82,50 @@ describe("reported activation IDs", () => {
       (error) => error instanceof LocalTokenServerError && error.statusCode === 400
     );
   });
+
+  test("a device ID at the length limit is kept", () => {
+    const longest = "d".repeat(maxReportFieldLength);
+    reportActivationId("entry-a", longest);
+    assert.equal(reportedActivationId("entry-a"), longest);
+  });
+
+  test("a device ID over the length limit is refused as a bad request and stores nothing", () => {
+    assert.throws(() => reportActivationId("entry-a", "d".repeat(maxReportFieldLength + 1)), isBadRequest);
+    assert.equal(reportedActivationId("entry-a"), "");
+  });
+
+  test("an entry point over the length limit is refused as a bad request and stores nothing", () => {
+    const entry = "e".repeat(maxReportFieldLength + 1);
+    assert.throws(() => reportActivationId(entry, "some-id"), isBadRequest);
+    assert.equal(reportedActivationId(entry), "");
+  });
+});
+
+describe("activationIdReport", () => {
+  test("reads the entry point and device ID, trimmed", () => {
+    assert.deepEqual(
+      activationIdReport({ entry: " entry-a ", deviceId: " some-id " }, "fallback"),
+      { entry: "entry-a", deviceId: "some-id" }
+    );
+  });
+
+  test("a body with no entry point takes the fallback", () => {
+    assert.deepEqual(activationIdReport({ deviceId: "some-id" }, "fallback"), {
+      entry: "fallback",
+      deviceId: "some-id"
+    });
+  });
+
+  test("a field that is not a string reads as missing", () => {
+    assert.deepEqual(activationIdReport({ entry: 7, deviceId: ["some-id"] }, "fallback"), {
+      entry: "fallback",
+      deviceId: ""
+    });
+  });
+
+  for (const [name, body] of [["null", null], ["an array", []], ["a string", "some-id"], ["a number", 7]]) {
+    test(`a body that is ${name} is refused as a bad request`, () => {
+      assert.throws(() => activationIdReport(body, "fallback"), isBadRequest);
+    });
+  }
 });
