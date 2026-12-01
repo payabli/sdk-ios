@@ -49,6 +49,7 @@ package enum TelemetryCatalog {
         TelemetryEventName.payinVoidCompleted: payIn,
         TelemetryEventName.payinReadCompleted: payIn,
         TelemetryEventName.formPresented: [.step],
+        TelemetryEventName.formSubmitted: [.step],
         TelemetryEventName.formValidationError: [.reason, .field],
         TelemetryEventName.ttpInitializeStarted: [],
         TelemetryEventName.ttpInitializeSucceeded: timed,

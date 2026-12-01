@@ -23,6 +23,7 @@ public enum PayabliPayInFormSuccess {
 // swiftlint:disable:next type_body_length
 public struct PayabliPayInForm: View {
     @StateObject var viewModel: PayabliPayInViewModel
+    @ObservedObject var lease: PayInFormLease
     @State var isExpirationPickerPresented = false
     @FocusState var focusedField: PayabliPayInField?
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
@@ -72,6 +73,7 @@ public struct PayabliPayInForm: View {
         self.onCompleted = onCompleted
         self.onFailed = onFailed
         self.onMethodChanged = onMethodChanged
+        lease = payIn.formLease
         _viewModel = StateObject(wrappedValue: PayabliPayInViewModel(
             component: payIn,
             operation: operation,
@@ -107,6 +109,7 @@ public struct PayabliPayInForm: View {
         self.onCompleted = onCompleted
         self.onFailed = onFailed
         self.onMethodChanged = onMethodChanged
+        lease = viewModel.component.formLease
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 
@@ -149,13 +152,23 @@ public struct PayabliPayInForm: View {
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
         // submitted, and an edit after the request left would mark a value it never saw.
-        .disabled(viewModel.isSubmitting)
+        .disabled(viewModel.isSubmitting || viewModel.isInert)
         .sheet(isPresented: $isExpirationPickerPresented) {
             expirationWheelSheet
         }
         .onAppear {
             syncViewModel()
             viewModel.normalizeSelectedMethodForAvailableMethods()
+            viewModel.appeared()
+        }
+        .onDisappear {
+            viewModel.disappeared()
+        }
+        .onChange(of: lease.holder) { _ in
+            viewModel.takeFlowIfFree()
+        }
+        .onChange(of: viewModel.isInert) { _ in
+            tellMethodIfMoved()
         }
         .onChange(of: PayInFormInputs(
             component: payIn,
@@ -173,8 +186,8 @@ public struct PayabliPayInForm: View {
         .onChange(of: viewModel.availableMethods) { _ in
             viewModel.normalizeSelectedMethodForAvailableMethods()
         }
-        .onChange(of: viewModel.selectedMethod) { method in
-            onMethodChanged(method)
+        .onChange(of: viewModel.selectedMethod) { _ in
+            tellMethodIfMoved()
         }
         .onChange(of: viewModel.failureMessage) { message in
             announceFailureMessage(message)
@@ -288,6 +301,7 @@ public struct PayabliPayInForm: View {
     /// Sends the filled form through its operation and reports the outcome to the host.
     @MainActor
     func submitForOutcome() {
+        guard !viewModel.isInert else { return }
         // The tap sends the operation the form holds now, whatever the last change check concluded.
         syncViewModel()
         Task {
@@ -1164,6 +1178,12 @@ extension PayabliPayInForm {
             notification: .announcement,
             argument: "\(labels.label(for: field)): \(message)"
         )
+    }
+
+    private func tellMethodIfMoved() {
+        if let method = viewModel.methodToTell() {
+            onMethodChanged(method)
+        }
     }
 
     func syncViewModel() {

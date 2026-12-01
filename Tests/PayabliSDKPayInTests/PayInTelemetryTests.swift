@@ -478,7 +478,8 @@ final class PayInTelemetryTests: XCTestCase {
     {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        let events = await recorder.events
+        // The form's own events are PayInFormTelemetryTests'.
+        let events = await recorder.events.filter { !$0.event.hasPrefix("form.") }
         XCTAssertEqual(events.count, 1, "\(events.map(\.event))", file: file, line: line)
         return try XCTUnwrap(events.first, file: file, line: line)
     }

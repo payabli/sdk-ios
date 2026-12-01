@@ -104,6 +104,10 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
+    /// While another form draws this one's flow: the form takes no input and submits nothing.
+    @Published private(set) var isInert = false
+    private var isShown = false
+    private var methodToldToHost: PayabliPayInMethodType
 
     private(set) var component: PayabliPayIn
     private(set) var operation: PayabliPayInOperation
@@ -131,9 +135,11 @@ final class PayabliPayInViewModel: ObservableObject {
             operation: operation,
             configuredMethods: configuration.allowedMethods
         )
-        self.methodOnScreen = availableMethods.contains(configuration.defaultMethod)
+        let opening = availableMethods.contains(configuration.defaultMethod)
             ? configuration.defaultMethod
             : availableMethods[0]
+        methodOnScreen = opening
+        methodToldToHost = opening
     }
 
     func update(
@@ -148,8 +154,14 @@ final class PayabliPayInViewModel: ObservableObject {
             configuration: configuration,
             labels: labels
         )
+        let previousStep = self.operation.kind.step
         // The operation is what a submission sends, so it is taken even when nothing drawn changes.
         self.operation = operation
+        if component !== self.component {
+            moveLease(to: component)
+        } else if operation.kind.step != previousStep, holdsLease {
+            component.formReports.presented(step: operation.kind.step)
+        }
         guard nextSignature != lifecycleSignature else { return }
 
         objectWillChange.send()
@@ -315,6 +327,7 @@ final class PayabliPayInViewModel: ObservableObject {
             keepFailure(for: error, operation: operation.kind)
             throw error
         }
+        component.formReports.submitted(step: operation.kind.step)
         isSubmitting = true
         // The operation and method sent, which a configuration given while it runs does not change.
         let operation = self.operation
@@ -349,6 +362,7 @@ final class PayabliPayInViewModel: ObservableObject {
             // After the clear, because its edits take a mark off.
             if component === submittedFlow {
                 rejectedFields = PayabliPayInRejectedFields.fields(in: error).intersection(fields(for: method))
+                submittedFlow.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
                 keepFailure(for: error, operation: operation.kind)
             }
             throw error
@@ -615,5 +629,74 @@ final class PayabliPayInViewModel: ObservableObject {
             shouldDouble.toggle()
         }
         return sum % 10 == 0
+    }
+}
+
+extension PayabliPayInViewModel {
+    private var holdsLease: Bool {
+        component.formLease.holder == ObjectIdentifier(self)
+    }
+
+    /// Takes the flow when the form appears and reports it presented, or waits, inert, while another form draws it.
+    func appeared() {
+        isShown = true
+        takeFlowIfFree()
+        lookForASecondForm(on: component.formLease)
+    }
+
+    /// The method to tell the host: the drawn one when it differs from the one the host was last told.
+    ///
+    /// - Returns: the method to report, or nil when the host already has it or the form is waiting.
+    func methodToTell() -> PayabliPayInMethodType? {
+        guard !isInert, methodOnScreen != methodToldToHost else { return nil }
+        methodToldToHost = methodOnScreen
+        return methodOnScreen
+    }
+
+    /// Reports a second form when this one still waits for `lease` after its grace.
+    ///
+    /// - Parameter lease: the lease of the flow the form waits for.
+    private func lookForASecondForm(on lease: PayInFormLease) {
+        guard isInert else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + lease.secondFormGrace) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isShown, self.isInert, self.component.formLease === lease else { return }
+                lease.secondFormFound()
+            }
+        }
+    }
+
+    /// Gives the flow back when the form leaves.
+    func disappeared() {
+        isShown = false
+        component.formLease.release(from: self)
+        isInert = false
+    }
+
+    /// Takes the flow when the form is on screen and no other form draws it, and reports it presented.
+    func takeFlowIfFree() {
+        guard isShown, !holdsLease else { return }
+        if component.formLease.take(for: self) {
+            component.formReports.presented(step: operation.kind.step)
+        }
+        let waits = !holdsLease
+        if isInert != waits {
+            isInert = waits
+        }
+    }
+
+    /// Gives the old flow back and takes the new one, when the form is on screen.
+    ///
+    /// - Parameter flow: the flow the form is handed.
+    private func moveLease(to flow: PayabliPayIn) {
+        component.formLease.release(from: self)
+        guard isShown else { return }
+        if flow.formLease.take(for: self) {
+            flow.formReports.presented(step: operation.kind.step)
+            isInert = false
+        } else {
+            isInert = true
+            lookForASecondForm(on: flow.formLease)
+        }
     }
 }

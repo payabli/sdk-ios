@@ -48,6 +48,8 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     private let heldKeys = PayInKeyStore.process
     private let logger = PayabliLogger(category: .tokenization)
     let reports: PayInReports
+    let formReports: PayInFormReports
+    let formLease = PayInFormLease()
 
     /// Builds the flow on a session, which carries the credential and the transport that sends it.
     ///
@@ -63,6 +65,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         client = PayInPaymentFlowClient(transport: session.transport)
         tokenStorageClient = PayInPaymentFlowTokenStorageClient(transport: session.transport)
         reports = PayInReports(session: session.telemetry.context)
+        formReports = PayInFormReports(session: session.telemetry.context)
         super.init()
     }
 
@@ -86,6 +89,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         client = PayInPaymentFlowClient(transport: transport)
         tokenStorageClient = PayInPaymentFlowTokenStorageClient(transport: transport)
         reports = PayInReports(session: nil)
+        formReports = PayInFormReports(session: nil)
         super.init()
     }
 

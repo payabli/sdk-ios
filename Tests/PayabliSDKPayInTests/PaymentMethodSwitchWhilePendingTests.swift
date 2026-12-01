@@ -52,7 +52,7 @@ final class PaymentMethodSwitchWhilePendingTests: XCTestCase {
         XCTAssertNotNil(viewModel.failureMessage, "a mark that is off screen left the payer no answer")
         await TelemetryRecorders.settled()
         await telemetry.flush()
-        let events = await recorder.batches.flatMap { $0 }
+        let events = await recorder.batches.flatMap { $0 }.filter { !$0.event.hasPrefix("form.") }
         XCTAssertEqual(events.count, 1, "\(events.map(\.event))")
         XCTAssertEqual(events.first?.properties["method"], "card")
     }

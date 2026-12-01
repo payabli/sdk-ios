@@ -54,12 +54,15 @@ struct PaymentMethodQAView: View {
                                 DebugPrefillButton()
                             #endif
 
-                            PaymentFormHost(
-                                flow: paymentFlow,
-                                form: PayInForms.storedMethod,
-                                onCompleted: handlePaymentMethodAdded,
-                                onFailed: handleError
-                            )
+                            // A flow is drawn by one form at a time.
+                            if !isPaymentMethodSheetPresented {
+                                PaymentFormHost(
+                                    flow: paymentFlow,
+                                    form: PayInForms.storedMethod,
+                                    onCompleted: handlePaymentMethodAdded,
+                                    onFailed: handleError
+                                )
+                            }
 
                             // The step that failed shows why. A failed form
                             // blocks the result row, which is the only other
