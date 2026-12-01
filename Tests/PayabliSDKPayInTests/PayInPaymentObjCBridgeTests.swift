@@ -64,6 +64,20 @@ final class PayInPaymentObjCBridgeTests: XCTestCase {
         XCTAssertEqual(failure.userInfo["paymentTransId"] as? String, "101-abc")
     }
 
+    func testADuplicatePaymentThroughObjectiveCCarriesTheEarlierPaymentUnderItsKey() async throws {
+        let duplicate = Data(#"{"isSuccess":false,"responseText":"Duplicate","responseData":{"referenceId":"101-first"}}"#.utf8)
+        let transport = RecordingIdempotencyTransport(body: duplicate, status: 409)
+        let bridge = PayabliPayInObjC(component: PayInFixture.makeFlow(transport: transport, key: "reserved-1"))
+
+        let (result, error) = await call { bridge.capture(PayabliPayInRequestObjC.cash(totalAmount: 10), completion: $0) }
+
+        XCTAssertNil(result)
+        let failure = try XCTUnwrap(error)
+        XCTAssertEqual(PayabliErrorTypeCode(rawValue: failure.code), .conflict)
+        XCTAssertEqual(failure.userInfo["paymentTransId"] as? String, "101-first")
+        XCTAssertEqual(failure.userInfo["capture"] as? Int, 1)
+    }
+
     func testAPaymentErrorSaysWhetherThePaymentMayHaveBeenTaken() async throws {
         let open = PayabliPayInObjC(component: PayInFixture.makeFlow(
             transport: RecordingIdempotencyTransport(body: Self.interrupted, status: 500),

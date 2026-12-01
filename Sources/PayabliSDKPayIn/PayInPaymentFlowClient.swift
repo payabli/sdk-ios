@@ -375,8 +375,8 @@ final class PayInPaymentFlowClient: Sendable {
             } else {
                 error
             }
-            // A fraud block is a decline at any status, a 409 included, so it is not the conflict that leaves a key open.
-            let conflict = answer.map { $0.statusCode == 409 && fraudBlockCode(of: $0) == nil } ?? false
+            // A fraud block and an open-outcome code each decide at any status, a 409 included, so neither is the conflict.
+            let conflict = answer.map { $0.statusCode == 409 && fraudBlockCode(of: $0) == nil && !Self.carriesOpenCode($0) } ?? false
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
@@ -391,8 +391,9 @@ final class PayInPaymentFlowClient: Sendable {
         }
     }
 
-    /// The `data.paymentTransId` an answer that left the outcome open names, if any. Only that field is
-    /// decoded, so an answer that could not otherwise be read still names its transaction.
+    /// The transaction a failed answer names: `data.paymentTransId`, else the v1 body's `responseData.referenceId`,
+    /// which a duplicate-payment refusal uses for the earlier payment. Only those fields are decoded, so an answer that
+    /// could not otherwise be read still names its transaction.
     ///
     /// - Parameter answer: the answer the failed send got, nil when there was none.
     /// - Returns: the transaction the answer names, trimmed, or nil when it names none.
@@ -400,6 +401,7 @@ final class PayInPaymentFlowClient: Sendable {
         guard let answer else { return nil }
         let decoded = try? JSONDecoder().decode(NamedTransaction.self, from: answer.body)
         return decoded?.data?.paymentTransId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
+            ?? decoded?.responseData?.referenceId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
     }
 
     private func decodeResult(from response: PayabliResponse) throws -> PayabliPayInResult {
@@ -409,7 +411,11 @@ final class PayInPaymentFlowClient: Sendable {
         let transaction = Self.namedTransaction(in: response)
         // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
         if let code = fraudBlockCode(of: response) {
-            throw PayabliPayInError.Refused(failure: Self.fraudBlock(code, answeredBy: response).naming(transaction))
+            throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
+        }
+        // Before the status: a code that leaves the outcome open decides at any status, since the payment may have been taken.
+        if Self.carriesOpenCode(response), let code = serviceCode(of: response) {
+            throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
         // First, because the envelope decodes this body too and keeps none of the fields it names.
         if response.statusCode == 400 {
@@ -451,12 +457,20 @@ final class PayInPaymentFlowClient: Sendable {
             : PayabliPayInError.ServiceError(failure: failure)
     }
 
-    /// The refusal a fraud block describes.
+    /// Whether an answer's code leaves the payment's outcome open, whatever its status.
     ///
-    /// - Parameter code: the block's code, as the body named it.
+    /// - Parameter response: the answered request.
+    /// - Returns: true when its code is one that leaves the outcome open.
+    private static func carriesOpenCode(_ response: PayabliResponse) -> Bool {
+        serviceCode(of: response).flatMap(PayabliPayInError.ServiceError.openOutcome(code:)) != nil
+    }
+
+    /// The failure an answer describes, read from its envelope, else from its code and status alone.
+    ///
+    /// - Parameter code: the code, as the body named it.
     /// - Parameter response: the answer carrying it.
     /// - Returns: the failure as the envelope reads it, or one carrying only the code and status when it can't be read.
-    private static func fraudBlock(_ code: String, answeredBy response: PayabliResponse) -> PayabliPayInFailure {
+    private static func failure(coded code: String, answeredBy response: PayabliResponse) -> PayabliPayInFailure {
         let envelope = try? JSONDecoder().decode(PayInPaymentFlowFailureEnvelope.self, from: response.body)
         return envelope?.failure(httpStatusCode: response.statusCode)
             ?? PayabliPayInFailure(code: code, httpStatusCode: response.statusCode)
@@ -503,13 +517,29 @@ private extension PayabliPayInFailure {
 /// The status the service answers a declined payment or authorization with.
 private let declinedStatus = 402
 
-/// The one field an unknown outcome keeps from the answer.
+/// The fields a failed answer names its transaction in, each decoded on its own so a malformed one costs only itself.
 private struct NamedTransaction: Decodable {
     struct Payload: Decodable {
         let paymentTransId: String?
     }
 
+    struct OlderPayload: Decodable {
+        let referenceId: String?
+    }
+
     let data: Payload?
+    let responseData: OlderPayload?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        data = try? c.decodeIfPresent(Payload.self, forKey: .data)
+        responseData = try? c.decodeIfPresent(OlderPayload.self, forKey: .responseData)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case responseData
+    }
 }
 
 /// A 409 whose body is not a JSON object, which only the check that refuses a key it has already seen sends.

@@ -467,6 +467,16 @@ final class PayInHeldKeyTests: XCTestCase {
         XCTAssertEqual(transport.sentKeys, ["k1", "k1", "k2"])
     }
 
+    func testAnOpenCodeAtA409LeavesTheOutcomeOpenAndKeepsTheKey() async throws {
+        transport.script = [.conflict(#"{"code":"E9999","reason":"Error","data":{"paymentTransId":"101-abc"}}"#), .approved]
+
+        let open = await failure { try await self.flow.capture(self.request(.newPayment)) }
+        _ = try await flow.capture(request(.retry))
+
+        XCTAssertEqual(PayInFixture.interruption(open)?.type, .serverError)
+        XCTAssertEqual(transport.sentKeys, ["k1", "k1"])
+    }
+
     /// Whether a 409 refuses the key turns on whether its body is a JSON object, never on a field's name.
     func testOnlyAConflictWithoutAJSONObjectIsARefusedRetry() async {
         let bodies: [(String, PayabliErrorType)] = [
