@@ -1,6 +1,9 @@
 import Foundation
 
-/// The local token server's two activation routes, standing in for what a merchant's backend would do.
+/// The demo's local token server's two activation routes, a QA shortcut.
+///
+/// This is not a pattern for a production app. A production app never fetches its own activation code: the
+/// merchant's backend decides who may request one and how it reaches the merchant, who types it in.
 enum TokenServerActivation {
     /// Asks the token server for a pending device's activation code.
     ///
