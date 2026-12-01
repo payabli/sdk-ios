@@ -53,7 +53,7 @@ struct PaymentTapToPayQAView: View {
             // Not `ToolbarItemGroup(placement: .keyboard)`, which was declared
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
-            .sheet(isPresented: $isActivationPresented) { activationSheet }
+            .sheet(isPresented: $isActivationPresented, onDismiss: clearActivationSheet) { activationSheet }
             .onChange(of: terminal.status) { status in
                 logState(status)
                 actOnPendingActivation(.sessionChanged)
@@ -255,6 +255,7 @@ struct PaymentTapToPayQAView: View {
             }
             .navigationTitle("Activate device")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { focusedField = .activationCode }
             .sheet(isPresented: $isActivationHelpPresented) { activationHelpSheet }
             // A sheet is its own hierarchy, so the bar on the screen behind it does
             // not reach the number pad this field raises.
@@ -747,6 +748,12 @@ private extension PaymentTapToPayQAView {
                 sheetMessage = activationMessage
             }
         }
+    }
+
+    /// Forgets what the sheet held, so a closed sheet opens empty.
+    func clearActivationSheet() {
+        sheetMessage = ""
+        codeEntry = ActivationCodeEntry()
     }
 
     /// Fills the boxes with this device's code from the local token server, a development helper.
