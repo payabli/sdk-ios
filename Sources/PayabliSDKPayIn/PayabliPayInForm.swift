@@ -301,10 +301,12 @@ public struct PayabliPayInForm: View {
     /// Sends the filled form through its operation and reports the outcome to the host.
     @MainActor
     func submitForOutcome() {
-        guard !viewModel.isInert else { return }
         // The tap sends the operation the form holds now, whatever the last change check concluded.
         syncViewModel()
+        // After the sync, which can hand the form a flow another form draws.
+        guard !viewModel.isInert else { return }
         Task {
+            guard !viewModel.isInert else { return }
             do {
                 let result = try await viewModel.submit()
                 onCompleted(PayabliPayInFormSuccess(result))
