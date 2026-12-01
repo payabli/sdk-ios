@@ -226,7 +226,53 @@ import XCTest
             XCTAssertEqual((host as? TapToPayError)?.type, .readerUnavailable, "\(mapped)")
         }
 
+        // MARK: - The refusal the vendor named
+
+        func testAVendorDenialKeepsItsCodeAndItsKind() {
+            let mapped = FiservCardReader.mapReadError(Self.vendorDenied)
+
+            XCTAssertEqual(mapped.readerRefusal, ReaderRefusal(kind: .deviceDenied, code: "677"), "\(mapped)")
+        }
+
+        func testADenialInTheErrorListKeepsTheCodeThatDecidedIt() {
+            let mapped = FiservCardReader.mapReadError(Self.vendorDeniedInErrorList)
+
+            XCTAssertEqual(mapped.readerRefusal, ReaderRefusal(kind: .deviceDenied, code: "677"), "\(mapped)")
+        }
+
+        func testADenialWhoseMeaningTheVendorHasNotStatedIsKeptAsOne() {
+            let mapped = FiservCardReader.mapReadError(Self.vendor(#"{"responseCode":"705"}"#))
+
+            let host = TapToPayErrorTranslation.hostError(for: mapped)
+            XCTAssertEqual((host as? TapToPayError)?.type, .readerDeviceRefused, "\(mapped)")
+            XCTAssertEqual(mapped.readerRefusal, ReaderRefusal(kind: .deviceDeniedUnconfirmed, code: "705"))
+        }
+
+        func testAStatedDenialOutranksAnUnstatedOneInTheSameAnswer() {
+            let both = Self.vendor(#"{"responseCode":"705","error":[{"code":"677"}]}"#)
+
+            XCTAssertEqual(FiservCardReader.mapReadError(both).readerRefusal, ReaderRefusal(kind: .deviceDenied, code: "677"))
+        }
+
+        func testAVendorFailureThatIsNotADenialKeepsItsCodeUnclassified() {
+            let mapped = FiservCardReader.mapReadError(Self.vendorFailedInErrorList)
+
+            XCTAssertEqual(mapped.readerRefusal, ReaderRefusal(kind: .unclassified, code: "999"), "\(mapped)")
+        }
+
+        func testAReaderErrorWithoutTheVendorsCodesKeepsNoRefusal() {
+            let mapped = FiservCardReader.mapReadError(
+                FiservTTPCardReaderError(title: "Charges", localizedDescription: "the card could not be read")
+            )
+
+            XCTAssertNil(mapped.readerRefusal, "\(mapped)")
+        }
+
         // MARK: - Fixtures
+
+        private static func vendor(_ failureReason: String) -> FiservTTPCardReaderError {
+            FiservTTPCardReaderError(title: "Charges", localizedDescription: "refused", failureReason: failureReason)
+        }
 
         /// Built the way `FiservTTPReader` builds it: the platform's own
         /// `errorName` and `errorDescription`, and the error itself.

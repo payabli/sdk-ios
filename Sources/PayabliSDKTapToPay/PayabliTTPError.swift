@@ -55,26 +55,37 @@ package enum PayabliTTPError: Error, Sendable {
     case readerHardwareUnsupported
 
     /// The card reader could not be started or kept, in its own words, for a cause that ends only this
-    /// attempt or this read.
-    case readerUnavailable(reason: String, paymentTransId: String? = nil, capture: PayabliTTPCapture = .notCharged)
+    /// attempt or this read. `refusal` is the vendor's, where it named one.
+    case readerUnavailable(
+        reason: String,
+        paymentTransId: String? = nil,
+        capture: PayabliTTPCapture = .notCharged,
+        refusal: ReaderRefusal? = nil
+    )
 
     /// A precondition the SDK itself checks before it touches the service or the reader failed, in its
     /// own words.
     case guardFailed(reason: String, paymentTransId: String? = nil)
 
     /// The processor refused the device during a read, so the reader session dies with it and the device
-    /// has to be armed again before it reads another card.
-    case readerDeviceRefused(reason: String, paymentTransId: String? = nil, capture: PayabliTTPCapture = .notCharged)
+    /// has to be armed again before it reads another card. `refusal` is the vendor's, where it named one.
+    case readerDeviceRefused(
+        reason: String,
+        paymentTransId: String? = nil,
+        capture: PayabliTTPCapture = .notCharged,
+        refusal: ReaderRefusal? = nil
+    )
 
     /// The reader session is gone, so the session has to be set up again before it reads another card. Not charged
     /// where the reader was missing before the read began; unknown where the session ended during the read.
     case readerSessionExpired(paymentTransId: String? = nil, capture: PayabliTTPCapture)
 
-    /// The processor refused the card. No money moved.
-    case cardDeclined(paymentTransId: String)
+    /// The processor refused the card. No money moved. `processorState` is the state the processor answered with.
+    case cardDeclined(paymentTransId: String, processorState: String? = nil)
 
     /// The processor answered neither an approval nor a refusal, so the SDK cannot say whether money moved.
-    case outcomeUnknown(paymentTransId: String)
+    /// `processorState` is the state the processor answered with.
+    case outcomeUnknown(paymentTransId: String, processorState: String? = nil)
 
     /// The processor has no record of the payment, so the card was not charged. Only the close of
     /// a failed read raises it, and only for a key this run minted. `httpStatus` and `rawCode` are that close's answer's.
@@ -90,8 +101,8 @@ package extension PayabliTTPError {
             return .unknown
         case let .updateFailed(_, _, capture, _, _, _),
              let .readerOSVersionNotSupported(_, capture),
-             let .readerUnavailable(_, _, capture),
-             let .readerDeviceRefused(_, _, capture),
+             let .readerUnavailable(_, _, capture, _),
+             let .readerDeviceRefused(_, _, capture, _),
              let .readerSessionExpired(_, capture):
             return capture
         case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .attestationRevoked,
@@ -109,14 +120,14 @@ package extension PayabliTTPError {
         case let .nfcFailed(_, paymentTransId),
              let .readerSetupFailed(_, paymentTransId),
              let .readerOSVersionNotSupported(paymentTransId, _),
-             let .readerUnavailable(_, paymentTransId, _),
-             let .readerDeviceRefused(_, paymentTransId, _),
+             let .readerUnavailable(_, paymentTransId, _, _),
+             let .readerDeviceRefused(_, paymentTransId, _, _),
              let .readerSessionExpired(paymentTransId, _),
              let .guardFailed(_, paymentTransId):
             return paymentTransId
         case let .updateFailed(_, paymentTransId, _, _, _, _),
-             let .cardDeclined(paymentTransId),
-             let .outcomeUnknown(paymentTransId),
+             let .cardDeclined(paymentTransId, _),
+             let .outcomeUnknown(paymentTransId, _),
              let .paymentNotTaken(paymentTransId, _, _):
             return paymentTransId
         case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .attestationRevoked,
@@ -129,6 +140,25 @@ package extension PayabliTTPError {
 }
 
 package extension PayabliTTPError {
+    var readerRefusal: ReaderRefusal? {
+        switch self {
+        case let .readerUnavailable(_, _, _, refusal), let .readerDeviceRefused(_, _, _, refusal):
+            refusal
+        default:
+            nil
+        }
+    }
+
+    /// The state the processor answered a read with, where that answer is why the charge did not succeed.
+    var processorState: String? {
+        switch self {
+        case let .cardDeclined(_, state), let .outcomeUnknown(_, state):
+            state
+        default:
+            nil
+        }
+    }
+
     /// The status and code of the answer this failure was read from, or nil for both when it was read from none.
     var answer: (httpStatus: Int?, rawCode: String?) {
         switch self {
@@ -209,8 +239,8 @@ extension PayabliTTPError: LocalizedError {
             return "The activation code must be six digits"
         case let .nfcFailed(reason, _),
              let .readerSetupFailed(reason, _),
-             let .readerUnavailable(reason, _, _),
-             let .readerDeviceRefused(reason, _, _),
+             let .readerUnavailable(reason, _, _, _),
+             let .readerDeviceRefused(reason, _, _, _),
              let .guardFailed(reason, _),
              let .updateFailed(reason, _, _, _, _, _):
             return reason

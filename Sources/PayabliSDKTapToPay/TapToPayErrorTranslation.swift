@@ -152,7 +152,7 @@ enum TapToPayErrorTranslation {
             return .entryPointRefused
         case let .readerSetupFailed(reason, _) where isCancellation(reason),
              let .nfcFailed(reason, _) where isCancellation(reason),
-             let .readerUnavailable(reason, _, _) where isCancellation(reason):
+             let .readerUnavailable(reason, _, _, _) where isCancellation(reason):
             return .userCancelled
         case .attestationFailed, .configFailed, .activationFailed, .readerSetupFailed:
             return .unknown
@@ -241,8 +241,8 @@ enum TapToPayErrorTranslation {
              let .activationFailed(reason),
              let .networkError(reason),
              let .readerSetupFailed(reason, _),
-             let .readerUnavailable(reason, _, _),
-             let .readerDeviceRefused(reason, _, _),
+             let .readerUnavailable(reason, _, _, _),
+             let .readerDeviceRefused(reason, _, _, _),
              let .guardFailed(reason, _),
              let .nfcFailed(reason, _),
              let .updateFailed(reason, _, _, _, _, _):
@@ -266,6 +266,9 @@ final class ChargeProgress {
     var reserved = false
     var resentKey = false
     var retriesHeldSale = false
+    /// Whether the caller cancelled the read or the payer dismissed it, which the failure that reaches the host may
+    /// no longer show.
+    var readCancelled = false
 }
 
 @available(iOS 16.7, *)

@@ -44,8 +44,11 @@ extension PayabliTTP {
     ) async throws -> TransactionResult {
         let progress = ChargeProgress()
         let sale = ChargeDescription(paymentDetails: paymentDetails, invoice: invoice)
+        let clock = ContinuousClock()
+        let start = clock.now
+        reports.chargeStarted()
         do {
-            return try await holdingSessionSetup(attempt: attempt, sale: sale) {
+            let result = try await holdingSessionSetup(attempt: attempt, sale: sale) {
                 do {
                     return try await runCharge(
                         paymentDetails: paymentDetails,
@@ -69,14 +72,24 @@ extension PayabliTTP {
                     throw error
                 }
             }
+            reports.chargeSucceeded(after: clock.now - start)
+            return result
         } catch {
-            throw TapToPayErrorTranslation.hostError(
+            let told = TapToPayErrorTranslation.hostError(
                 for: error,
                 chargeOf: progress.paymentTransId,
                 askedForCard: progress.askedForCard,
                 resentKey: progress.resentKey,
                 retriesHeldSale: progress.retriesHeldSale
             )
+            reports.chargeEnded(
+                error,
+                told: told,
+                askedForCard: progress.askedForCard,
+                withdrawn: error is CancellationError || progress.readCancelled,
+                after: clock.now - start
+            )
+            throw told
         }
     }
 
@@ -217,9 +230,11 @@ extension PayabliTTP {
         progress.askedForCard = true
         recordChargeActivity(.waitingForCard, for: charge)
         do {
-            readResult = try await provider.startReading(readRequest)
+            readResult = try await readCard(readRequest, paymentTransId: paymentTransId)
         } catch {
             let failure = readFailure(error, paymentTransId: paymentTransId)
+            progress.readCancelled = error is CancellationError
+                || (TapToPayErrorTranslation.hostError(for: failure) as? any PayabliError)?.type == .userCancelled
             let touchedNoCard = Self.touchedNoCard(failure)
 
             // Best-effort backend notify so the transaction isn't left dangling.
@@ -356,7 +371,7 @@ extension PayabliTTP {
         switch readResult.outcome {
         case .declined:
             settleFresh(reservation)
-            throw PayabliTTPError.cardDeclined(paymentTransId: paymentTransId)
+            throw PayabliTTPError.cardDeclined(paymentTransId: paymentTransId, processorState: readResult.providerState)
         case .approved:
             capture = .charged
         case .indeterminate:
@@ -368,7 +383,7 @@ extension PayabliTTP {
             settleFresh(reservation)
             return TransactionResult(paymentTransId: paymentTransId)
         case .succeeded:
-            throw PayabliTTPError.outcomeUnknown(paymentTransId: paymentTransId)
+            throw PayabliTTPError.outcomeUnknown(paymentTransId: paymentTransId, processorState: readResult.providerState)
         case let .failed(reason, retryAfter, _, httpStatus, rawCode):
             throw PayabliTTPError.updateFailed(
                 reason: reason,
@@ -475,6 +490,24 @@ extension PayabliTTP {
         syncPublished()
     }
 
+    /// Asks the reader for a card, reporting the read's start and how it ended.
+    ///
+    /// - Parameter request: the read, as the reader is asked for it.
+    /// - Parameter paymentTransId: the payment the read belongs to.
+    /// - Returns: what the reader read.
+    private func readCard(_ request: CardReadRequest, paymentTransId: String) async throws -> CardReadResult {
+        let start = ContinuousClock.now
+        reports.nfcStarted()
+        do {
+            let result = try await provider.startReading(request)
+            reports.nfcSucceeded(after: ContinuousClock.now - start)
+            return result
+        } catch {
+            reports.nfcEnded(error, failure: readFailure(error, paymentTransId: paymentTransId), after: ContinuousClock.now - start)
+            throw error
+        }
+    }
+
     /// The case the reader raised, with the payment it opened. Any other SDK failure, a core one or a cancellation
     /// included, is reported as `nfcFailed`; an error the SDK did not expect is returned unchanged.
     ///
@@ -494,10 +527,20 @@ extension PayabliTTP {
             return PayabliTTPError.guardFailed(reason: reason, paymentTransId: paymentTransId)
         case .readerOSVersionNotSupported:
             return PayabliTTPError.readerOSVersionNotSupported(paymentTransId: paymentTransId, capture: .unknown)
-        case let .readerDeviceRefused(reason, _, _):
-            return PayabliTTPError.readerDeviceRefused(reason: reason, paymentTransId: paymentTransId, capture: .unknown)
-        case let .readerUnavailable(reason, _, _):
-            return PayabliTTPError.readerUnavailable(reason: reason, paymentTransId: paymentTransId, capture: .unknown)
+        case let .readerDeviceRefused(reason, _, _, refusal):
+            return PayabliTTPError.readerDeviceRefused(
+                reason: reason,
+                paymentTransId: paymentTransId,
+                capture: .unknown,
+                refusal: refusal
+            )
+        case let .readerUnavailable(reason, _, _, refusal):
+            return PayabliTTPError.readerUnavailable(
+                reason: reason,
+                paymentTransId: paymentTransId,
+                capture: .unknown,
+                refusal: refusal
+            )
         case let .readerSessionExpired(_, capture):
             return PayabliTTPError.readerSessionExpired(paymentTransId: paymentTransId, capture: capture)
         case let .some(ttpError):

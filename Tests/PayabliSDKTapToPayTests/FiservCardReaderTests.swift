@@ -403,7 +403,7 @@ final class FiservCardReaderTests: XCTestCase {
             try await reader.presentTerms()
             XCTFail("expected dismissal to surface")
         } catch let error as PayabliTTPError {
-            guard case let .readerUnavailable(reason, _, _) = error else {
+            guard case let .readerUnavailable(reason, _, _, _) = error else {
                 return XCTFail("expected readerUnavailable, got \(error)")
             }
             XCTAssertTrue(

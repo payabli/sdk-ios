@@ -109,6 +109,102 @@ final class TapToPayReports {
         record(TelemetryEventName.ttpAttestationFailed, properties: properties, occurredAt: now)
     }
 
+    func chargeStarted() {
+        let now = Date()
+        record(TelemetryEventName.ttpChargeStarted, occurredAt: now)
+    }
+
+    /// - Parameter duration: how long the charge took.
+    func chargeSucceeded(after duration: Duration) {
+        let now = Date()
+        let properties = [TelemetryProperty.durationMs.rawValue: Self.milliseconds(duration)]
+        record(TelemetryEventName.ttpChargeSucceeded, properties: properties, occurredAt: now)
+    }
+
+    /// Reports a charge that did not succeed, by what the host is told; a dismissed tap or a withdrawn caller is not
+    /// a failure. After the reader answers, only a refused card is a decline: the processor may hold the sale.
+    ///
+    /// - Parameter error: what the charge threw, before it was translated for the host.
+    /// - Parameter told: the error the host is handed.
+    /// - Parameter askedForCard: whether the reader was asked for a card.
+    /// - Parameter withdrawn: whether the caller cancelled the charge or the payer dismissed the tap.
+    /// - Parameter duration: how long the charge took.
+    func chargeEnded(_ error: Error, told: Error, askedForCard: Bool, withdrawn: Bool, after duration: Duration) {
+        let now = Date()
+        let type = (told as? any PayabliError)?.type
+        if withdrawn || type == .userCancelled {
+            return
+        }
+        let declined = type == .cardDeclined || (!askedForCard && (type == .paymentDeclined || type == .paymentNotOpened))
+        var properties = [
+            TelemetryProperty.outcome.rawValue: declined ? "declined" : "failed",
+            TelemetryProperty.durationMs.rawValue: Self.milliseconds(duration),
+            TelemetryProperty.failureType.rawValue: Self.failureType(of: error)
+        ]
+        properties[TelemetryProperty.errorNumber.rawValue] = (told as? any PayabliError).map { String($0.code) }
+        properties[TelemetryProperty.code.rawValue] = Self.code(of: error)
+        record(TelemetryEventName.ttpChargeFailed, properties: properties, occurredAt: now)
+    }
+
+    func nfcStarted() {
+        let now = Date()
+        record(TelemetryEventName.ttpNfcStarted, occurredAt: now)
+    }
+
+    /// - Parameter duration: how long the read took.
+    func nfcSucceeded(after duration: Duration) {
+        let now = Date()
+        let properties = [TelemetryProperty.durationMs.rawValue: Self.milliseconds(duration)]
+        record(TelemetryEventName.ttpNfcSucceeded, properties: properties, occurredAt: now)
+    }
+
+    /// Reports a read the reader refused, by its kind and its code, and never by the reader's words. A failure the
+    /// reader did not classify is the charge's to report, and a cancelled read is not a failure.
+    ///
+    /// - Parameter error: what the reader threw.
+    /// - Parameter failure: the same failure with the charge's payment attached, as the host is told it.
+    /// - Parameter duration: how long the read took.
+    func nfcEnded(_ error: Error, failure: Error, after duration: Duration) {
+        let now = Date()
+        guard error is PayabliTTPError || error is TapToPayError, !(error is CancellationError) else { return }
+        let told = TapToPayErrorTranslation.hostError(for: failure) as? any PayabliError
+        if told?.type == .userCancelled {
+            return
+        }
+        let refusal = (failure as? PayabliTTPError)?.readerRefusal
+        var properties = [
+            TelemetryProperty.outcome.rawValue: "failed",
+            TelemetryProperty.reason.rawValue: (refusal?.kind ?? Self.kind(told: told?.type)).rawValue,
+            TelemetryProperty.durationMs.rawValue: Self.milliseconds(duration)
+        ]
+        properties[TelemetryProperty.code.rawValue] = refusal?.code
+        properties[TelemetryProperty.errorNumber.rawValue] = told.map { String($0.code) }
+        record(TelemetryEventName.ttpNfcFailed, properties: properties, occurredAt: now)
+    }
+
+    /// The kind of a reader failure the vendor named no refusal for, read from what the host is told.
+    ///
+    /// - Parameter told: the catalog entry the host is told.
+    /// - Returns: the kind that entry names, `unclassified` where it names none.
+    private static func kind(told: PayabliErrorType?) -> ReaderFailureKind {
+        switch told {
+        case .readerSessionExpired: .sessionUnusable
+        case .contactlessDisabled: .contactlessDisabled
+        default: .unclassified
+        }
+    }
+
+    /// The code a failed charge carries: the reader vendor's, the processor's state, or the service's answer.
+    ///
+    /// - Parameter error: what the charge threw, before it was translated for the host.
+    /// - Returns: the first of the three the failure carries, or `nil`.
+    private static func code(of error: Error) -> String? {
+        if let failure = error as? PayabliTTPError {
+            return failure.readerRefusal?.code ?? failure.processorState ?? failure.answer.rawCode
+        }
+        return TapToPayErrorTranslation.answer(of: error).rawCode
+    }
+
     /// Which call sent a close: the charge that read the card, or `closeCapturedCharge`.
     enum CloseOrigin: String {
         case charge
