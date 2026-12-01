@@ -599,6 +599,7 @@ private extension PaymentTapToPayQAView {
                 return
             }
             isActivationPresented = false
+            activationPath = "Activated with a code entered in the sheet"
             await enableAfterActivation()
         }
     }
