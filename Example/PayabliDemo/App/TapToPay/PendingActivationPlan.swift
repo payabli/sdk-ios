@@ -72,6 +72,15 @@ struct PendingActivationPlan: Equatable {
         }
     }
 
+    /// Whether a refused code leaves a session that takes another, so the code sheet is worth showing.
+    ///
+    /// - Parameter outcome: What the refused activation recorded.
+    /// - Parameter session: Where the session is after the refusal.
+    /// - Returns: `true` only for a refusal about the code while the session still waits for one.
+    static func asksForAnotherCode(after outcome: TapToPayActivationOutcome, session: TapToPaySessionStatus) -> Bool {
+        outcome == .activationFailed && session == .pendingActivation
+    }
+
     /// Whether `activationId` has already been acted on in some mode.
     ///
     /// - Parameter activationId: The session's activation ID.

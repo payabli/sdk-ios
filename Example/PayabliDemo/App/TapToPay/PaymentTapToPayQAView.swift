@@ -586,8 +586,8 @@ struct PaymentTapToPayQAView: View {
 }
 
 private extension PaymentTapToPayQAView {
-    /// Sends the code typed or fetched into the sheet. The sheet closes on success and otherwise stays open,
-    /// showing the refusal under the boxes.
+    /// Sends the code typed or fetched into the sheet. The sheet stays open, showing the refusal under the boxes,
+    /// only while the session can take another code; otherwise it closes and the steps show the reason.
     func runActivate() {
         let code = codeEntry.digits
         codeEntry = ActivationCodeEntry()
@@ -597,6 +597,9 @@ private extension PaymentTapToPayQAView {
             defer { isWorking = false }
             if let refusal = await activate(code: code) {
                 sheetMessage = refusal
+                if !PendingActivationPlan.asksForAnotherCode(after: activationOutcome, session: terminal.status) {
+                    isActivationPresented = false
+                }
                 return
             }
             isActivationPresented = false
@@ -720,7 +723,7 @@ private extension PaymentTapToPayQAView {
                 return
             }
             if let refusal = await activate(code: code) {
-                if activationOutcome == .activationFailed {
+                if PendingActivationPlan.asksForAnotherCode(after: activationOutcome, session: terminal.status) {
                     askForCode(refusal)
                 } else {
                     activationPath = "The token server's code was refused"

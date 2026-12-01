@@ -103,6 +103,15 @@ final class PendingActivationPlanTests: XCTestCase {
         XCTAssertFalse(PendingActivationPlan.isCurrent(report, pendingActivationId: "id-1", activatesAutomatically: true))
     }
 
+    func testOnlyARefusedCodeOnAStillPendingSessionAsksForAnother() {
+        XCTAssertTrue(PendingActivationPlan.asksForAnotherCode(after: .activationFailed, session: .pendingActivation))
+        // An entry-point refusal records `.activationFailed` and moves the session off `.pendingActivation`.
+        XCTAssertFalse(PendingActivationPlan.asksForAnotherCode(after: .activationFailed, session: .refused))
+        XCTAssertFalse(PendingActivationPlan.asksForAnotherCode(after: .activationFailed, session: .error))
+        XCTAssertFalse(PendingActivationPlan.asksForAnotherCode(after: .setupAskedAgain, session: .pendingActivation))
+        XCTAssertFalse(PendingActivationPlan.asksForAnotherCode(after: .deviceSetupRequired, session: .error))
+    }
+
     func testAnIdIsHandledOnceAStepHasRunForIt() {
         XCTAssertFalse(plan.hasHandled("id-1"))
         _ = step("id-1", automatic: true)
