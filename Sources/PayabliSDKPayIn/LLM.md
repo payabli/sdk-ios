@@ -547,7 +547,7 @@ intentionally overrides the label.
 
 Capture and authorize hosted forms display read-only payment summary rows before
 submit: Fee and Surcharge when sent as something other than zero, Amount (the total
-less the fee and the surcharge) beside either one unless `showsBaseAmount` is false, and Total
+less the fee and the surcharge) beside either one, and Total
 whenever it is not zero. The last `.summary` section listed places and titles them;
 without one, a summary is added after the inputs. Rows are vertical. Labels are left aligned; values are right aligned.
 Relabel a money row through `PayabliPayInFormLabels.fieldLabels`, and the Total label

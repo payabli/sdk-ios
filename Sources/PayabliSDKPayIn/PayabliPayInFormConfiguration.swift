@@ -203,7 +203,6 @@ public struct PayabliPayInFormConfiguration: Sendable {
     public let cardSections: [PayabliPayInFieldSection]
     public let bankSections: [PayabliPayInFieldSection]
     public let paymentSummary: PayabliPayInPaymentSummaryConfiguration
-    public let showsBaseAmount: Bool
     /// Whether the form draws its failure message; the marks a failure puts on fields stay whatever
     /// this holds.
     public let showsFailureMessage: Bool
@@ -226,7 +225,6 @@ public struct PayabliPayInFormConfiguration: Sendable {
         failureMessagePlacement: PayabliPayInFailureMessagePlacement = .aboveSubmitButton,
         requiredFields: Set<PayabliPayInField> = [],
         paymentSummary: PayabliPayInPaymentSummaryConfiguration = PayabliPayInPaymentSummaryConfiguration(),
-        showsBaseAmount: Bool = true,
         showsFailureMessage: Bool = true,
         accountHolderType: PayabliPayInAccountHolderType? = nil
     ) {
@@ -260,7 +258,6 @@ public struct PayabliPayInFormConfiguration: Sendable {
         self.failureMessagePlacement = failureMessagePlacement
         self.requiredFields = requiredFields.union(Self.requiredPaymentFields)
         self.paymentSummary = paymentSummary
-        self.showsBaseAmount = showsBaseAmount
         self.showsFailureMessage = showsFailureMessage
         self.accountHolderType = accountHolderType
     }

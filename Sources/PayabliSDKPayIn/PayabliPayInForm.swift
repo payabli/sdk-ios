@@ -245,8 +245,7 @@ public struct PayabliPayInForm: View {
         }
         return PayInSummaryPlacement.place(
             sections,
-            paymentDetails: viewModel.operation.requestConfiguration?.paymentDetails,
-            showsBaseAmount: configuration.showsBaseAmount
+            paymentDetails: viewModel.operation.requestConfiguration?.paymentDetails
         )
     }
 

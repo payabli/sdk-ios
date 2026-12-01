@@ -22,14 +22,9 @@ final class PaymentSummaryPlacementTests: XCTestCase {
 
     private func place(
         _ sections: [PayabliPayInFieldSection],
-        _ paymentDetails: PayabliPayInPaymentDetails?,
-        showsBaseAmount: Bool = true
+        _ paymentDetails: PayabliPayInPaymentDetails?
     ) -> [PayInDrawnSection] {
-        PayInSummaryPlacement.place(
-            sections,
-            paymentDetails: paymentDetails,
-            showsBaseAmount: showsBaseAmount
-        )
+        PayInSummaryPlacement.place(sections, paymentDetails: paymentDetails)
     }
 
     private func amount(_ text: String) -> Decimal {
@@ -139,13 +134,6 @@ final class PaymentSummaryPlacementTests: XCTestCase {
         let drawn = place([card], details(12.34)).last
 
         XCTAssertEqual(drawn?.rows, [])
-        XCTAssertEqual(drawn?.total, amount("12.34"))
-    }
-
-    func testWithTheBaseAmountOffTheFeeTheSurchargeAndTheTotalAreDrawn() {
-        let drawn = place([card], details(12.34, fee: 0.5), showsBaseAmount: false).last
-
-        XCTAssertEqual(drawn?.rows.map(\.field), [.serviceFee])
         XCTAssertEqual(drawn?.total, amount("12.34"))
     }
 
