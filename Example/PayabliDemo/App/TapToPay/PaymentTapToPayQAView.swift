@@ -714,10 +714,12 @@ private extension PaymentTapToPayQAView {
         }
     }
 
-    /// Tells the local token server this device's activation ID, so a code requested for the entry point is
-    /// this device's. A failure is reported, blocks nothing, and is sent again on the next trigger.
+    /// Reports this device's activation ID to the local token server, so a code requested for the entry point is
+    /// this device's, and opens the sheet for the code. The outcome shows in the sheet; a failed report blocks
+    /// nothing and is sent again on the next trigger.
     func runReportActivationId(_ activationId: String) {
         activationPath = "Waiting for the activation code"
+        isActivationPresented = true
         isWorking = true
         Task { @MainActor in
             defer { isWorking = false }
@@ -727,6 +729,9 @@ private extension PaymentTapToPayQAView {
             } catch {
                 activationPlan.reportFailed(for: activationId)
                 activationMessage = "✗ The token server did not take the activation ID: \(error.localizedDescription)"
+            }
+            if isActivationPresented {
+                sheetMessage = activationMessage
             }
         }
     }
