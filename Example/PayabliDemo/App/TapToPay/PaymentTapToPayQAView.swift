@@ -16,7 +16,7 @@ struct PaymentTapToPayQAView: View {
     @State private var activationMessage = ""
     @State private var activationPath = ""
     @State private var sheetMessage = ""
-    @State private var handledActivationId: String?
+    @State private var activationPlan = PendingActivationPlan()
     @State private var chargeMessage = ""
     @State private var closeTransId = ""
     @State private var stateLog: [TapToPayQAStateEntry] = []
@@ -56,11 +56,12 @@ struct PaymentTapToPayQAView: View {
             .sheet(isPresented: $isActivationPresented) { activationSheet }
             .onChange(of: terminal.status) { status in
                 logState(status)
-                actOnPendingActivation()
+                actOnPendingActivation(.sessionChanged)
             }
             // A session that reached pending activation during another operation is acted on once that ends.
-            .onChange(of: isWorking) { _ in actOnPendingActivation() }
-            .onAppear { actOnPendingActivation() }
+            .onChange(of: isWorking) { _ in actOnPendingActivation(.operationEnded) }
+            .onChange(of: activatesAutomatically) { _ in actOnPendingActivation(.switchChanged) }
+            .onAppear { actOnPendingActivation(.appeared) }
         }
     }
 
@@ -138,7 +139,10 @@ struct PaymentTapToPayQAView: View {
             StepRow(index: 3, step: steps.activation) {
                 VStack(alignment: .leading, spacing: 6) {
                     if steps.nextAction == .enterActivationCode {
-                        Button { isActivationPresented = true } label: {
+                        Button {
+                            isActivationPresented = true
+                            actOnPendingActivation(.codeRequested)
+                        } label: {
                             Label("Enter activation code", systemImage: "checkmark.shield")
                                 .frame(maxWidth: .infinity)
                         }
@@ -659,19 +663,26 @@ private extension PaymentTapToPayQAView {
         }
     }
 
-    /// Acts once on each activation ID the session publishes: with "Activate automatically" on, fetches the code
-    /// and activates; off, reports the ID to the token server and waits for the code in the sheet.
-    func actOnPendingActivation() {
-        guard !isWorking, terminal.status == .pendingActivation, let activationId = terminal.activationId else { return }
-        guard activationId != handledActivationId else {
-            if activationPath.isEmpty { activationPath = "Waiting for the activation code" }
-            return
-        }
-        handledActivationId = activationId
-        if activatesAutomatically {
+    /// Runs what ``PendingActivationPlan`` decides for the session's activation ID: with "Activate automatically"
+    /// on, fetches the code and activates; off, reports the ID to the token server and opens the sheet.
+    ///
+    /// - Parameter trigger: Why the screen is asking.
+    func actOnPendingActivation(_ trigger: PendingActivationPlan.Trigger) {
+        guard !isWorking else { return }
+        let pendingId = terminal.status == .pendingActivation ? terminal.activationId : nil
+        switch activationPlan.step(
+            pendingActivationId: pendingId,
+            activatesAutomatically: activatesAutomatically,
+            trigger: trigger
+        ) {
+        case let .activateAutomatically(activationId):
             runAutomaticActivation(activationId)
-        } else {
+        case let .reportActivationId(activationId):
             runReportActivationId(activationId)
+        case nil:
+            if let pendingId, activationPath.isEmpty, activationPlan.hasHandled(pendingId) {
+                activationPath = "Waiting for the activation code"
+            }
         }
     }
 
@@ -704,7 +715,7 @@ private extension PaymentTapToPayQAView {
     }
 
     /// Tells the local token server this device's activation ID, so a code requested for the entry point is
-    /// this device's. A failure is reported and blocks nothing.
+    /// this device's. A failure is reported, blocks nothing, and is sent again on the next trigger.
     func runReportActivationId(_ activationId: String) {
         activationPath = "Waiting for the activation code"
         isWorking = true
@@ -714,6 +725,7 @@ private extension PaymentTapToPayQAView {
                 try await TokenServerActivation.reportId(activationId)
                 activationMessage = "✓ Activation ID reported to the token server"
             } catch {
+                activationPlan.reportFailed(for: activationId)
                 activationMessage = "✗ The token server did not take the activation ID: \(error.localizedDescription)"
             }
         }
