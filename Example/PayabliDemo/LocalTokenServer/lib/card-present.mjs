@@ -136,7 +136,8 @@ export async function requestActivationCode(options = {}) {
   if (decline) {
     throw new LocalTokenServerError(
       decline.code === 404 ? 404 : 400,
-      `Activation challenge declined (${decline.code}): ${decline.text}`
+      `Activation challenge for ${deviceId} (resolvedFrom ${resolvedFrom}) declined (${decline.code}): ` +
+        decline.text
     );
   }
 
