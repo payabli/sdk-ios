@@ -20,6 +20,18 @@ final class PayInFormLease: ObservableObject {
     /// Longer than a navigation transition, in which the incoming form appears before the outgoing one leaves.
     var secondFormGrace: TimeInterval = 2
 
+    /// Runs a waiting form's check once `secondFormGrace` has passed; tests replace it to run the check when they choose.
+    var afterGrace: @MainActor (_ check: @escaping @MainActor () -> Void) -> Void
+
+    init() {
+        afterGrace = { _ in }
+        afterGrace = { [unowned self] check in
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.secondFormGrace) {
+                MainActor.assumeIsolated(check)
+            }
+        }
+    }
+
     /// Takes the lease for `form` when no other form holds it.
     ///
     /// - Parameter form: the form asking.
@@ -38,6 +50,13 @@ final class PayInFormLease: ObservableObject {
     func release(from form: AnyObject) {
         if holding === form {
             holding = nil
+            holder = nil
+        }
+    }
+
+    /// Frees the lease when its holder is gone without having left, so the forms waiting on it can take it.
+    func releaseIfGone() {
+        if holding == nil, holder != nil {
             holder = nil
         }
     }

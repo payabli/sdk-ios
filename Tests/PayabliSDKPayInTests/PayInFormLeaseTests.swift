@@ -115,6 +115,8 @@ final class PayInFormLeaseTests: XCTestCase {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
+        let checks = Checks()
+        payIn.formLease.afterGrace = { checks.pending.append($0) }
         let callbacks = LeaseCallbacks()
         let root = cardForm(on: payIn)
         let pushed = cardForm(on: payIn)
@@ -127,10 +129,98 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(pushed), "the pushed form draws the flow once the root leaves")
         navigation.route.isPushed = false
         renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(root) }
-        renderUntil(in: host, timeout: payIn.formLease.secondFormGrace + 0.5) { found.times > 0 }
+        checks.runAll()
 
+        XCTAssertGreaterThan(checks.ranCount, 0, "each transition made the incoming form wait")
         XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(root))
         XCTAssertEqual(found.times, 0, "a navigation transition is not a second form")
+    }
+
+    func testACheckFromAnEarlierWaitDoesNotFireForALaterOne() {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease)
+
+        seat.appear()
+        seat.leave()
+        seat.appear()
+        let earlier = checks.pending.removeFirst()
+        earlier()
+        XCTAssertEqual(found.times, 0, "the wait that scheduled it ended when the form left")
+
+        checks.runAll()
+        XCTAssertEqual(found.times, 1, "the wait still on is a second form")
+    }
+
+    func testAFormThatTakesTheFlowEndsItsCheck() {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease)
+        seat.appear()
+        XCTAssertTrue(seat.isWaiting)
+
+        lease.release(from: holder)
+        seat.holderChanged()
+        checks.runAll()
+
+        XCTAssertTrue(seat.holdsFlow)
+        XCTAssertEqual(found.times, 0)
+    }
+
+    func testAHolderGoneWithoutLeavingFreesTheFlowForTheFormWaiting() throws {
+        let lease = PayInFormLease()
+        lease.afterGrace = { _ in }
+        lease.secondFormFound = { XCTFail("a holder that is gone leaves no second form") }
+        var holder: Holder? = Holder()
+        var holderSeat: PayInFormSeat? = try PayInFormSeat(form: XCTUnwrap(holder), lease: lease)
+        holderSeat?.appear()
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease)
+        seat.appear()
+        XCTAssertTrue(seat.isWaiting)
+
+        holderSeat = nil
+        holder = nil
+        let deadline = Date().addingTimeInterval(1)
+        while lease.holder != nil, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        XCTAssertNil(lease.holder, "the lease tells the waiting forms the flow is free")
+        seat.holderChanged()
+
+        XCTAssertTrue(seat.holdsFlow)
+        XCTAssertFalse(seat.isWaiting)
+    }
+
+    func testACheckThatFindsTheFlowFreeTakesItInsteadOfFindingASecondForm() throws {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        var holder: Holder? = Holder()
+        XCTAssertTrue(try lease.take(for: XCTUnwrap(holder)))
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease)
+        seat.appear()
+
+        holder = nil
+        checks.runAll()
+
+        XCTAssertTrue(seat.holdsFlow)
+        XCTAssertEqual(found.times, 0)
     }
 
     func testAMethodMovedWhileWaitingIsToldOnceTheFormDrawsTheFlow() {
@@ -258,6 +348,23 @@ private final class LeaseCallbacks {
 private final class FoundCount {
     var times = 0
 }
+
+/// The checks a lease scheduled, run when a test chooses.
+@MainActor
+private final class Checks {
+    var pending: [@MainActor () -> Void] = []
+    private(set) var ranCount = 0
+
+    func runAll() {
+        while !pending.isEmpty {
+            pending.removeFirst()()
+            ranCount += 1
+        }
+    }
+}
+
+/// A form, by identity only.
+private final class Holder {}
 
 /// Whether the second screen is pushed.
 private final class Route: ObservableObject {

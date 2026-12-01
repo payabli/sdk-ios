@@ -106,7 +106,9 @@ final class PayabliPayInViewModel: ObservableObject {
     @Published var rejectedFields: Set<PayabliPayInField> = []
     /// While another form draws this one's flow: the form takes no input and submits nothing.
     @Published private(set) var isInert = false
-    private var isShown = false
+    private lazy var seat = makeSeat()
+    /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
+    private lazy var seatFlow = component
     private var methodToldToHost: PayabliPayInMethodType
 
     private(set) var component: PayabliPayIn
@@ -634,14 +636,13 @@ final class PayabliPayInViewModel: ObservableObject {
 
 extension PayabliPayInViewModel {
     private var holdsLease: Bool {
-        component.formLease.holder == ObjectIdentifier(self)
+        seat.holdsFlow
     }
 
     /// Takes the flow when the form appears and reports it presented, or waits, inert, while another form draws it.
     func appeared() {
-        isShown = true
-        takeFlowIfFree()
-        lookForASecondForm(on: component.formLease)
+        seat.appear()
+        showSeat()
     }
 
     /// The method to tell the host: the drawn one when it differs from the one the host was last told.
@@ -653,50 +654,40 @@ extension PayabliPayInViewModel {
         return methodOnScreen
     }
 
-    /// Reports a second form when this one still waits for `lease` after its grace.
-    ///
-    /// - Parameter lease: the lease of the flow the form waits for.
-    private func lookForASecondForm(on lease: PayInFormLease) {
-        guard isInert else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + lease.secondFormGrace) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.isShown, self.isInert, self.component.formLease === lease else { return }
-                lease.secondFormFound()
-            }
-        }
-    }
-
     /// Gives the flow back when the form leaves.
     func disappeared() {
-        isShown = false
-        component.formLease.release(from: self)
-        isInert = false
+        seat.leave()
+        showSeat()
     }
 
-    /// Takes the flow when the form is on screen and no other form draws it, and reports it presented.
+    /// Takes the flow when another form gave it back and this one waits for it.
     func takeFlowIfFree() {
-        guard isShown, !holdsLease else { return }
-        if component.formLease.take(for: self) {
-            component.formReports.presented(step: operation.kind.step)
-        }
-        let waits = !holdsLease
-        if isInert != waits {
-            isInert = waits
-        }
+        seat.holderChanged()
+        showSeat()
     }
 
-    /// Gives the old flow back and takes the new one, when the form is on screen.
+    /// Gives the old flow back and takes or waits for the new one, when the form is on screen.
     ///
     /// - Parameter flow: the flow the form is handed.
     private func moveLease(to flow: PayabliPayIn) {
-        component.formLease.release(from: self)
-        guard isShown else { return }
-        if flow.formLease.take(for: self) {
-            flow.formReports.presented(step: operation.kind.step)
-            isInert = false
-        } else {
-            isInert = true
-            lookForASecondForm(on: flow.formLease)
+        seatFlow = flow
+        seat.move(to: flow.formLease)
+        showSeat()
+    }
+
+    /// The seat's state for the form to draw: inert while it waits.
+    private func showSeat() {
+        if isInert != seat.isWaiting {
+            isInert = seat.isWaiting
         }
+    }
+
+    /// The form's place at its flow's lease, reporting the flow presented each time the form takes it.
+    private func makeSeat() -> PayInFormSeat {
+        let seat = PayInFormSeat(form: self, lease: component.formLease)
+        seat.tookFlow = { [unowned self] _ in
+            seatFlow.formReports.presented(step: operation.kind.step)
+        }
+        return seat
     }
 }
