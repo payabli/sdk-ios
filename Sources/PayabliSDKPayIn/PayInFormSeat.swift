@@ -5,7 +5,6 @@ import Foundation
 /// A wait's check after the grace runs only while that same wait is on; leaving, taking the flow or moving ends it.
 @MainActor
 final class PayInFormSeat {
-    /// Whether the form is on screen.
     private(set) var isShown = false
     /// Whether another form draws the flow, so this one takes no input and submits nothing.
     private(set) var isWaiting = false
@@ -27,7 +26,6 @@ final class PayInFormSeat {
         self.lease = lease
     }
 
-    /// Whether the form draws the flow now.
     var holdsFlow: Bool {
         lease.holder == ObjectIdentifier(form)
     }
