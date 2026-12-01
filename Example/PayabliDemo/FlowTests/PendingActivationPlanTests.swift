@@ -83,6 +83,26 @@ final class PendingActivationPlanTests: XCTestCase {
         XCTAssertNil(step("id-1", automatic: true, .operationEnded))
     }
 
+    func testTheSwitchTurnedOffDuringTheFetchStopsTheAutomaticStepAndTheManualOneRuns() {
+        let running = step("id-1", automatic: true)
+        let automatic = PendingActivationPlan.Step.activateAutomatically(activationId: "id-1")
+        XCTAssertEqual(running, automatic)
+
+        XCTAssertFalse(PendingActivationPlan.isCurrent(automatic, pendingActivationId: "id-1", activatesAutomatically: false))
+        XCTAssertEqual(step("id-1", automatic: false, .operationEnded), .reportActivationId("id-1"))
+    }
+
+    func testAStepIsCurrentOnlyForTheSamePendingIdAndMode() {
+        let automatic = PendingActivationPlan.Step.activateAutomatically(activationId: "id-1")
+        let report = PendingActivationPlan.Step.reportActivationId("id-1")
+
+        XCTAssertTrue(PendingActivationPlan.isCurrent(automatic, pendingActivationId: "id-1", activatesAutomatically: true))
+        XCTAssertFalse(PendingActivationPlan.isCurrent(automatic, pendingActivationId: "id-2", activatesAutomatically: true))
+        XCTAssertFalse(PendingActivationPlan.isCurrent(automatic, pendingActivationId: nil, activatesAutomatically: true))
+        XCTAssertTrue(PendingActivationPlan.isCurrent(report, pendingActivationId: "id-1", activatesAutomatically: false))
+        XCTAssertFalse(PendingActivationPlan.isCurrent(report, pendingActivationId: "id-1", activatesAutomatically: true))
+    }
+
     func testAnIdIsHandledOnceAStepHasRunForIt() {
         XCTAssertFalse(plan.hasHandled("id-1"))
         _ = step("id-1", automatic: true)

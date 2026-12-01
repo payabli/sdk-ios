@@ -662,13 +662,18 @@ private extension PaymentTapToPayQAView {
         }
     }
 
+    /// The session's activation ID while it is pending activation, otherwise `nil`.
+    var pendingActivationId: String? {
+        terminal.status == .pendingActivation ? terminal.activationId : nil
+    }
+
     /// Runs what ``PendingActivationPlan`` decides for the session's activation ID: with "Activate automatically"
     /// on, fetches the code and activates; off, reports the ID to the token server and opens the sheet.
     ///
     /// - Parameter trigger: Why the screen is asking.
     func actOnPendingActivation(_ trigger: PendingActivationPlan.Trigger) {
         guard !isWorking else { return }
-        let pendingId = terminal.status == .pendingActivation ? terminal.activationId : nil
+        let pendingId = pendingActivationId
         switch activationPlan.step(
             pendingActivationId: pendingId,
             activatesAutomatically: activatesAutomatically,
@@ -693,9 +698,19 @@ private extension PaymentTapToPayQAView {
         isWorking = true
         Task { @MainActor in
             defer { isWorking = false }
+            let fetched = await Task { try await TokenServerActivation.issueCode(for: activationId) }.result
+            // A switch or session that moved during the fetch is acted on by the trigger when this ends.
+            guard PendingActivationPlan.isCurrent(
+                .activateAutomatically(activationId: activationId),
+                pendingActivationId: pendingActivationId,
+                activatesAutomatically: activatesAutomatically
+            ) else {
+                activationPath = ""
+                return
+            }
             let code: String
             do {
-                code = try await TokenServerActivation.issueCode(for: activationId)
+                code = try fetched.get()
             } catch {
                 askForCode("✗ The token server issued no code: \(error.localizedDescription)")
                 return

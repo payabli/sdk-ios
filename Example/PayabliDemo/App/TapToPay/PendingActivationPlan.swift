@@ -57,6 +57,21 @@ struct PendingActivationPlan: Equatable {
         failedReportId = activationId
     }
 
+    /// Whether `step` still fits the session after an await: the same activation ID is pending, in the same mode.
+    ///
+    /// - Parameter step: The step being run.
+    /// - Parameter pendingActivationId: The session's activation ID while it is pending activation, otherwise `nil`.
+    /// - Parameter activatesAutomatically: Whether "Activate automatically" is on now.
+    /// - Returns: `true` when the step may go on.
+    static func isCurrent(_ step: Step, pendingActivationId: String?, activatesAutomatically: Bool) -> Bool {
+        switch step {
+        case let .activateAutomatically(activationId):
+            activatesAutomatically && pendingActivationId == activationId
+        case let .reportActivationId(activationId):
+            !activatesAutomatically && pendingActivationId == activationId
+        }
+    }
+
     /// Whether `activationId` has already been acted on in some mode.
     ///
     /// - Parameter activationId: The session's activation ID.
