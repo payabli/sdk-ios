@@ -41,7 +41,11 @@ public final class PayabliSession: @unchecked Sendable {
     /// A process-wide lock, because the installed session is process-wide.
     private static let lock = NSLock()
     private static var installed: PayabliSession?
-    private static var testTelemetryTransport: (any TelemetryTransport)?
+
+    #if DEBUG
+        /// What an install reports through when its wiring names no telemetry transport; set by `resetForTesting`.
+        private static var testTelemetryTransport: (any TelemetryTransport)?
+    #endif
 
     /// Written only by the machine of whichever session `install` installed, so it reads `uninitialized` before any.
     static let sink = SdkStateSink()
@@ -58,16 +62,18 @@ public final class PayabliSession: @unchecked Sendable {
         Self.lock.withLock { Self.installed === self }
     }
 
-    init(
-        config: PayabliConfig,
-        urlSession: URLSession? = nil,
-        deviceIdentity: DeviceIdentity = DeviceIdentity {
+    /// Builds a session from `config`, with what `wiring` replaces.
+    ///
+    /// - Parameter config: the configuration the session runs on.
+    /// - Parameter wiring: what replaces the production transport, device identity and telemetry transport.
+    /// - Parameter sink: where the session's machine writes its state.
+    /// - Parameter predecessor: the finished session's telemetry, whose queue this one inherits, or nil.
+    init(config: PayabliConfig, wiring: SessionWiring, sink: SdkStateSink, predecessor: TelemetryClient?) {
+        let urlSession = wiring.urlSession
+        let telemetryTransport = wiring.telemetryTransport
+        let deviceIdentity = wiring.deviceIdentity ?? DeviceIdentity {
             try InstallIdentifier.hardwareId(storage: KeychainStorage(migrating: [InstallIdentifier.storageKey]))
-        },
-        telemetryTransport: (any TelemetryTransport)? = nil,
-        sink: SdkStateSink = SdkStateSink(),
-        predecessor: TelemetryClient? = nil
-    ) {
+        }
         self.config = config
         self.deviceIdentity = deviceIdentity
         identity = ConfigIdentity(config)
@@ -136,21 +142,21 @@ public final class PayabliSession: @unchecked Sendable {
     ///   is equal, or a new one.
     @discardableResult
     public static func initialize(config: PayabliConfig) async throws -> PayabliSession {
-        try await initialize(config: config, makeSession: defaultSessionBuilder)
+        try await initialize(config: config, wiring: .production)
     }
 
-    /// Installs the process's session as ``initialize(config:)`` does, building any new session with `makeSession`.
+    /// Installs the process's session as ``initialize(config:)`` does, building any new session with `wiring`.
     ///
     /// A refusal is reported and rethrown. Any other error the SDK did not classify is reported and thrown as the
     /// SDK's unknown failure.
     ///
     /// - Parameter config: the configuration to install; equal by entry point and environment.
-    /// - Parameter makeSession: builds a session when none is installed for this configuration.
+    /// - Parameter wiring: how a new session is built.
     /// - Returns: the process's installed session.
-    static func initialize(config: PayabliConfig, makeSession: SessionBuilder) async throws -> PayabliSession {
+    static func initialize(config: PayabliConfig, wiring: SessionWiring) async throws -> PayabliSession {
         let startedAt = ContinuousClock.now
         do {
-            return try install(config: config, makeSession: makeSession)
+            return try install(config: config, wiring: wiring)
         } catch let refusal as PayabliGenericError {
             await current?.reportRefusedInitialize(refusal, after: ContinuousClock.now - startedAt)
             throw refusal
@@ -200,29 +206,26 @@ public final class PayabliSession: @unchecked Sendable {
         ])
     }
 
-    /// Builds the session `install` installs: from the configuration, the URL session, the telemetry transport and the
-    /// finished session whose queue it inherits, or nil.
-    typealias SessionBuilder = (PayabliConfig, URLSession?, (any TelemetryTransport)?, TelemetryClient?) throws
-        -> PayabliSession
+    /// Builds the session `install` installs: from the configuration, the wiring and the finished session whose queue
+    /// it inherits, or nil.
+    typealias SessionBuilder = (PayabliConfig, SessionWiring, TelemetryClient?) throws -> PayabliSession
 
     /// The builder every public path installs with.
-    private static let defaultSessionBuilder: SessionBuilder = { config, urlSession, telemetryTransport, predecessor in
-        PayabliSession(
-            config: config,
-            urlSession: urlSession,
-            telemetryTransport: telemetryTransport,
-            sink: PayabliSession.sink,
-            predecessor: predecessor
-        )
+    private static let defaultSessionBuilder: SessionBuilder = { config, wiring, predecessor in
+        PayabliSession(config: config, wiring: wiring, sink: PayabliSession.sink, predecessor: predecessor)
     }
 
-    static func install(
-        config: PayabliConfig,
-        urlSession: URLSession? = nil,
-        telemetryTransport: (any TelemetryTransport)? = nil,
-        makeSession: SessionBuilder = defaultSessionBuilder
-    ) throws -> PayabliSession {
+    /// Installs the process's session as ``initialize(config:)`` describes, without its reports.
+    ///
+    /// - Parameter config: the configuration to install.
+    /// - Parameter wiring: how a new session is built.
+    /// - Returns: the process's installed session.
+    static func install(config: PayabliConfig, wiring: SessionWiring) throws -> PayabliSession {
         try lock.withLock {
+            #if DEBUG
+                var wiring = wiring
+                wiring.telemetryTransport = wiring.telemetryTransport ?? testTelemetryTransport
+            #endif
             let identity = ConfigIdentity(config)
             let current = installed
             // The installed session's own machine: the process-wide state is one value, and a stray write to it must
@@ -242,12 +245,8 @@ public final class PayabliSession: @unchecked Sendable {
             // A finished credential refuses every send, so the old queue can only leave under the new session's token,
             // and only a session reporting for the same entry point and environment takes it.
             let inherits = current?.identity == identity
-            let session = try makeSession(
-                config,
-                urlSession,
-                telemetryTransport ?? testTelemetryTransport,
-                inherits ? current?.telemetry : nil
-            )
+            let makeSession = wiring.makeSession ?? defaultSessionBuilder
+            let session = try makeSession(config, wiring, inherits ? current?.telemetry : nil)
             session.machine.markReady()
             installed = session
             TelemetryRecorders.install(session.telemetry)
@@ -285,18 +284,21 @@ public final class PayabliSession: @unchecked Sendable {
         lock.withLock { installed }
     }
 
-    /// Drops the installed session and puts the state back, so one test cannot decide the outcome of the next.
-    ///
-    /// - Parameter telemetryTransport: what later installs report through, so a test reaches no network; nil restores the default.
-    static func resetForTesting(telemetryTransport: (any TelemetryTransport)? = nil) {
-        lock.withLock {
-            installed?.machine.finish()
-            installed = nil
-            TelemetryRecorders.clear()
-            sink.value = .uninitialized
-            testTelemetryTransport = telemetryTransport
+    #if DEBUG
+        /// Drops the installed session and puts the state back, so one test cannot decide the outcome of the next.
+        ///
+        /// - Parameter telemetryTransport: what later installs report through, so a test reaches no network; nil
+        ///   restores the default.
+        static func resetForTesting(telemetryTransport: (any TelemetryTransport)? = nil) {
+            lock.withLock {
+                installed?.machine.finish()
+                installed = nil
+                TelemetryRecorders.clear()
+                sink.value = .uninitialized
+                testTelemetryTransport = telemetryTransport
+            }
         }
-    }
+    #endif
 }
 
 /// The parts of a configuration that decide whether two describe the same session.

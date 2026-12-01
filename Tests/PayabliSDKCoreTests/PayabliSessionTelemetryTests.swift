@@ -77,7 +77,7 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         struct Foreign: Error {}
 
         do {
-            try await PayabliSession.initialize(config: makeConfig()) { _, _, _, _ in throw Foreign() }
+            try await PayabliSession.initialize(config: makeConfig()) { _, _, _ in throw Foreign() }
             XCTFail("the error the session's build threw reached the caller unconverted")
         } catch let failure as PayabliGenericError {
             XCTAssertEqual(failure.type, .unknown)
@@ -111,7 +111,7 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         let live = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
         live.machine.finish()
 
-        _ = try? await PayabliSession.initialize(config: makeConfig()) { _, _, _, _ in
+        _ = try? await PayabliSession.initialize(config: makeConfig()) { _, _, _ in
             throw URLError(.notConnectedToInternet)
         }
         await live.telemetry.settled()
