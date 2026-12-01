@@ -2084,6 +2084,18 @@ def test_branch_triggers() -> None:
     interface_on = interface.get("on", interface.get(True)) or {}
     check("W18c the interface check runs on pull requests to main, release and hotfix branches",
           set((interface_on.get("pull_request") or {}).get("branches") or []) == branch_set, interface_on)
+    # The suite runs in Debug, so a test seam compiled into a release shows only in a Release build.
+    sdk_job = (ci.get("jobs") or {}).get("test-sdk") or {}
+    seam_step = next((step for step in sdk_job.get("steps") or []
+                      if ".github/scripts/release-test-seams.sh" in str(step.get("run", ""))), {})
+    seam_run = str(seam_step.get("run", ""))
+    check("W27 the SDK job builds Release for a device and fails when the build carries a test seam",
+          "set -euo pipefail" in seam_run and "-configuration Release" in seam_run
+          and "-destination 'generic/platform=iOS'" in seam_run and "-derivedDataPath build/release-check" in seam_run
+          and (seam_run.strip().splitlines() or [""])[-1].strip()
+          == ".github/scripts/release-test-seams.sh build/release-check/Build/Products/Release-iphoneos"
+          and not {"if", "continue-on-error"} & (set(seam_step) | set(sdk_job)),
+          seam_step)
 
     source = yaml.safe_load(SOURCE_WORKFLOW.read_text()) if SOURCE_WORKFLOW.exists() else {}
     source_on = source.get("on", source.get(True)) or {}

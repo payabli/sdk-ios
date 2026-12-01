@@ -605,6 +605,13 @@ MUTATIONS = [
         "W11", "workflows",
     ),
     Mutation(
+        "a test seam in the Release build stops failing the pull-request gate",
+        CI_YML,
+        "      - name: Compile Release and check no test seam ships\n",
+        "      - name: Compile Release and check no test seam ships\n        continue-on-error: true\n",
+        "W27", "workflows",
+    ),
+    Mutation(
         "the pull-request gate stops applying the hardware-only exclusions",
         CI_YML,
         '            ${skips[@]+"${skips[@]}"} \\\n',
