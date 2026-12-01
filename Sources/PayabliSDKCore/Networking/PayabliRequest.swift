@@ -16,6 +16,10 @@ package struct PayabliRequest: Sendable {
     /// Whether a refused answer refuses this caller rather than its credential. True means the answer is
     /// returned as it arrived, with no refresh and no replay.
     package let isCallerRefusal: @Sendable (PayabliResponse) -> Bool
+    /// Whether an answer leaves the outcome open, because the service ran the request before refusing it. True means the
+    /// answer is returned as it arrived, with no refresh and no replay, and the send stays marked as one that may have
+    /// run.
+    package let isOpenOutcome: @Sendable (PayabliResponse) -> Bool
     /// Whether this request is bound to the exact credential it carries. True means recovery is skipped and a refusal
     /// reaches the caller as it arrived.
     package let isCredentialPinned: Bool
@@ -32,6 +36,7 @@ package struct PayabliRequest: Sendable {
         headers: [String: String] = [:],
         body: Data? = nil,
         isCallerRefusal: @escaping @Sendable (PayabliResponse) -> Bool = { _ in false },
+        isOpenOutcome: @escaping @Sendable (PayabliResponse) -> Bool = { _ in false },
         isCredentialPinned: Bool = false,
         sendsOnHeldCredentialOnly: Bool = false
     ) {
@@ -42,6 +47,7 @@ package struct PayabliRequest: Sendable {
         self.headers = headers
         self.body = body
         self.isCallerRefusal = isCallerRefusal
+        self.isOpenOutcome = isOpenOutcome
         self.isCredentialPinned = isCredentialPinned
         self.sendsOnHeldCredentialOnly = sendsOnHeldCredentialOnly
     }
@@ -56,6 +62,8 @@ package struct PayabliRequest: Sendable {
     /// - Parameter jsonBody: the body value, encoded as JSON with ISO-8601 dates.
     /// - Parameter isCallerRefusal: whether a refused answer refuses this caller rather than its
     ///   credential, so it is returned as it arrived with no refresh and no replay.
+    /// - Parameter isOpenOutcome: whether an answer leaves the outcome open, so it is returned as it arrived with no
+    ///   refresh and no replay, and the send stays marked.
     /// - Parameter isCredentialPinned: whether the request is bound to the exact credential it carries, so recovery
     ///   is skipped and a refusal reaches the caller as it arrived.
     /// - Parameter sendsOnHeldCredentialOnly: whether the request goes out only on a token already held.
@@ -68,6 +76,7 @@ package struct PayabliRequest: Sendable {
         headers: [String: String] = [:],
         jsonBody: some Encodable,
         isCallerRefusal: @escaping @Sendable (PayabliResponse) -> Bool = { _ in false },
+        isOpenOutcome: @escaping @Sendable (PayabliResponse) -> Bool = { _ in false },
         isCredentialPinned: Bool = false,
         sendsOnHeldCredentialOnly: Bool = false
     ) throws -> PayabliRequest {
@@ -84,6 +93,7 @@ package struct PayabliRequest: Sendable {
             headers: mergedHeaders,
             body: body,
             isCallerRefusal: isCallerRefusal,
+            isOpenOutcome: isOpenOutcome,
             isCredentialPinned: isCredentialPinned,
             sendsOnHeldCredentialOnly: sendsOnHeldCredentialOnly
         )

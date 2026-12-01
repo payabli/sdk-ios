@@ -49,9 +49,9 @@ struct AuthenticatedTransport: PayabliTransport {
         let firstAttempt = try await SentToken.$current.withValue(stamped) {
             try await base.perform(request)
         }
-        // A 401 is refused before the service acts on a request, whatever follows it, so that send ran nothing; a
-        // replay marks again at its own hand-off.
-        lowerTheMarkOnA401(firstAttempt)
+        // A 401 is refused before the service acts on a request, so that send ran nothing, unless the request declares
+        // the answer an open outcome; a replay marks again at its own hand-off.
+        lowerTheMarkOnA401(firstAttempt, of: request)
 
         guard recovery.isCredentialRejection(firstAttempt) else {
             return firstAttempt
@@ -99,8 +99,10 @@ struct AuthenticatedTransport: PayabliTransport {
         let secondAttempt = try await SentToken.$current.withValue(replayed) {
             try await base.perform(request)
         }
-        lowerTheMarkOnA401(secondAttempt)
-        if recovery.isCredentialRejection(secondAttempt), !request.isCallerRefusal(secondAttempt) {
+        lowerTheMarkOnA401(secondAttempt, of: request)
+        if recovery.isCredentialRejection(secondAttempt), !request.isCallerRefusal(secondAttempt),
+           !request.isOpenOutcome(secondAttempt)
+        {
             logger.warning(
                 "recovery exhausted: the replay was refused too"
                     + " (\(request.method.rawValue) \(secondAttempt.statusCode))"
@@ -110,17 +112,19 @@ struct AuthenticatedTransport: PayabliTransport {
         return secondAttempt
     }
 
-    /// Lowers the payment's send mark when `attempt` was answered 401, since the service ran nothing for it.
+    /// Lowers the payment's send mark when `attempt` was answered 401, since the service ran nothing for it, unless
+    /// `request` declares the answer an open outcome.
     ///
     /// - Parameter attempt: one send's answer.
-    private func lowerTheMarkOnA401(_ attempt: PayabliResponse) {
-        if attempt.statusCode == 401 {
+    /// - Parameter request: the request whose declaration decides whether the service ran it.
+    private func lowerTheMarkOnA401(_ attempt: PayabliResponse, of request: PayabliRequest) {
+        if attempt.statusCode == 401, !request.isOpenOutcome(attempt) {
             PayabliSendMark.current?.lower()
         }
     }
 
-    /// Whether `rejection` goes back to the caller unrecovered: the route pins its credential, or refused the caller
-    /// rather than the credential.
+    /// Whether `rejection` goes back to the caller unrecovered: the route pins its credential, the answer leaves the
+    /// outcome open, or the route refused the caller rather than the credential.
     ///
     /// - Parameter request: the request whose route decides.
     /// - Parameter rejection: the credential rejection its first attempt received.
@@ -148,6 +152,14 @@ struct AuthenticatedTransport: PayabliTransport {
         if request.sendsOnHeldCredentialOnly {
             logger.warning(
                 "recovery declined: the route sends on the held credential only"
+                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+            )
+            return true
+        }
+        // Before the refresh: the service ran the request, so a replay could run it twice.
+        if request.isOpenOutcome(rejection) {
+            logger.warning(
+                "recovery declined: the answer leaves the outcome open"
                     + " (\(request.method.rawValue) \(rejection.statusCode))"
             )
             return true
