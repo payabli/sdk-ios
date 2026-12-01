@@ -687,8 +687,9 @@ private extension PaymentTapToPayQAView {
         }
     }
 
-    /// Fetches this device's code from the token server and activates with it. Any failure says what failed and
-    /// opens the sheet; nothing is retried.
+    /// Fetches this device's code from the token server and activates with it, never retrying. The sheet opens
+    /// when another code could help: none was issued, the one issued is not six digits, or it was refused. A
+    /// refusal that sends the sequence back to the enable step leaves that step to say so.
     func runAutomaticActivation(_ activationId: String) {
         activationPath = "Getting the activation code from the token server"
         isWorking = true
@@ -698,21 +699,32 @@ private extension PaymentTapToPayQAView {
             do {
                 code = try await TokenServerActivation.issueCode(for: activationId)
             } catch {
-                activationPath = "Waiting for the activation code"
-                activationMessage = "✗ The token server issued no code: \(error.localizedDescription)"
-                sheetMessage = activationMessage
-                isActivationPresented = true
+                askForCode("✗ The token server issued no code: \(error.localizedDescription)")
+                return
+            }
+            guard ActivationCodeEntry.isCode(code) else {
+                askForCode("✗ The token server's code is not six digits, so it was not sent")
                 return
             }
             if let refusal = await activate(code: code) {
-                activationPath = "Waiting for the activation code"
-                sheetMessage = refusal
-                isActivationPresented = true
+                if activationOutcome == .activationFailed {
+                    askForCode(refusal)
+                } else {
+                    activationPath = "The token server's code was refused"
+                }
                 return
             }
             activationPath = "Activated automatically from the token server"
             await enableAfterActivation()
         }
+    }
+
+    /// Opens the sheet with `line` in it and under the activation step.
+    func askForCode(_ line: String) {
+        activationPath = "Waiting for the activation code"
+        activationMessage = line
+        sheetMessage = line
+        isActivationPresented = true
     }
 
     /// Reports this device's activation ID to the local token server, so a code requested for the entry point is
