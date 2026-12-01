@@ -643,11 +643,8 @@ private extension PaymentTapToPayQAView {
         }
     }
 
-    /// Activation leaves the session `.idle`, not `.ready` — the device is
-    /// approved but nothing has been set up yet. Re-running initialize here
-    /// is what the SDK expects, and it keeps the sequence moving forward
-    /// instead of dropping back a step. A failure from here belongs to the
-    /// enable step, which reports it, not to activation, which succeeded.
+    /// Runs initialize again, because activation leaves the session `.idle`, not `.ready`.
+    /// A failure here belongs to the enable step, which reports it; activation succeeded.
     func enableAfterActivation() async {
         activationMessage = "✓ Activated — enabling the terminal"
         do {

@@ -1,9 +1,6 @@
-/// What the Tap to Pay screen does about a session waiting for an activation code, and when it does it again.
-///
-/// Each activation ID is acted on once per mode. The automatic path is never run again for an ID by itself,
-/// because five wrong attempts discard a code. A failed report is sent again on the next trigger other than an
-/// operation ending, since reporting spends no attempt and an operation ending is what follows the failure itself.
-/// Turning the switch acts again for the same ID in the new mode.
+/// What the Tap to Pay screen does for a session waiting for an activation code, once per activation ID and mode.
+/// The automatic path never repeats by itself, because five wrong attempts discard a code.
+/// A failed report is sent again on the next trigger, and turning the switch acts again in the new mode.
 struct PendingActivationPlan: Equatable {
     /// What to run.
     enum Step: Equatable {
