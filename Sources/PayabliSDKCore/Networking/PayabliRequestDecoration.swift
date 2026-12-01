@@ -68,6 +68,7 @@ extension PayabliRequest {
             headers: headers,
             body: body,
             isCallerRefusal: isCallerRefusal,
+            isOpenOutcome: isOpenOutcome,
             isCredentialPinned: isCredentialPinned,
             sendsOnHeldCredentialOnly: sendsOnHeldCredentialOnly
         )
