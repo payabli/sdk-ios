@@ -16,9 +16,8 @@ package struct PayabliRequest: Sendable {
     /// Whether a refused answer refuses this caller rather than its credential. True means the answer is
     /// returned as it arrived, with no refresh and no replay.
     package let isCallerRefusal: @Sendable (PayabliResponse) -> Bool
-    /// Whether an answer leaves the outcome open, because the service ran the request before refusing it. True means the
-    /// answer is returned as it arrived, with no refresh and no replay, and the send stays marked as one that may have
-    /// run.
+    /// Whether an answer leaves the outcome open, so the request may have run. True means the answer is returned as it
+    /// arrived, with no refresh and no replay, and the send stays marked as one that may have run.
     package let isOpenOutcome: @Sendable (PayabliResponse) -> Bool
     /// Whether this request is bound to the exact credential it carries. True means recovery is skipped and a refusal
     /// reaches the caller as it arrived.

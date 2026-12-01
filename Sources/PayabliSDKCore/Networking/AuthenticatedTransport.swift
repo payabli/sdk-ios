@@ -116,7 +116,7 @@ struct AuthenticatedTransport: PayabliTransport {
     /// `request` declares the answer an open outcome.
     ///
     /// - Parameter attempt: one send's answer.
-    /// - Parameter request: the request whose declaration decides whether the service ran it.
+    /// - Parameter request: the request whose declaration decides whether the send may have run.
     private func lowerTheMarkOnA401(_ attempt: PayabliResponse, of request: PayabliRequest) {
         if attempt.statusCode == 401, !request.isOpenOutcome(attempt) {
             PayabliSendMark.current?.lower()
@@ -156,7 +156,7 @@ struct AuthenticatedTransport: PayabliTransport {
             )
             return true
         }
-        // Before the refresh: the service ran the request, so a replay could run it twice.
+        // Before the refresh: the request may have run, so a replay could run it twice.
         if request.isOpenOutcome(rejection) {
             logger.warning(
                 "recovery declined: the answer leaves the outcome open"

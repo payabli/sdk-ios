@@ -248,7 +248,6 @@ final class PayInPaymentFlowClient: Sendable {
     ///
     /// The idempotency key is set here because the chain runs once per attempt, and a key minted
     /// there would differ on a replay.
-    /// An answer whose code leaves the outcome open is declared one, so a 401 carrying it is not recovered.
     ///
     /// - Parameter path: the route's path, as `/api/v2/MoneyIn/getpaid`.
     /// - Parameter route: the route as a template, the form a log names the request by.
@@ -279,7 +278,6 @@ final class PayInPaymentFlowClient: Sendable {
     /// Builds a request for a route that carries everything it needs in its path.
     ///
     /// The request carries no body, not an empty object.
-    /// An answer whose code leaves the outcome open is declared one, so a 401 carrying it is not recovered.
     ///
     /// - Parameter path: the route's path, as `/api/v2/MoneyIn/void/<transId>`.
     /// - Parameter route: the route as a template, the form a log names the request by.
