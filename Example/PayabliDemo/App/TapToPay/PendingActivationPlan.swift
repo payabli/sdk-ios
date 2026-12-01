@@ -1,0 +1,70 @@
+/// What the Tap to Pay screen does about a session waiting for an activation code, and when it does it again.
+///
+/// Each activation ID is acted on once per mode. The automatic path is never run again for an ID by itself,
+/// because five wrong attempts discard a code. A failed report is sent again on the next trigger other than an
+/// operation ending, since reporting spends no attempt and an operation ending is what follows the failure itself.
+/// Turning the switch acts again for the same ID in the new mode.
+struct PendingActivationPlan: Equatable {
+    /// What to run.
+    enum Step: Equatable {
+        /// Fetch the code from the token server and activate with it.
+        case activateAutomatically(activationId: String)
+        /// Report the activation ID to the token server and ask for the code in the sheet.
+        case reportActivationId(String)
+    }
+
+    /// Why the screen is asking.
+    enum Trigger: Equatable {
+        case appeared
+        case sessionChanged
+        case operationEnded
+        case switchChanged
+        case codeRequested
+    }
+
+    private var handledId: String?
+    private var handledAutomatically = false
+    private var failedReportId: String?
+
+    /// Decides what to run, and records it as run.
+    ///
+    /// - Parameter pendingActivationId: The session's activation ID while it is pending activation, otherwise `nil`.
+    /// - Parameter activatesAutomatically: Whether "Activate automatically" is on.
+    /// - Parameter trigger: Why the screen is asking.
+    /// - Returns: The step to run, or `nil` when there is nothing to do.
+    mutating func step(
+        pendingActivationId: String?,
+        activatesAutomatically: Bool,
+        trigger: Trigger
+    ) -> Step? {
+        guard let activationId = pendingActivationId else {
+            return nil
+        }
+        let isHandled = activationId == handledId && activatesAutomatically == handledAutomatically
+        let retriesReport = !activatesAutomatically && failedReportId == activationId && trigger != .operationEnded
+        guard !isHandled || retriesReport else {
+            return nil
+        }
+        handledId = activationId
+        handledAutomatically = activatesAutomatically
+        failedReportId = nil
+        return activatesAutomatically
+            ? .activateAutomatically(activationId: activationId)
+            : .reportActivationId(activationId)
+    }
+
+    /// Records that reporting `activationId` failed, so the next trigger sends it again.
+    ///
+    /// - Parameter activationId: The ID whose report failed.
+    mutating func reportFailed(for activationId: String) {
+        failedReportId = activationId
+    }
+
+    /// Whether `activationId` has already been acted on in some mode.
+    ///
+    /// - Parameter activationId: The session's activation ID.
+    /// - Returns: `true` when a step has run for it.
+    func hasHandled(_ activationId: String) -> Bool {
+        handledId == activationId
+    }
+}
