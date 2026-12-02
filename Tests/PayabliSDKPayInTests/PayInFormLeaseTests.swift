@@ -136,6 +136,83 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(found.times, 0, "a navigation transition is not a second form")
     }
 
+    func testACheckDuringATransitionWaitsForItToEndAndThenForAnotherGrace() {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let transition = HeldTransition()
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease, whenTransitionEnds: transition.whenRunningEnds)
+        seat.appear()
+
+        transition.isRunning = true
+        checks.runAll()
+        XCTAssertEqual(found.times, 0, "a form brought in by a transition still running is not a second form")
+        XCTAssertTrue(checks.pending.isEmpty, "nothing is checked again until the transition ends")
+
+        transition.end()
+        XCTAssertEqual(checks.pending.count, 1, "the end of the transition starts another grace")
+        checks.runAll()
+        XCTAssertEqual(found.times, 1, "a form still waiting a grace after the transition is a second form")
+        withExtendedLifetime(holder) {}
+    }
+
+    func testAFormATransitionBroughtInAndTookBackIsNeverFound() {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let transition = HeldTransition()
+        let waiter = Holder()
+        let seat = PayInFormSeat(form: waiter, lease: lease, whenTransitionEnds: transition.whenRunningEnds)
+        seat.appear()
+        transition.isRunning = true
+        checks.runAll()
+
+        seat.leave()
+        transition.end()
+        checks.runAll()
+
+        XCTAssertEqual(found.times, 0, "a cancelled swipe back takes the incoming form away before the transition ends")
+        withExtendedLifetime(holder) {}
+    }
+
+    func testAPopStillMovingWhenTheCheckRunsFindsNoSecondForm() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = FoundCount()
+        payIn.formLease.secondFormFound = { found.times += 1 }
+        let checks = Checks()
+        payIn.formLease.afterGrace = { checks.pending.append($0) }
+        let callbacks = LeaseCallbacks()
+        let root = cardForm(on: payIn)
+        let pushed = cardForm(on: payIn)
+        let navigation = Navigation(root: form(root, callbacks), pushed: form(pushed, callbacks))
+        let host = PayInUIKitHostingSupport.host(navigation)
+        renderUntil(in: host) { payIn.formLease.holder == ObjectIdentifier(root) }
+        navigation.route.isPushed = true
+        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(pushed) }
+        checks.runAll()
+
+        navigation.route.isPushed = false
+        renderUntil(in: host) { root.isInert }
+        XCTAssertTrue(root.isInert, "the root appears while the pushed form still draws the flow")
+        checks.runAll()
+        XCTAssertEqual(found.times, 0, "the pop is still moving")
+        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(root) }
+        XCTAssertFalse(checks.pending.isEmpty, "the end of the pop started another grace")
+        checks.runAll()
+
+        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(root))
+        XCTAssertEqual(found.times, 0)
+    }
+
     func testACheckFromAnEarlierWaitDoesNotFireForALaterOne() {
         let lease = PayInFormLease()
         let checks = Checks()
@@ -360,6 +437,26 @@ private final class Checks {
             pending.removeFirst()()
             ranCount += 1
         }
+    }
+}
+
+/// A transition the test starts and ends, as a payer holding and letting go of a swipe back.
+@MainActor
+private final class HeldTransition {
+    var isRunning = false
+    private var ended: [@MainActor () -> Void] = []
+
+    func whenRunningEnds(_ then: @escaping @MainActor () -> Void) -> Bool {
+        guard isRunning else { return false }
+        ended.append(then)
+        return true
+    }
+
+    func end() {
+        isRunning = false
+        let ended = ended
+        self.ended = []
+        ended.forEach { $0() }
     }
 }
 

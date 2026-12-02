@@ -107,6 +107,7 @@ final class PayabliPayInViewModel: ObservableObject {
     /// While another form draws this one's flow: the form takes no input and submits nothing.
     @Published private(set) var isInert = false
     private lazy var seat = makeSeat()
+    let transition = PayInFormTransition()
     /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
     private lazy var seatFlow = component
     private var methodToldToHost: PayabliPayInMethodType
@@ -616,7 +617,9 @@ final class PayabliPayInViewModel: ObservableObject {
         achRoutingStorage = ""
         achAccountStorage = ""
     }
+}
 
+extension PayabliPayInViewModel {
     private static func passesLuhn(_ digits: String) -> Bool {
         var sum = 0
         var shouldDouble = false
@@ -685,7 +688,7 @@ extension PayabliPayInViewModel {
 
     /// The form's place at its flow's lease, reporting the flow presented each time the form takes it.
     private func makeSeat() -> PayInFormSeat {
-        let seat = PayInFormSeat(form: self, lease: component.formLease)
+        let seat = PayInFormSeat(form: self, lease: component.formLease, whenTransitionEnds: transition.whenRunningEnds)
         seat.tookFlow = { [unowned self] _ in
             seatFlow.formReports.presented(step: operation.kind.step)
         }

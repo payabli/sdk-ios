@@ -13,6 +13,7 @@ final class PayInFormSeat {
 
     private unowned let form: AnyObject
     private var lease: PayInFormLease
+    private let whenTransitionEnds: @MainActor (_ then: @escaping @MainActor () -> Void) -> Bool
     private var waitNumber = 0
     private let givenBack = LeaseGivenBack()
 
@@ -21,9 +22,16 @@ final class PayInFormSeat {
     /// - Parameters:
     ///   - form: the form, by identity: the lease records it as the holder.
     ///   - lease: the lease of the flow the form is handed.
-    init(form: AnyObject, lease: PayInFormLease) {
+    ///   - whenTransitionEnds: runs its argument once the form's screen has finished moving in or out, and returns
+    ///     whether it is moving; `PayInFormTransition.whenRunningEnds(_:)` on screen.
+    init(
+        form: AnyObject,
+        lease: PayInFormLease,
+        whenTransitionEnds: @escaping @MainActor (_ then: @escaping @MainActor () -> Void) -> Bool = { _ in false }
+    ) {
         self.form = form
         self.lease = lease
+        self.whenTransitionEnds = whenTransitionEnds
     }
 
     var holdsFlow: Bool {
@@ -73,13 +81,22 @@ final class PayInFormSeat {
     private func startWait() {
         isWaiting = true
         waitNumber += 1
-        let thisWait = waitNumber
+        checkAfterGrace(wait: waitNumber)
+    }
+
+    private func checkAfterGrace(wait: Int) {
         let lease = lease
         lease.afterGrace { [weak self] in
-            guard let self, self.isWaiting, self.waitNumber == thisWait else { return }
+            guard let self, self.isWaiting, self.waitNumber == wait else { return }
             // A holder gone without leaving has freed the flow, which is not a second form.
             self.takeOrWait()
-            if self.isWaiting {
+            guard self.isWaiting else { return }
+            // A transition the payer holds, such as a swipe back, outlasts any grace; the form it brings in waits
+            // until it ends, and the outgoing form leaves only then.
+            let transitionRuns = self.whenTransitionEnds { [weak self] in
+                self?.checkAfterGrace(wait: wait)
+            }
+            if !transitionRuns {
                 lease.secondFormFound()
             }
         }

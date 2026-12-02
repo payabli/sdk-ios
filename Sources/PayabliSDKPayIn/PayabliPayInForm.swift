@@ -149,6 +149,7 @@ public struct PayabliPayInForm: View {
             transaction.animation = nil
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PayInFormTransitionAnchor(transition: viewModel.transition))
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
         // submitted, and an edit after the request left would mark a value it never saw.
