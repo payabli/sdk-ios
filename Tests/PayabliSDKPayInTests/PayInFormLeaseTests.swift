@@ -3,8 +3,8 @@
 import SwiftUI
 import XCTest
 
-/// A flow is drawn by one form at a time: a second form over it waits, inert and silent, and takes the flow once the
-/// first leaves.
+/// A flow is drawn by one form at a time: a second form over it draws nothing while it waits, takes the flow if the
+/// first leaves before the wait ends, and is skipped for good otherwise.
 @MainActor
 final class PayInFormLeaseTests: XCTestCase {
     override func setUp() {
@@ -15,7 +15,7 @@ final class PayInFormLeaseTests: XCTestCase {
     private let recorder = LeaseEventRecorder()
     private var telemetry: TelemetryClient?
 
-    func testASecondFormOverADrawnFlowIsInertCallsNothingAndReportsNothing() async throws {
+    func testASecondFormOverADrawnFlowDrawsNothingCallsNothingAndReportsNothing() async throws {
         let transport = MockPaymentCaptureTransport(responseBody: "{}")
         let payIn = flow(transport)
         payIn.formLease.secondFormFound = {}
@@ -35,6 +35,8 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(first), "the first form keeps the flow")
         XCTAssertTrue(second.isInert)
         XCTAssertFalse(first.isInert)
+        XCTAssertEqual(drawnHeight(in: secondHost), 0, "a waiting form draws nothing")
+        XCTAssertGreaterThan(drawnHeight(in: firstHost), 0)
         XCTAssertTrue(callbacks.isEmpty, "an inert form calls no callback")
         let sent = await transport.requests
         XCTAssertTrue(sent.isEmpty, "an inert form sends nothing")
@@ -42,7 +44,7 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(presented.count, 1, "only the form drawing the flow reports it")
     }
 
-    func testTheWaitingFormTakesTheFlowOnceTheFirstLeaves() async throws {
+    func testAWaitingFormTakesTheFlowWhenTheFirstLeavesBeforeItsWaitEnds() async throws {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         payIn.formLease.secondFormFound = {}
         let callbacks = LeaseCallbacks()
@@ -60,6 +62,62 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertFalse(second.isInert, "the form that waited can submit")
         let presented = try await events(named: "form.presented")
         XCTAssertEqual(presented.count, 2, "the waiting form reports itself once it draws the flow")
+    }
+
+    func testASkippedFormStaysSkippedAfterTheFirstLeavesUntilItAppearsAgain() async throws {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = FoundCount()
+        payIn.formLease.secondFormFound = { found.times += 1 }
+        let checks = Checks()
+        payIn.formLease.afterGrace = { checks.pending.append($0) }
+        let callbacks = LeaseCallbacks()
+        let first = cardForm(on: payIn)
+        let second = cardForm(on: payIn)
+        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
+        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
+        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(second, callbacks)))
+        renderUntil(in: secondHost) { second.isInert }
+        checks.runAll()
+        XCTAssertEqual(found.times, 1)
+
+        firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
+        renderUntil(in: secondHost, timeout: 0.5) { payIn.formLease.holder == ObjectIdentifier(second) }
+
+        XCTAssertNil(payIn.formLease.holder, "the skipped form does not take the flow the first gave back")
+        XCTAssertTrue(second.isInert)
+        XCTAssertEqual(drawnHeight(in: secondHost), 0)
+        let presented = try await events(named: "form.presented")
+        XCTAssertEqual(presented.count, 1, "a skipped form reports nothing")
+
+        secondHost.rootView = Shown(isShown: false, form: form(second, callbacks))
+        renderUntil(in: secondHost) { !second.isInert }
+        secondHost.rootView = Shown(isShown: true, form: form(second, callbacks))
+        renderUntil(in: secondHost) { payIn.formLease.holder == ObjectIdentifier(second) }
+
+        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(second), "appearing again with the flow free draws it")
+        XCTAssertFalse(second.isInert)
+        XCTAssertEqual(found.times, 1)
+    }
+
+    func testASkippedFormAppearingAgainWithoutLeavingStaysSkipped() {
+        let lease = PayInFormLease()
+        let checks = Checks()
+        lease.afterGrace = { checks.pending.append($0) }
+        lease.secondFormFound = {}
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let skipped = Holder()
+        let seat = PayInFormSeat(form: skipped, lease: lease)
+        seat.appear()
+        checks.runAll()
+        XCTAssertTrue(seat.isSkipped)
+
+        lease.release(from: holder)
+        seat.appear()
+
+        XCTAssertTrue(seat.isSkipped, "a second appear without leaving is not a new appearance")
+        XCTAssertFalse(seat.holdsFlow)
+        withExtendedLifetime(holder) {}
     }
 
     func testAFormThatLeavesGivesTheFlowBack() {
@@ -383,6 +441,12 @@ final class PayInFormLeaseTests: XCTestCase {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
         return await recorder.events.filter { $0.event == name }
+    }
+
+    /// The height the hosted view takes, without the window's safe area.
+    private func drawnHeight(in host: UIHostingController<some View>) -> CGFloat {
+        let insets = host.view.safeAreaInsets
+        return host.sizeThatFits(in: CGSize(width: 390, height: 2000)).height - insets.top - insets.bottom
     }
 
     /// Runs the main loop, bounded, until the condition holds or the timeout does.

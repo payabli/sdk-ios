@@ -1,15 +1,19 @@
 import Foundation
 
-/// One form's place at the lease of its flow: off screen, drawing the flow, or waiting while another form draws it.
+/// One form's place at the lease of its flow: off screen, drawing it, waiting while another form draws it, or skipped.
 ///
-/// A wait's check after the grace runs only while that same wait is on; leaving, taking the flow or moving ends it.
+/// A wait ends after the grace and any transition then running: the form takes the flow if free, else is skipped.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
     /// Whether another form draws the flow, so this one takes no input and submits nothing.
     private(set) var isWaiting = false
+    /// Whether another form still drew the flow when this one's wait ended, so it draws nothing until it leaves.
+    private(set) var isSkipped = false
     /// Called when the form takes the flow, with the lease it took.
     var tookFlow: @MainActor (PayInFormLease) -> Void = { _ in }
+    /// Called when the form's wait ends with another form still drawing the flow.
+    var skipped: @MainActor () -> Void = {}
 
     private unowned let form: AnyObject
     private var lease: PayInFormLease
@@ -47,6 +51,7 @@ final class PayInFormSeat {
     /// The form left the screen: it gives the flow back and stops waiting.
     func leave() {
         isShown = false
+        isSkipped = false
         release()
         endWait()
     }
@@ -63,12 +68,13 @@ final class PayInFormSeat {
     func move(to newLease: PayInFormLease) {
         release()
         endWait()
+        isSkipped = false
         lease = newLease
         takeOrWait()
     }
 
     private func takeOrWait() {
-        guard isShown, !holdsFlow else { return }
+        guard isShown, !isSkipped, !holdsFlow else { return }
         if lease.take(for: form) {
             givenBack.lease = lease
             endWait()
@@ -97,6 +103,9 @@ final class PayInFormSeat {
                 self?.checkAfterGrace(wait: wait)
             }
             if !transitionRuns {
+                self.endWait()
+                self.isSkipped = true
+                self.skipped()
                 lease.secondFormFound()
             }
         }

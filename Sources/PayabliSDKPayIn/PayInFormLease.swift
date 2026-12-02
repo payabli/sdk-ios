@@ -3,14 +3,15 @@ import Foundation
 
 /// Which form draws a flow: one at a time, taken when it appears and given back when it leaves.
 ///
-/// A second form over a drawn flow stops a debug build; otherwise it waits, inert, until the first leaves.
+/// A form that appears over a drawn flow draws nothing while it waits out the grace and any transition still running.
+/// If the first form still draws the flow then, the second is skipped for good, and a debug build stops.
 @MainActor
 final class PayInFormLease: ObservableObject {
     @Published private(set) var holder: ObjectIdentifier?
     /// Weak, so a holder that is gone without leaving frees the flow for the next form.
     private weak var holding: AnyObject?
 
-    /// Called for a form still waiting after `secondFormGrace`; tests replace it to count instead of stopping.
+    /// Called for a form skipped after `secondFormGrace`; tests replace it to count instead of stopping.
     var secondFormFound: @MainActor () -> Void = {
         assertionFailure(
             "One PayabliPayIn is drawn by two PayabliPayInForms. A flow is drawn by one form at a time; give each form its own."

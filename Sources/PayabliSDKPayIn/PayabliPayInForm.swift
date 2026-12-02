@@ -149,6 +149,11 @@ public struct PayabliPayInForm: View {
             transaction.animation = nil
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Drawn as nothing while another form draws the flow, keeping its identity so it still appears and leaves.
+        .frame(height: viewModel.isInert ? 0 : nil)
+        .clipped()
+        .opacity(viewModel.isInert ? 0 : 1)
+        .accessibilityHidden(viewModel.isInert)
         .background(PayInFormTransitionAnchor(transition: viewModel.transition))
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was

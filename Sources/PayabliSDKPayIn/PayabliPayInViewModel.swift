@@ -104,7 +104,7 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
-    /// While another form draws this one's flow: the form takes no input and submits nothing.
+    /// While another form draws this one's flow: the form draws nothing, takes no input and submits nothing.
     @Published private(set) var isInert = false
     private lazy var seat = makeSeat()
     let transition = PayInFormTransition()
@@ -643,7 +643,8 @@ extension PayabliPayInViewModel {
         seat.holdsFlow
     }
 
-    /// Takes the flow when the form appears and reports it presented, or waits, inert, while another form draws it.
+    /// Takes the flow when the form appears and reports it presented, or waits, drawing nothing, while another form
+    /// draws it.
     func appeared() {
         seat.appear()
         showSeat()
@@ -679,10 +680,11 @@ extension PayabliPayInViewModel {
         showSeat()
     }
 
-    /// The seat's state for the form to draw: inert while it waits.
+    /// The seat's state for the form to draw: inert while it waits or is skipped.
     private func showSeat() {
-        if isInert != seat.isWaiting {
-            isInert = seat.isWaiting
+        let inert = seat.isWaiting || seat.isSkipped
+        if isInert != inert {
+            isInert = inert
         }
     }
 
@@ -690,7 +692,11 @@ extension PayabliPayInViewModel {
     private func makeSeat() -> PayInFormSeat {
         let seat = PayInFormSeat(form: self, lease: component.formLease, whenTransitionEnds: transition.whenRunningEnds)
         seat.tookFlow = { [unowned self] _ in
+            showSeat()
             seatFlow.formReports.presented(step: operation.kind.step)
+        }
+        seat.skipped = { [unowned self] in
+            showSeat()
         }
         return seat
     }
