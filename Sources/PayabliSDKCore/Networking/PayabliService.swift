@@ -340,6 +340,35 @@ package func isFraudBlockAnswered401(_ response: PayabliResponse) -> Bool {
     response.statusCode == 401 && fraudBlockCode(of: response) != nil
 }
 
+/// The codes that say the processor may have taken the payment, and the classification each reports.
+private let openOutcomeCodes: [String: PayabliErrorType] = ["E9060": .unknown, "E9999": .serverError]
+
+/// The open outcome a service code reports: `E9060` is a processor timeout and `E9999` an answer the service could
+/// not read, and either way the payment may have been taken.
+///
+/// - Parameter code: the code exactly as the service wrote it.
+/// - Returns: `.unknown` or `.serverError` when the code leaves the outcome open; otherwise nil.
+package func openOutcomeType(code: String) -> PayabliErrorType? {
+    openOutcomeCodes[code]
+}
+
+/// The open outcome a response's code reports, whatever its status.
+///
+/// - Parameter response: the answer whose body is read.
+/// - Returns: `.unknown` or `.serverError` when its code leaves the outcome open; otherwise nil.
+package func openOutcomeType(of response: PayabliResponse) -> PayabliErrorType? {
+    serviceCode(of: response).flatMap(openOutcomeType(code:))
+}
+
+/// Whether a response's code leaves the payment's outcome open, whatever its status.
+///
+/// - Parameter response: the answered request.
+/// - Returns: true when its code is one that leaves the outcome open.
+@Sendable
+package func carriesOpenOutcomeCode(_ response: PayabliResponse) -> Bool {
+    openOutcomeType(of: response) != nil
+}
+
 /// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer
 /// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
 private struct ErrorCodeBody: Decodable {

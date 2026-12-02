@@ -65,7 +65,8 @@ package final class TTPTransactionClient: Sendable {
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
-            isCallerRefusal: isFraudBlockAnswered401
+            isCallerRefusal: isFraudBlockAnswered401,
+            isOpenOutcome: carriesOpenOutcomeCode
         )
 
         // `customerData` is the caller's whole customer record, so the body is
@@ -85,6 +86,15 @@ package final class TTPTransactionClient: Sendable {
             if let code = fraudBlockCode(of: response) {
                 throw PayabliTTPError.paymentNotOpened(
                     reason: Self.reason(of: response) ?? code,
+                    httpStatus: response.statusCode,
+                    rawCode: code
+                )
+            }
+            // Only at 401: the opening reads neither code at any other status.
+            if response.statusCode == 401, let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+                throw PayabliTTPError.openingOutcomeUnknown(
+                    type: type,
+                    paymentTransId: Self.namedPayment(of: response),
                     httpStatus: response.statusCode,
                     rawCode: code
                 )
@@ -144,6 +154,14 @@ package final class TTPTransactionClient: Sendable {
     /// - Returns: the body's `reason`, or nil when it names none or cannot be read.
     private static func reason(of response: PayabliResponse) -> String? {
         (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.reason
+    }
+
+    /// The payment a refused answer names, when it names one.
+    ///
+    /// - Parameter response: the refused answer.
+    /// - Returns: the body's `data.paymentTransId`, or nil when it names none or cannot be read.
+    private static func namedPayment(of response: PayabliResponse) -> String? {
+        (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.data?.paymentTransId
     }
 
     private static func isJSONObject(_ body: Data) -> Bool {

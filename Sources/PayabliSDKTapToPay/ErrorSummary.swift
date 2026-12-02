@@ -79,6 +79,7 @@ enum ErrorSummary {
         case .readerOSVersionNotSupported: return "readerOSVersionNotSupported"
         case .cardDeclined: return "cardDeclined"
         case .outcomeUnknown: return "outcomeUnknown"
+        case .openingOutcomeUnknown: return "openingOutcomeUnknown"
         case .paymentNotTaken: return "paymentNotTaken"
         }
     }

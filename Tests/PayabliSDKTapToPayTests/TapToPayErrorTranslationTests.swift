@@ -241,6 +241,8 @@ final class TapToPayErrorTranslationTests: XCTestCase {
             switch error {
             case .nfcFailed, .outcomeUnknown, .updateFailed:
                 XCTAssertEqual(error.capture, .unknown, "\(error) was raised once a card was asked for")
+            case .openingOutcomeUnknown:
+                XCTAssertEqual(error.capture, .unknown, "\(error) was answered by a processor that may have taken it")
             case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .attestationRevoked,
                  .attestationFailed, .deviceSetupRequired, .deviceSetupRefused, .entryPointRefused, .configFailed,
                  .cardPresentNotEnabled, .readerSetupFailed, .readerCredentialsUnusable, .readerHardwareUnsupported,
@@ -421,11 +423,14 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         case .cardDeclined: return .cardDeclined
         case .outcomeUnknown: return .paymentOutcomeUnknown
         case .paymentNotTaken: return .paymentNotTaken
+        case let .openingOutcomeUnknown(_, _, _, rawCode): return rawCode == "E9060" ? .unknown : .serverError
         }
     }
 
     private static let allSamples: [PayabliTTPError] = [
         .notInitialized,
+        .openingOutcomeUnknown(type: .unknown, paymentTransId: "TXN-9", httpStatus: 401, rawCode: "E9060"),
+        .openingOutcomeUnknown(type: .serverError, paymentTransId: nil, httpStatus: 401, rawCode: "E9999"),
         .invalidState(current: .ready, attempted: "x"),
         .notReady(current: .idle),
         .devicePendingActivation(),

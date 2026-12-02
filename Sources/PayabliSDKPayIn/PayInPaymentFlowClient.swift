@@ -271,7 +271,7 @@ final class PayInPaymentFlowClient: Sendable {
             headers: Self.headers(idempotencyKey: idempotencyKey),
             body: body,
             isCallerRefusal: isCallerRefusal,
-            isOpenOutcome: Self.carriesOpenCode
+            isOpenOutcome: carriesOpenOutcomeCode
         )
     }
 
@@ -296,7 +296,7 @@ final class PayInPaymentFlowClient: Sendable {
             route: route,
             query: query,
             headers: Self.headers(idempotencyKey: idempotencyKey),
-            isOpenOutcome: Self.carriesOpenCode
+            isOpenOutcome: carriesOpenOutcomeCode
         )
     }
 
@@ -378,7 +378,7 @@ final class PayInPaymentFlowClient: Sendable {
                 error
             }
             // A fraud block and an open-outcome code each decide at any status, a 409 included, so neither is the conflict.
-            let conflict = answer.map { $0.statusCode == 409 && fraudBlockCode(of: $0) == nil && !Self.carriesOpenCode($0) } ?? false
+            let conflict = answer.map { $0.statusCode == 409 && fraudBlockCode(of: $0) == nil && !carriesOpenOutcomeCode($0) } ?? false
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
@@ -416,7 +416,7 @@ final class PayInPaymentFlowClient: Sendable {
             throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
         // Before the status: a code that leaves the outcome open decides at any status, since the payment may have been taken.
-        if Self.carriesOpenCode(response), let code = serviceCode(of: response) {
+        if carriesOpenOutcomeCode(response), let code = serviceCode(of: response) {
             throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
         // First, because the envelope decodes this body too and keeps none of the fields it names.
@@ -457,14 +457,6 @@ final class PayInPaymentFlowClient: Sendable {
         return !open && (failure.httpStatusCode == declinedStatus || classification == .paymentDeclined)
             ? PayabliPayInError.Refused(failure: failure)
             : PayabliPayInError.ServiceError(failure: failure)
-    }
-
-    /// Whether an answer's code leaves the payment's outcome open, whatever its status.
-    ///
-    /// - Parameter response: the answered request.
-    /// - Returns: true when its code is one that leaves the outcome open.
-    private static func carriesOpenCode(_ response: PayabliResponse) -> Bool {
-        serviceCode(of: response).flatMap(PayabliPayInError.ServiceError.openOutcome(code:)) != nil
     }
 
     /// The failure an answer describes, read from its envelope, else from its code and status alone.

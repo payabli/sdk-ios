@@ -77,7 +77,7 @@ extension PayabliTTPSessionState {
             return .failed(reason: .sdkInternalError)
 
         case .nfcFailed, .paymentNotOpened, .updateFailed, .activationFailed, .activationCodeMalformed,
-             .cardDeclined, .outcomeUnknown,
+             .cardDeclined, .outcomeUnknown, .openingOutcomeUnknown,
              .paymentNotTaken:
             // A tap or an activation failed and the session did not. Nothing
             // about the session changed.

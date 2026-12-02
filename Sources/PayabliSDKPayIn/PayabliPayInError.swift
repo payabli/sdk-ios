@@ -4,9 +4,6 @@ import PayabliSDKCore
 /// The response-code family the service answers a refused payment with, as `isApproved` reads `A`.
 let declinedFamily = "D"
 
-/// The codes that say the processor may have taken the payment, and the classification each reports.
-private let openOutcomeCodes: [String: PayabliErrorType] = ["E9060": .unknown, "E9999": .serverError]
-
 /// A card-not-present failure: a payment, a read-back or a stored method that did not complete.
 ///
 /// Catch the family with `catch let error as PayabliPayInError`, or one failure by its type, for example
@@ -114,7 +111,7 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
         /// - Parameter code: the code exactly as the service wrote it.
         /// - Returns: `.unknown` or `.serverError` when the code leaves the outcome open; otherwise nil.
         static func openOutcome(code: String) -> PayabliErrorType? {
-            openOutcomeCodes[code]
+            openOutcomeType(code: code)
         }
     }
 
