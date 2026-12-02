@@ -3,8 +3,8 @@
 import SwiftUI
 import XCTest
 
-/// A flow is drawn by one form at a time: a second form over it draws nothing while it waits, takes the flow if the
-/// first leaves before the wait ends, and is skipped for good otherwise.
+/// A flow is drawn by one form at a time: a form that appears while another draws the flow is skipped at once, draws
+/// nothing and stays skipped until it leaves the screen.
 @MainActor
 final class PayInFormLeaseTests: XCTestCase {
     override func setUp() {
@@ -23,7 +23,7 @@ final class PayInFormLeaseTests: XCTestCase {
         let first = cardForm(on: payIn)
         let second = cardForm(on: payIn)
         let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
-        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
+        renderUntil(in: firstHost) { payIn.formLease.isHeld(by: first) }
         let secondForm = form(second, callbacks)
         let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: secondForm))
         renderUntil(in: secondHost) { second.isInert }
@@ -32,58 +32,53 @@ final class PayInFormLeaseTests: XCTestCase {
         secondForm.submitForOutcome()
         renderUntil(in: secondHost, timeout: 0.5) { !callbacks.isEmpty }
 
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(first), "the first form keeps the flow")
+        XCTAssertTrue(payIn.formLease.isHeld(by: first), "the first form keeps the flow")
         XCTAssertTrue(second.isInert)
         XCTAssertFalse(first.isInert)
-        XCTAssertEqual(drawnHeight(in: secondHost), 0, "a waiting form draws nothing")
+        XCTAssertEqual(drawnHeight(in: secondHost), 0, "a skipped form draws nothing")
         XCTAssertGreaterThan(drawnHeight(in: firstHost), 0)
-        XCTAssertTrue(callbacks.isEmpty, "an inert form calls no callback")
+        XCTAssertTrue(callbacks.isEmpty, "a skipped form calls no callback")
         let sent = await transport.requests
-        XCTAssertTrue(sent.isEmpty, "an inert form sends nothing")
+        XCTAssertTrue(sent.isEmpty, "a skipped form sends nothing")
         let presented = try await events(named: "form.presented")
         XCTAssertEqual(presented.count, 1, "only the form drawing the flow reports it")
     }
 
-    func testAWaitingFormTakesTheFlowWhenTheFirstLeavesBeforeItsWaitEnds() async throws {
-        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
-        payIn.formLease.secondFormFound = {}
-        let callbacks = LeaseCallbacks()
-        let first = cardForm(on: payIn)
-        let second = cardForm(on: payIn)
-        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
-        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
-        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(second, callbacks)))
-        renderUntil(in: secondHost) { second.isInert }
+    func testASecondFormIsFoundTheMomentItAppears() {
+        let lease = PayInFormLease()
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let second = Holder()
+        let seat = PayInFormSeat(form: second, lease: lease)
 
-        firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
-        renderUntil(in: secondHost) { payIn.formLease.holder == ObjectIdentifier(second) }
+        seat.appear()
 
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(second))
-        XCTAssertFalse(second.isInert, "the form that waited can submit")
-        let presented = try await events(named: "form.presented")
-        XCTAssertEqual(presented.count, 2, "the waiting form reports itself once it draws the flow")
+        XCTAssertEqual(found.times, 1, "found when it appears, with no wait")
+        XCTAssertTrue(seat.isSkipped)
+        XCTAssertFalse(seat.holdsFlow)
+        withExtendedLifetime(holder) {}
     }
 
     func testASkippedFormStaysSkippedAfterTheFirstLeavesUntilItAppearsAgain() async throws {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
-        let checks = Checks()
-        payIn.formLease.afterGrace = { checks.pending.append($0) }
         let callbacks = LeaseCallbacks()
         let first = cardForm(on: payIn)
         let second = cardForm(on: payIn)
         let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
-        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
+        renderUntil(in: firstHost) { payIn.formLease.isHeld(by: first) }
         let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(second, callbacks)))
         renderUntil(in: secondHost) { second.isInert }
-        checks.runAll()
         XCTAssertEqual(found.times, 1)
 
         firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
-        renderUntil(in: secondHost, timeout: 0.5) { payIn.formLease.holder == ObjectIdentifier(second) }
+        renderUntil(in: secondHost, timeout: 0.5) { payIn.formLease.isHeld(by: second) }
 
-        XCTAssertNil(payIn.formLease.holder, "the skipped form does not take the flow the first gave back")
+        XCTAssertFalse(payIn.formLease.isHeld(by: first))
+        XCTAssertFalse(payIn.formLease.isHeld(by: second), "the skipped form does not take the flow the first gave back")
         XCTAssertTrue(second.isInert)
         XCTAssertEqual(drawnHeight(in: secondHost), 0)
         let presented = try await events(named: "form.presented")
@@ -92,24 +87,22 @@ final class PayInFormLeaseTests: XCTestCase {
         secondHost.rootView = Shown(isShown: false, form: form(second, callbacks))
         renderUntil(in: secondHost) { !second.isInert }
         secondHost.rootView = Shown(isShown: true, form: form(second, callbacks))
-        renderUntil(in: secondHost) { payIn.formLease.holder == ObjectIdentifier(second) }
+        renderUntil(in: secondHost) { payIn.formLease.isHeld(by: second) }
 
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(second), "appearing again with the flow free draws it")
+        XCTAssertTrue(payIn.formLease.isHeld(by: second), "appearing again with the flow free draws it")
         XCTAssertFalse(second.isInert)
         XCTAssertEqual(found.times, 1)
     }
 
     func testASkippedFormAppearingAgainWithoutLeavingStaysSkipped() {
         let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        lease.secondFormFound = {}
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
         let holder = Holder()
         XCTAssertTrue(lease.take(for: holder))
         let skipped = Holder()
         let seat = PayInFormSeat(form: skipped, lease: lease)
         seat.appear()
-        checks.runAll()
         XCTAssertTrue(seat.isSkipped)
 
         lease.release(from: holder)
@@ -117,6 +110,7 @@ final class PayInFormLeaseTests: XCTestCase {
 
         XCTAssertTrue(seat.isSkipped, "a second appear without leaving is not a new appearance")
         XCTAssertFalse(seat.holdsFlow)
+        XCTAssertEqual(found.times, 1)
         withExtendedLifetime(holder) {}
     }
 
@@ -124,28 +118,13 @@ final class PayInFormLeaseTests: XCTestCase {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let only = cardForm(on: payIn)
         let host = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(only, LeaseCallbacks())))
-        renderUntil(in: host) { payIn.formLease.holder != nil }
+        renderUntil(in: host) { payIn.formLease.isHeld(by: only) }
 
         host.rootView = Shown(isShown: false, form: form(only, LeaseCallbacks()))
-        renderUntil(in: host) { payIn.formLease.holder == nil }
+        renderUntil(in: host) { !payIn.formLease.isHeld(by: only) }
 
-        XCTAssertNil(payIn.formLease.holder)
-    }
-
-    func testAFormStillWaitingAfterTheGraceIsFoundAsASecondForm() {
-        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
-        let found = FoundCount()
-        payIn.formLease.secondFormFound = { found.times += 1 }
-        payIn.formLease.secondFormGrace = 0.1
-        let callbacks = LeaseCallbacks()
-        let first = cardForm(on: payIn)
-        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
-        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
-
-        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(cardForm(on: payIn), callbacks)))
-        renderUntil(in: secondHost) { found.times > 0 }
-
-        XCTAssertEqual(found.times, 1)
+        XCTAssertFalse(payIn.formLease.isHeld(by: only))
+        XCTAssertTrue(payIn.formLease.take(for: Holder()), "the flow is free for the next form")
     }
 
     func testAFormHandedAFlowAnotherFormDrawsIsFoundAsASecondForm() {
@@ -153,217 +132,62 @@ final class PayInFormLeaseTests: XCTestCase {
         let other = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         drawn.formLease.secondFormFound = { found.times += 1 }
-        drawn.formLease.secondFormGrace = 0.1
         let callbacks = LeaseCallbacks()
         let first = cardForm(on: drawn)
         let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
-        renderUntil(in: firstHost) { drawn.formLease.holder == ObjectIdentifier(first) }
-        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: publicForm(on: other, callbacks)))
-        renderUntil(in: secondHost) { other.formLease.holder != nil }
+        renderUntil(in: firstHost) { drawn.formLease.isHeld(by: first) }
+        let second = cardForm(on: other)
+        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(second, callbacks)))
+        renderUntil(in: secondHost) { other.formLease.isHeld(by: second) }
 
-        secondHost.rootView = Shown(isShown: true, form: publicForm(on: drawn, callbacks))
-        renderUntil(in: secondHost) { found.times > 0 }
+        second.update(component: drawn, operation: second.operation, configuration: second.configuration, labels: second.labels)
 
-        XCTAssertNil(other.formLease.holder, "the form gave its old flow back")
-        XCTAssertEqual(drawn.formLease.holder, ObjectIdentifier(first))
+        XCTAssertFalse(other.formLease.isHeld(by: second), "the form gave its old flow back")
+        XCTAssertTrue(drawn.formLease.isHeld(by: first))
+        XCTAssertTrue(second.isInert)
         XCTAssertEqual(found.times, 1)
     }
 
-    func testAPushAndAPopOverOneFlowFindNoSecondForm() {
+    func testAFormPushedOverAFormOfTheSameFlowIsASecondForm() {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
-        let checks = Checks()
-        payIn.formLease.afterGrace = { checks.pending.append($0) }
         let callbacks = LeaseCallbacks()
         let root = cardForm(on: payIn)
         let pushed = cardForm(on: payIn)
         let navigation = Navigation(root: form(root, callbacks), pushed: form(pushed, callbacks))
         let host = PayInUIKitHostingSupport.host(navigation)
-        renderUntil(in: host) { payIn.formLease.holder == ObjectIdentifier(root) }
+        renderUntil(in: host) { payIn.formLease.isHeld(by: root) }
 
         navigation.route.isPushed = true
-        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(pushed) }
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(pushed), "the pushed form draws the flow once the root leaves")
-        navigation.route.isPushed = false
-        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(root) }
-        checks.runAll()
+        renderUntil(in: host, timeout: 3) { !payIn.formLease.isHeld(by: root) }
 
-        XCTAssertGreaterThan(checks.ranCount, 0, "each transition made the incoming form wait")
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(root))
-        XCTAssertEqual(found.times, 0, "a navigation transition is not a second form")
+        XCTAssertEqual(found.times, 1, "the pushed form appeared while the root still drew the flow")
+        XCTAssertTrue(pushed.isInert)
+        XCTAssertFalse(payIn.formLease.isHeld(by: pushed), "it stays skipped once the root has left")
     }
 
-    func testACheckDuringATransitionWaitsForItToEndAndThenForAnotherGrace() {
+    func testAHolderGoneWithoutLeavingFreesTheFlowForTheNextForm() throws {
         let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        let found = FoundCount()
-        lease.secondFormFound = { found.times += 1 }
-        let holder = Holder()
-        XCTAssertTrue(lease.take(for: holder))
-        let transition = HeldTransition()
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease, whenTransitionEnds: transition.whenRunningEnds)
-        seat.appear()
-
-        transition.isRunning = true
-        checks.runAll()
-        XCTAssertEqual(found.times, 0, "a form brought in by a transition still running is not a second form")
-        XCTAssertTrue(checks.pending.isEmpty, "nothing is checked again until the transition ends")
-
-        transition.end()
-        XCTAssertEqual(checks.pending.count, 1, "the end of the transition starts another grace")
-        checks.runAll()
-        XCTAssertEqual(found.times, 1, "a form still waiting a grace after the transition is a second form")
-        withExtendedLifetime(holder) {}
-    }
-
-    func testAFormATransitionBroughtInAndTookBackIsNeverFound() {
-        let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        let found = FoundCount()
-        lease.secondFormFound = { found.times += 1 }
-        let holder = Holder()
-        XCTAssertTrue(lease.take(for: holder))
-        let transition = HeldTransition()
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease, whenTransitionEnds: transition.whenRunningEnds)
-        seat.appear()
-        transition.isRunning = true
-        checks.runAll()
-
-        seat.leave()
-        transition.end()
-        checks.runAll()
-
-        XCTAssertEqual(found.times, 0, "a cancelled swipe back takes the incoming form away before the transition ends")
-        withExtendedLifetime(holder) {}
-    }
-
-    func testAPopStillMovingWhenTheCheckRunsFindsNoSecondForm() {
-        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
-        let found = FoundCount()
-        payIn.formLease.secondFormFound = { found.times += 1 }
-        let checks = Checks()
-        payIn.formLease.afterGrace = { checks.pending.append($0) }
-        let callbacks = LeaseCallbacks()
-        let root = cardForm(on: payIn)
-        let pushed = cardForm(on: payIn)
-        let navigation = Navigation(root: form(root, callbacks), pushed: form(pushed, callbacks))
-        let host = PayInUIKitHostingSupport.host(navigation)
-        renderUntil(in: host) { payIn.formLease.holder == ObjectIdentifier(root) }
-        navigation.route.isPushed = true
-        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(pushed) }
-        checks.runAll()
-
-        navigation.route.isPushed = false
-        renderUntil(in: host) { root.isInert }
-        XCTAssertTrue(root.isInert, "the root appears while the pushed form still draws the flow")
-        checks.runAll()
-        XCTAssertEqual(found.times, 0, "the pop is still moving")
-        renderUntil(in: host, timeout: 3) { payIn.formLease.holder == ObjectIdentifier(root) }
-        XCTAssertFalse(checks.pending.isEmpty, "the end of the pop started another grace")
-        checks.runAll()
-
-        XCTAssertEqual(payIn.formLease.holder, ObjectIdentifier(root))
-        XCTAssertEqual(found.times, 0)
-    }
-
-    func testACheckFromAnEarlierWaitDoesNotFireForALaterOne() {
-        let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        let found = FoundCount()
-        lease.secondFormFound = { found.times += 1 }
-        let holder = Holder()
-        XCTAssertTrue(lease.take(for: holder))
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease)
-
-        seat.appear()
-        seat.leave()
-        seat.appear()
-        let earlier = checks.pending.removeFirst()
-        earlier()
-        XCTAssertEqual(found.times, 0, "the wait that scheduled it ended when the form left")
-
-        checks.runAll()
-        XCTAssertEqual(found.times, 1, "the wait still on is a second form")
-    }
-
-    func testAFormThatTakesTheFlowEndsItsCheck() {
-        let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        let found = FoundCount()
-        lease.secondFormFound = { found.times += 1 }
-        let holder = Holder()
-        XCTAssertTrue(lease.take(for: holder))
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease)
-        seat.appear()
-        XCTAssertTrue(seat.isWaiting)
-
-        lease.release(from: holder)
-        seat.holderChanged()
-        checks.runAll()
-
-        XCTAssertTrue(seat.holdsFlow)
-        XCTAssertEqual(found.times, 0)
-    }
-
-    func testAHolderGoneWithoutLeavingFreesTheFlowForTheFormWaiting() throws {
-        let lease = PayInFormLease()
-        lease.afterGrace = { _ in }
         lease.secondFormFound = { XCTFail("a holder that is gone leaves no second form") }
         var holder: Holder? = Holder()
-        var holderSeat: PayInFormSeat? = try PayInFormSeat(form: XCTUnwrap(holder), lease: lease)
-        holderSeat?.appear()
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease)
-        seat.appear()
-        XCTAssertTrue(seat.isWaiting)
-
-        holderSeat = nil
-        holder = nil
-        let deadline = Date().addingTimeInterval(1)
-        while lease.holder != nil, Date() < deadline {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-        }
-        XCTAssertNil(lease.holder, "the lease tells the waiting forms the flow is free")
-        seat.holderChanged()
-
-        XCTAssertTrue(seat.holdsFlow)
-        XCTAssertFalse(seat.isWaiting)
-    }
-
-    func testACheckThatFindsTheFlowFreeTakesItInsteadOfFindingASecondForm() throws {
-        let lease = PayInFormLease()
-        let checks = Checks()
-        lease.afterGrace = { checks.pending.append($0) }
-        let found = FoundCount()
-        lease.secondFormFound = { found.times += 1 }
-        var holder: Holder? = Holder()
         XCTAssertTrue(try lease.take(for: XCTUnwrap(holder)))
-        let waiter = Holder()
-        let seat = PayInFormSeat(form: waiter, lease: lease)
-        seat.appear()
 
         holder = nil
-        checks.runAll()
+        let next = Holder()
+        let seat = PayInFormSeat(form: next, lease: lease)
+        seat.appear()
 
         XCTAssertTrue(seat.holdsFlow)
-        XCTAssertEqual(found.times, 0)
+        XCTAssertFalse(seat.isSkipped)
     }
 
-    func testAMethodMovedWhileWaitingIsToldOnceTheFormDrawsTheFlow() {
+    func testASkippedFormTellsTheHostNoMethod() {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         payIn.formLease.secondFormFound = {}
         let first = cardForm(on: payIn)
         let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, LeaseCallbacks())))
-        renderUntil(in: firstHost) { payIn.formLease.holder == ObjectIdentifier(first) }
+        renderUntil(in: firstHost) { payIn.formLease.isHeld(by: first) }
         let callbacks = LeaseCallbacks()
         let second = PayabliPayInViewModel(
             component: payIn,
@@ -374,12 +198,10 @@ final class PayInFormLeaseTests: XCTestCase {
         renderUntil(in: secondHost) { second.isInert }
 
         second.selectedMethod = .bankAccount
-        renderUntil(in: secondHost, timeout: 0.3) { !callbacks.methods.isEmpty }
-        XCTAssertEqual(callbacks.methods, [], "a waiting form tells the host nothing")
         firstHost.rootView = Shown(isShown: false, form: form(first, LeaseCallbacks()))
-        renderUntil(in: secondHost) { !callbacks.methods.isEmpty }
+        renderUntil(in: secondHost, timeout: 0.5) { !callbacks.methods.isEmpty }
 
-        XCTAssertEqual(callbacks.methods, [.bankAccount])
+        XCTAssertEqual(callbacks.methods, [], "a skipped form tells the host nothing, also once the first has left")
     }
 
     // MARK: - Support
@@ -412,17 +234,6 @@ final class PayInFormLeaseTests: XCTestCase {
     private func form(_ viewModel: PayabliPayInViewModel, _ callbacks: LeaseCallbacks) -> PayabliPayInForm {
         PayabliPayInForm(
             viewModel: viewModel,
-            onCompleted: { _ in callbacks.outcomes += 1 },
-            onFailed: { _ in callbacks.outcomes += 1 },
-            onMethodChanged: { callbacks.methods.append($0) }
-        )
-    }
-
-    private func publicForm(on payIn: PayabliPayIn, _ callbacks: LeaseCallbacks) -> PayabliPayInForm {
-        PayabliPayInForm(
-            payIn: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
             onCompleted: { _ in callbacks.outcomes += 1 },
             onFailed: { _ in callbacks.outcomes += 1 },
             onMethodChanged: { callbacks.methods.append($0) }
@@ -488,40 +299,6 @@ private final class LeaseCallbacks {
 /// Counts the second forms a lease found.
 private final class FoundCount {
     var times = 0
-}
-
-/// The checks a lease scheduled, run when a test chooses.
-@MainActor
-private final class Checks {
-    var pending: [@MainActor () -> Void] = []
-    private(set) var ranCount = 0
-
-    func runAll() {
-        while !pending.isEmpty {
-            pending.removeFirst()()
-            ranCount += 1
-        }
-    }
-}
-
-/// A transition the test starts and ends, as a payer holding and letting go of a swipe back.
-@MainActor
-private final class HeldTransition {
-    var isRunning = false
-    private var ended: [@MainActor () -> Void] = []
-
-    func whenRunningEnds(_ then: @escaping @MainActor () -> Void) -> Bool {
-        guard isRunning else { return false }
-        ended.append(then)
-        return true
-    }
-
-    func end() {
-        isRunning = false
-        let ended = ended
-        self.ended = []
-        ended.forEach { $0() }
-    }
 }
 
 /// A form, by identity only.

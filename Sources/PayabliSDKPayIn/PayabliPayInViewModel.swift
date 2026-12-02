@@ -104,10 +104,10 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
-    /// While another form draws this one's flow: the form draws nothing, takes no input and submits nothing.
+    /// While the form is skipped because another drew its flow when it appeared: it draws nothing, takes no input and
+    /// submits nothing.
     @Published private(set) var isInert = false
     private lazy var seat = makeSeat()
-    let transition = PayInFormTransition()
     /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
     private lazy var seatFlow = component
     private var methodToldToHost: PayabliPayInMethodType
@@ -644,8 +644,7 @@ extension PayabliPayInViewModel {
         seat.holdsFlow
     }
 
-    /// Takes the flow when the form appears and reports it presented, or waits, drawing nothing, while another form
-    /// draws it.
+    /// Takes the flow when the form appears and reports it presented, or skips the form when another draws the flow.
     func appeared() {
         seat.appear()
         showSeat()
@@ -653,7 +652,7 @@ extension PayabliPayInViewModel {
 
     /// The method to tell the host: the drawn one when it differs from the one the host was last told.
     ///
-    /// - Returns: the method to report, or nil when the host already has it or the form is waiting.
+    /// - Returns: the method to report, or nil when the host already has it or the form is skipped.
     func methodToTell() -> PayabliPayInMethodType? {
         guard !isInert, methodOnScreen != methodToldToHost else { return nil }
         methodToldToHost = methodOnScreen
@@ -666,13 +665,7 @@ extension PayabliPayInViewModel {
         showSeat()
     }
 
-    /// Takes the flow when another form gave it back and this one waits for it.
-    func takeFlowIfFree() {
-        seat.holderChanged()
-        showSeat()
-    }
-
-    /// Gives the old flow back and takes or waits for the new one, when the form is on screen.
+    /// Gives the old flow back and, on screen, takes the new one or is skipped.
     ///
     /// - Parameter flow: the flow the form is handed.
     private func moveLease(to flow: PayabliPayIn) {
@@ -681,9 +674,9 @@ extension PayabliPayInViewModel {
         showSeat()
     }
 
-    /// The seat's state for the form to draw: inert while it waits or is skipped.
+    /// The seat's state for the form to draw: inert while it is skipped.
     private func showSeat() {
-        let inert = seat.isWaiting || seat.isSkipped
+        let inert = seat.isSkipped
         if isInert != inert {
             isInert = inert
         }
@@ -691,13 +684,9 @@ extension PayabliPayInViewModel {
 
     /// The form's place at its flow's lease, reporting the flow presented each time the form takes it.
     private func makeSeat() -> PayInFormSeat {
-        let seat = PayInFormSeat(form: self, lease: component.formLease, whenTransitionEnds: transition.whenRunningEnds)
-        seat.tookFlow = { [unowned self] _ in
-            showSeat()
+        let seat = PayInFormSeat(form: self, lease: component.formLease)
+        seat.tookFlow = { [unowned self] in
             seatFlow.formReports.presented(step: operation.kind.step)
-        }
-        seat.skipped = { [unowned self] in
-            showSeat()
         }
         return seat
     }

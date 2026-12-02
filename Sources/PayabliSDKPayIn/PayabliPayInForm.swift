@@ -23,7 +23,6 @@ public enum PayabliPayInFormSuccess {
 // swiftlint:disable:next type_body_length
 public struct PayabliPayInForm: View {
     @StateObject var viewModel: PayabliPayInViewModel
-    @ObservedObject var lease: PayInFormLease
     @State var isExpirationPickerPresented = false
     @FocusState var focusedField: PayabliPayInField?
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
@@ -73,7 +72,6 @@ public struct PayabliPayInForm: View {
         self.onCompleted = onCompleted
         self.onFailed = onFailed
         self.onMethodChanged = onMethodChanged
-        lease = payIn.formLease
         _viewModel = StateObject(wrappedValue: PayabliPayInViewModel(
             component: payIn,
             operation: operation,
@@ -109,7 +107,6 @@ public struct PayabliPayInForm: View {
         self.onCompleted = onCompleted
         self.onFailed = onFailed
         self.onMethodChanged = onMethodChanged
-        lease = viewModel.component.formLease
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 
@@ -149,12 +146,11 @@ public struct PayabliPayInForm: View {
             transaction.animation = nil
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Drawn as nothing while another form draws the flow, keeping its identity so it still appears and leaves.
+        // Drawn as nothing while skipped, keeping its identity so it still appears and leaves.
         .frame(height: viewModel.isInert ? 0 : nil)
         .clipped()
         .opacity(viewModel.isInert ? 0 : 1)
         .accessibilityHidden(viewModel.isInert)
-        .background(PayInFormTransitionAnchor(transition: viewModel.transition))
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
         // submitted, and an edit after the request left would mark a value it never saw.
@@ -169,9 +165,6 @@ public struct PayabliPayInForm: View {
         }
         .onDisappear {
             viewModel.disappeared()
-        }
-        .onChange(of: lease.holder) { _ in
-            viewModel.takeFlowIfFree()
         }
         .onChange(of: viewModel.isInert) { _ in
             tellMethodIfMoved()
