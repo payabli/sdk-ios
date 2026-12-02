@@ -112,6 +112,13 @@ final class PendingActivationPlanTests: XCTestCase {
         XCTAssertFalse(PendingActivationPlan.asksForAnotherCode(after: .deviceSetupRequired, session: .error))
     }
 
+    func testAnAnswerIsTakenOnlyByAnOpenSheetStillWaitingForThatId() {
+        XCTAssertTrue(PendingActivationPlan.sheetTakesAnswer(for: "id-1", sheetIsOpen: true, pendingActivationId: "id-1"))
+        XCTAssertFalse(PendingActivationPlan.sheetTakesAnswer(for: "id-1", sheetIsOpen: false, pendingActivationId: "id-1"))
+        XCTAssertFalse(PendingActivationPlan.sheetTakesAnswer(for: "id-1", sheetIsOpen: true, pendingActivationId: "id-2"))
+        XCTAssertFalse(PendingActivationPlan.sheetTakesAnswer(for: "id-1", sheetIsOpen: true, pendingActivationId: nil))
+    }
+
     func testAnIdIsHandledOnceAStepHasRunForIt() {
         XCTAssertFalse(plan.hasHandled("id-1"))
         _ = step("id-1", automatic: true)

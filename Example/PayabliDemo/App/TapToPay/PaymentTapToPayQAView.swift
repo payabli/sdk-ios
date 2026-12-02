@@ -777,14 +777,21 @@ private extension PaymentTapToPayQAView {
         isWorking = true
         Task { @MainActor in
             defer { isWorking = false }
-            do {
-                let code = try await TokenServerActivation.issueCode(for: activationId)
+            let fetched = await Task { try await TokenServerActivation.issueCode(for: activationId) }.result
+            // A sheet closed during the fetch was cleared, and stays that way.
+            guard PendingActivationPlan.sheetTakesAnswer(
+                for: activationId,
+                sheetIsOpen: isActivationPresented,
+                pendingActivationId: pendingActivationId
+            ) else { return }
+            switch fetched {
+            case let .success(code):
                 guard let entry = ActivationCodeEntry(exactly: code) else {
                     sheetMessage = "✗ The token server's code is not six digits, so it was not filled in"
                     return
                 }
                 codeEntry = entry
-            } catch {
+            case let .failure(error):
                 sheetMessage = "✗ The token server issued no code: \(error.localizedDescription)"
             }
         }

@@ -81,6 +81,16 @@ struct PendingActivationPlan: Equatable {
         outcome == .activationFailed && session == .pendingActivation
     }
 
+    /// Whether the code sheet still takes the answer to a request it made for `activationId`.
+    ///
+    /// - Parameter activationId: The ID the code was requested for.
+    /// - Parameter sheetIsOpen: Whether the code sheet is showing now.
+    /// - Parameter pendingActivationId: The session's activation ID while it is pending activation, otherwise `nil`.
+    /// - Returns: `true` only while the sheet is open on a session still waiting for a code for that ID.
+    static func sheetTakesAnswer(for activationId: String, sheetIsOpen: Bool, pendingActivationId: String?) -> Bool {
+        sheetIsOpen && pendingActivationId == activationId
+    }
+
     /// Whether `activationId` has already been acted on in some mode.
     ///
     /// - Parameter activationId: The session's activation ID.
