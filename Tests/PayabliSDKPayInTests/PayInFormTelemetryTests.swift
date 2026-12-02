@@ -128,7 +128,9 @@ final class PayInFormTelemetryTests: XCTestCase {
         await telemetry?.flush()
         let values = await recorder.events.flatMap(\.properties.values)
         XCTAssertFalse(values.isEmpty)
-        for typed in [Self.cardNumber, Self.holderName, Self.postalCode] {
+        let held = [viewModel.cardNumber, viewModel.cardholderName, viewModel.cardZip]
+        XCTAssertNotEqual(viewModel.cardNumber, Self.cardNumber, "the form holds the number formatted")
+        for typed in [Self.cardNumber, Self.holderName, Self.postalCode] + held {
             XCTAssertFalse(values.contains { $0.contains(typed) }, "\(typed) reached a property")
         }
     }
