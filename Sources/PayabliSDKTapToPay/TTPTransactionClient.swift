@@ -167,10 +167,9 @@ package final class TTPTransactionClient: Sendable {
     ///
     /// - Parameter response: the refused answer.
     /// - Returns: the body's `data.paymentTransId`, or nil when it names none, names one ``isAddressable(_:)`` refuses,
-    ///   or cannot be read.
+    ///   or cannot be read. Only that field is decoded, so an answer whose other fields cannot be read still names it.
     private static func namedPayment(of response: PayabliResponse) -> String? {
-        let named = (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.data?
-            .paymentTransId
+        let named = (try? JSONDecoder().decode(NamedPayment.self, from: response.body))?.data?.paymentTransId
         return named.flatMap { isAddressable($0) ? $0 : nil }
     }
 
@@ -412,4 +411,12 @@ struct CustomerDataRefusal: PayabliError {
             .filter { !$0.isEmpty }
             .map { propertyForKey[$0.lowercased()] ?? $0 }
     }
+}
+
+private struct NamedPayment: Decodable {
+    struct Payload: Decodable {
+        let paymentTransId: String?
+    }
+
+    let data: Payload?
 }
