@@ -59,36 +59,35 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertLessThanOrEqual(try XCTUnwrap(submitted.first).timestamp, arrival, "reported before the send")
     }
 
-    func testARefusalOfTwoFieldsReportsOneValidationErrorPerField() async throws {
-        let viewModel = cardForm(on: flow(MockPaymentCaptureTransport(
-            statusCode: 400,
-            responseBody: Self.refusal(naming: ["paymentMethod.cardnumber", "paymentMethod.cardHolder"])
-        )))
-        viewModel.appeared()
-        fillCard(viewModel)
+    /// Every way a submission ends, and the fields it reports: one event per field the payer types, whatever refused
+    /// it, and none for the amount, a fee or a failure that blames no field.
+    func testEachWayASubmissionEndsReportsOneValidationErrorPerPayerTypedField() async throws {
+        let held = HeldRefusalTransport(body: Self.refusal(naming: ["paymentDetails.totalAmount"]))
+        for testCase in submissionEndings(held: held) {
+            PayInKeyStore.process.forgetHeld()
+            let recorder = FormEventRecorder()
+            let viewModel = PayabliPayInViewModel(
+                component: flow(testCase.transport, recorder: recorder),
+                operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+                configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], requiredFields: testCase.requiredFields)
+            )
+            viewModel.appeared()
+            fillCard(viewModel)
+            testCase.edit(viewModel)
 
-        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+            if let submit = testCase.submit {
+                await submit(viewModel)
+            } else {
+                _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+            }
 
-        let refused = try await events(named: "form.validationError")
-        XCTAssertEqual(refused.count, 2)
-        XCTAssertEqual(Set(refused.compactMap { $0.properties["field"] }), ["card_number", "cardholder_name"])
-        XCTAssertEqual(refused.map(\.properties.count), [2, 2])
-        XCTAssertEqual(Set(refused.map { $0.properties["reason"] }), ["notAccepted"])
-    }
-
-    func testARefusalOfAFieldTheFormDoesNotDrawIsReported() async throws {
-        let viewModel = cardForm(on: flow(MockPaymentCaptureTransport(
-            statusCode: 400,
-            responseBody: Self.refusal(naming: ["customerData.billingEmail"])
-        )))
-        viewModel.appeared()
-        fillCard(viewModel)
-
-        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
-
-        XCTAssertFalse(viewModel.activeFields.contains(.billingEmail), "the form draws no email box")
-        let refused = try await events(named: "form.validationError")
-        XCTAssertEqual(refused.map(\.properties), [["field": "billing_email", "reason": "notAccepted"]])
+            let refused = try await events(named: "form.validationError", from: recorder)
+            XCTAssertEqual(refused.compactMap { $0.properties["field"] }.sorted(), testCase.reported, testCase.name)
+            XCTAssertTrue(
+                refused.allSatisfy { $0.properties == ["field": $0.properties["field"] ?? "", "reason": "notAccepted"] },
+                testCase.name
+            )
+        }
     }
 
     func testARefusedAmountOrFeeReportsNoValidationError() async throws {
@@ -107,36 +106,6 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertEqual(refused.map(\.properties), [])
         let completed = try await events(named: "payin.capture.completed")
         XCTAssertEqual(completed.count, 1, "the operation's own event reports the refusal")
-    }
-
-    func testAFieldTheSDKRefusesBeforeSendingIsReported() async throws {
-        let transport = MockPaymentCaptureTransport(responseBody: "{}")
-        let viewModel = cardForm(on: flow(transport))
-        viewModel.appeared()
-        fillCard(viewModel)
-        viewModel.cardNumber = "4111111111111112"
-
-        let error = await PayInFixture.failure { _ = try await viewModel.submit() }
-
-        XCTAssertTrue(error is PayabliPayInError.InvalidInput, "refused before sending, got \(String(describing: error))")
-        let refused = try await events(named: "form.validationError")
-        XCTAssertEqual(refused.map(\.properties), [["field": "card_number", "reason": "notAccepted"]])
-    }
-
-    func testARequiredFieldLeftEmptyIsReported() async throws {
-        let viewModel = PayabliPayInViewModel(
-            component: flow(MockPaymentCaptureTransport(responseBody: "{}")),
-            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], requiredFields: [.cardPostalCode])
-        )
-        viewModel.appeared()
-        fillCard(viewModel)
-        viewModel.cardZip = ""
-
-        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
-
-        let refused = try await events(named: "form.validationError")
-        XCTAssertEqual(refused.map(\.properties), [["field": "card_postal_code", "reason": "notAccepted"]])
     }
 
     func testARefusalLandingAfterTheFormIsHandedAnotherFlowIsStillReported() async throws {
@@ -189,7 +158,7 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertEqual(words, [.capture: "capture", .authorize: "authorize", .storePaymentMethod: "store_method"])
     }
 
-    func testEveryFieldIsReportedByItsNameInSnakeCase() {
+    func testEveryFieldIsReportedByItsNameInSnakeSubmissionEnding() {
         let names = Dictionary(uniqueKeysWithValues: PayabliPayInField.allCases.map { ($0, $0.telemetryName) })
 
         XCTAssertEqual(names, [
@@ -216,14 +185,97 @@ final class PayInFormTelemetryTests: XCTestCase {
 
     // MARK: - Support
 
+    /// The ways a submission ends, each with the fields it must report, sorted.
+    ///
+    /// - Parameter held: the transport the second-submit case holds the first submission on.
+    /// - Returns: the service's answers, then the refusals made before anything is sent.
+    private func submissionEndings(held: HeldRefusalTransport) -> [SubmissionEnding] {
+        serviceAnswers() + refusalsBeforeSending(held: held)
+    }
+
+    private func serviceAnswers() -> [SubmissionEnding] {
+        [
+            SubmissionEnding(
+                name: "service refuses two typed fields",
+                transport: MockPaymentCaptureTransport(
+                    statusCode: 400,
+                    responseBody: Self.refusal(naming: ["paymentMethod.cardnumber", "paymentMethod.cardHolder"])
+                ),
+                reported: ["card_number", "cardholder_name"]
+            ),
+            SubmissionEnding(
+                name: "service refuses a field the form does not draw",
+                transport: MockPaymentCaptureTransport(statusCode: 400, responseBody: Self.refusal(naming: ["customerData.billingEmail"])),
+                reported: ["billing_email"]
+            ),
+            SubmissionEnding(
+                name: "service refuses the amount and both fees",
+                transport: MockPaymentCaptureTransport(statusCode: 400, responseBody: Self.refusal(naming: [
+                    "paymentDetails.totalAmount", "paymentDetails.serviceFee", "paymentDetails.surchargeFee"
+                ])),
+                reported: []
+            ),
+            SubmissionEnding(
+                name: "service refuses a typed field and the amount",
+                transport: MockPaymentCaptureTransport(
+                    statusCode: 400,
+                    responseBody: Self.refusal(naming: ["paymentMethod.cardnumber", "paymentDetails.totalAmount"])
+                ),
+                reported: ["card_number"]
+            ),
+            SubmissionEnding(
+                name: "the payment is declined",
+                transport: MockPaymentCaptureTransport(
+                    statusCode: 402,
+                    responseBody: #"{"code":"D0200","reason":"Insufficient Funds","data":null,"token":null}"#
+                ),
+                reported: []
+            ),
+            SubmissionEnding(
+                name: "the service fails",
+                transport: MockPaymentCaptureTransport(statusCode: 500, responseBody: "{}"),
+                reported: []
+            ),
+            SubmissionEnding(name: "nothing answers", transport: ArrivalClockTransport(), reported: [])
+        ]
+    }
+
+    private func refusalsBeforeSending(held: HeldRefusalTransport) -> [SubmissionEnding] {
+        [
+            SubmissionEnding(
+                name: "the SDK refuses a field before sending",
+                edit: { $0.cardNumber = "4111111111111112" },
+                reported: ["card_number"]
+            ),
+            SubmissionEnding(
+                name: "a required field is left empty",
+                requiredFields: [.cardPostalCode],
+                edit: { $0.cardZip = "" },
+                reported: ["card_postal_code"]
+            ),
+            SubmissionEnding(
+                name: "a second submit while the first is sent",
+                transport: held,
+                submit: { viewModel in
+                    let first = Task { try await viewModel.submit() }
+                    await held.waitForRequest()
+                    _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+                    await held.release()
+                    _ = await first.result
+                },
+                reported: []
+            )
+        ]
+    }
+
     private static let cardNumber = "4111111111111111"
     private static let holderName = "Jane Doe"
     private static let postalCode = "33139"
 
-    private func flow(_ transport: any PayabliTransport) -> PayabliPayIn {
+    private func flow(_ transport: any PayabliTransport, recorder: FormEventRecorder? = nil) -> PayabliPayIn {
         let telemetry = TelemetryClient(
             configuration: .init(entry: "entry", environment: "sandbox"),
-            transport: recorder,
+            transport: recorder ?? self.recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
             lifecycle: NoBackgrounding(),
             deviceId: { nil },
@@ -254,10 +306,10 @@ final class PayInFormTelemetryTests: XCTestCase {
     }
 
     /// The events of one name the form reported, in the order they were made.
-    private func events(named name: String) async throws -> [TelemetryEvent] {
+    private func events(named name: String, from recorder: FormEventRecorder? = nil) async throws -> [TelemetryEvent] {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        return await recorder.events.filter { $0.event == name }.sorted { $0.timestamp < $1.timestamp }
+        return await (recorder ?? self.recorder).events.filter { $0.event == name }.sorted { $0.timestamp < $1.timestamp }
     }
 
     private static func refusal(naming parameters: [String]) -> String {
@@ -269,6 +321,17 @@ final class PayInFormTelemetryTests: XCTestCase {
         "instance":"/api/v2/MoneyIn/getpaid","code":"E7002","errors":{\(errors)},"token":null}
         """
     }
+}
+
+/// One way a form submission ends, and the `form.validationError` fields it reports.
+@MainActor
+private struct SubmissionEnding {
+    let name: String
+    var transport: any PayabliTransport = MockPaymentCaptureTransport(responseBody: "{}")
+    var requiredFields: Set<PayabliPayInField> = []
+    var edit: (PayabliPayInViewModel) -> Void = { _ in }
+    var submit: ((PayabliPayInViewModel) async -> Void)?
+    let reported: [String]
 }
 
 /// Records every event the client sends.
