@@ -77,7 +77,10 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
 
     func testObjectiveCEntryPointRefusesADifferentConfiguration() async throws {
         // Installed with a test transport, because the refusal reports at once.
-        _ = try PayabliSession.install(config: makeConfig(entryPoint: "demo"), telemetryTransport: DiscardingTelemetryTransport())
+        _ = try PayabliSession.install(
+            config: makeConfig(entryPoint: "demo"),
+            wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport())
+        )
 
         do {
             try await PayabliSessionObjC.initialize(
@@ -109,15 +112,11 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
         let events = InMemoryTelemetryTransport()
         PayabliSession.resetForTesting(telemetryTransport: events)
         let minting = ProviderGate()
-        let first = try PayabliSession.install(
-            config: PayabliConfig(
-                entryPoint: "first",
-                environment: .sandbox,
-                tokenProvider: { try await minting.held() }
-            ),
-            urlSession: RefusingURLProtocol.makeSession(),
-            telemetryTransport: events
-        )
+        let first = try PayabliSession.install(config: PayabliConfig(
+            entryPoint: "first",
+            environment: .sandbox,
+            tokenProvider: { try await minting.held() }
+        ), wiring: SessionWiring(urlSession: RefusingURLProtocol.makeSession(), telemetryTransport: events))
         let component = PayabliPayIn(session: first)
         let capture = Task {
             try await component.capture(PayabliPayInRequest(

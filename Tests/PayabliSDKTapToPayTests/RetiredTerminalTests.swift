@@ -194,8 +194,7 @@ final class RetiredTerminalTests: XCTestCase {
         let config = try PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { UUID().uuidString })
         let first = try PayabliSession.install(
             config: config,
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: InMemoryTelemetryTransport()
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: InMemoryTelemetryTransport())
         )
         let terminal = PayabliTTP(
             session: first,
@@ -209,8 +208,7 @@ final class RetiredTerminalTests: XCTestCase {
         XCTAssertTrue(terminal.isLive(), "a finished session is still the installed one")
         _ = try PayabliSession.install(
             config: config,
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: InMemoryTelemetryTransport()
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: InMemoryTelemetryTransport())
         )
 
         XCTAssertFalse(terminal.isLive())

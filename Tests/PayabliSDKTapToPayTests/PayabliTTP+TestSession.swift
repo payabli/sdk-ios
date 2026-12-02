@@ -19,7 +19,12 @@ extension PayabliTTP {
         chargeKeys: ChargeKeyStore = ChargeKeyStore(),
         heldPayments: HeldPayments = HeldPayments()
     ) {
-        let payabliSession = PayabliSession(config: config, urlSession: session, telemetryTransport: telemetry)
+        let payabliSession = PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: session, telemetryTransport: telemetry),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         TelemetryRecorders.install(payabliSession.telemetry)
         self.init(
             session: payabliSession,

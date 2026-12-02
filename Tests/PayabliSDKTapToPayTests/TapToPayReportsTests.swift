@@ -249,8 +249,7 @@ final class TapToPayReportsTests: XCTestCase {
         let firstTransport = InMemoryTelemetryTransport()
         let first = try PayabliSession.install(
             config: PayabliConfig(entryPoint: "first", environment: .sandbox, tokenProvider: { "seed_token" }),
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: firstTransport
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: firstTransport)
         )
         let ttp = PayabliTTP(
             session: first,
@@ -272,8 +271,7 @@ final class TapToPayReportsTests: XCTestCase {
             PayabliSession.resetForTesting()
             second.value = try PayabliSession.install(
                 config: PayabliConfig(entryPoint: entryPoint, environment: .sandbox, tokenProvider: { "seed_token" }),
-                urlSession: StubURLProtocol.makeSession(),
-                telemetryTransport: secondTransport
+                wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: secondTransport)
             )
             return try answerConfig(request)
         }

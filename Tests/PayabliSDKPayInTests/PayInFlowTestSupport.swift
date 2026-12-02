@@ -18,7 +18,12 @@ func flowOnSession(
         tokenProvider: { token }
     )
     return PayabliPayIn(
-        session: PayabliSession(config: config, telemetryTransport: DiscardingTelemetryTransport())
+        session: PayabliSession(
+            config: config,
+            wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
     )
 }
 

@@ -459,7 +459,12 @@ final class PaymentMethodPayerFacingFailureTests: XCTestCase {
             tokenProvider: { throw URLError(.userAuthenticationRequired) }
         )
         return PayabliPayIn(
-            session: PayabliSession(config: config, telemetryTransport: DiscardingTelemetryTransport())
+            session: PayabliSession(
+                config: config,
+                wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport()),
+                sink: SdkStateSink(),
+                predecessor: nil
+            )
         )
     }
 

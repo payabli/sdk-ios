@@ -38,7 +38,12 @@ final class DeviceIdentityTests: XCTestCase {
         storage.readFailure = Unreadable()
         let session = try PayabliSession(
             config: PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "t" }),
-            deviceIdentity: DeviceIdentity { try InstallIdentifier.hardwareId(storage: storage, bundleIdentifier: "com.acme.checkout") }
+            wiring: SessionWiring(deviceIdentity: DeviceIdentity { try InstallIdentifier.hardwareId(
+                storage: storage,
+                bundleIdentifier: "com.acme.checkout"
+            ) }),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         XCTAssertNil(session.deviceId)
@@ -52,7 +57,9 @@ final class DeviceIdentityTests: XCTestCase {
     func testNothingToBuildFromIsNilOnTheSessionAndBlankBeneathIt() throws {
         let session = try PayabliSession(
             config: PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "t" }),
-            deviceIdentity: DeviceIdentity { "" }
+            wiring: SessionWiring(deviceIdentity: DeviceIdentity { "" }),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         XCTAssertNil(session.deviceId)

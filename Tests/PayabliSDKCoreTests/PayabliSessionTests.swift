@@ -31,7 +31,7 @@ final class PayabliSessionTests: XCTestCase {
 
             tokenProvider: { "tok" }
         )
-        let session = PayabliSession(config: config, urlSession: urlSession)
+        let session = PayabliSession(config: config, wiring: SessionWiring(urlSession: urlSession), sink: SdkStateSink(), predecessor: nil)
 
         let request = PayabliRequest(method: .get, path: "/api/v2/test-wiring")
         let response = try await session.transport.perform(request)
@@ -49,7 +49,10 @@ final class PayabliSessionTests: XCTestCase {
 
     func testInitializeRefusesADifferentEntryPointAndKeepsTheInstalledSession() async throws {
         // Installed with a test transport, because the refusal reports at once.
-        let installed = try PayabliSession.install(config: makeConfig(), telemetryTransport: InMemoryTelemetryTransport())
+        let installed = try PayabliSession.install(
+            config: makeConfig(),
+            wiring: SessionWiring(telemetryTransport: InMemoryTelemetryTransport())
+        )
 
         await assertRefused(try makeConfig(entryPoint: "other"))
         let again = try await PayabliSession.initialize(config: makeConfig())
@@ -57,7 +60,7 @@ final class PayabliSessionTests: XCTestCase {
     }
 
     func testInitializeRefusesADifferentEnvironment() async throws {
-        _ = try PayabliSession.install(config: makeConfig(), telemetryTransport: InMemoryTelemetryTransport())
+        _ = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: InMemoryTelemetryTransport()))
 
         await assertRefused(try makeConfig(environment: .production))
     }

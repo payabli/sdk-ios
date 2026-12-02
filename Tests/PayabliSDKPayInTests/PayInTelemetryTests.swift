@@ -53,7 +53,12 @@ final class PayInTelemetryTests: XCTestCase {
             environment: .sandbox,
             tokenProvider: { throw URLError(.notConnectedToInternet) }
         )
-        let session = PayabliSession(config: config, telemetryTransport: recorder)
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(telemetryTransport: recorder),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         TelemetryRecorders.install(session.telemetry)
         addTeardownBlock { TelemetryRecorders.clear() }
         let flow = PayabliPayIn(session: session)

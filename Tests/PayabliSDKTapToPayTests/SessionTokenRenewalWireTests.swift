@@ -216,7 +216,12 @@ final class SessionTokenRenewalWireTests: XCTestCase {
             }
             return "renewed-\(call)"
         })
-        let session = PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         TelemetryRecorders.install(session.telemetry)
         addTeardownBlock {
             await TelemetryRecorders.settled()

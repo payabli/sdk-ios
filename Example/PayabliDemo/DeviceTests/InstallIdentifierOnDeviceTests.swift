@@ -35,7 +35,10 @@ final class InstallIdentifierOnDeviceTests: XCTestCase {
     /// The session's identity is the one registration sends, read from the SDK's own item.
     func testTheSessionAnswersTheIdentityRegistrationSends() throws {
         let session = try PayabliSession(
-            config: PayabliConfig(entryPoint: "devicetests", environment: .sandbox, tokenProvider: { "t" })
+            config: PayabliConfig(entryPoint: "devicetests", environment: .sandbox, tokenProvider: { "t" }),
+            wiring: .production,
+            sink: SdkStateSink(),
+            predecessor: nil
         )
         let sent = try InstallIdentifier.hardwareId(
             storage: KeychainStorage(migrating: [InstallIdentifier.storageKey])
