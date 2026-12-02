@@ -28,9 +28,10 @@ final class PayInFormReports {
         record(TelemetryEventName.formSubmitted, [TelemetryProperty.step.rawValue: step])
     }
 
-    /// Reports each field the service refused, one event per field.
+    /// Reports each refused field the payer types, one event per field, whether the service refused it or the SDK
+    /// did before sending. A refused amount or fee is not a field here; the operation's own event reports it.
     ///
-    /// - Parameter fields: the fields the form marked after the refusal.
+    /// - Parameter fields: the fields the refusal named.
     func refused(_ fields: Set<PayabliPayInField>) {
         for field in fields {
             record(TelemetryEventName.formValidationError, [

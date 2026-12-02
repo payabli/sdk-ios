@@ -91,6 +91,38 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertEqual(refused.map(\.properties), [["field": "billing_email", "reason": "notAccepted"]])
     }
 
+    func testARefusedAmountOrFeeReportsNoValidationError() async throws {
+        let viewModel = cardForm(on: flow(MockPaymentCaptureTransport(
+            statusCode: 400,
+            responseBody: Self.refusal(naming: [
+                "paymentDetails.totalAmount", "paymentDetails.serviceFee", "paymentDetails.surchargeFee"
+            ])
+        )))
+        viewModel.appeared()
+        fillCard(viewModel)
+
+        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+
+        let refused = try await events(named: "form.validationError")
+        XCTAssertEqual(refused.map(\.properties), [])
+        let completed = try await events(named: "payin.capture.completed")
+        XCTAssertEqual(completed.count, 1, "the operation's own event reports the refusal")
+    }
+
+    func testAFieldTheSDKRefusesBeforeSendingIsReported() async throws {
+        let transport = MockPaymentCaptureTransport(responseBody: "{}")
+        let viewModel = cardForm(on: flow(transport))
+        viewModel.appeared()
+        fillCard(viewModel)
+        viewModel.cardNumber = "4111111111111112"
+
+        let error = await PayInFixture.failure { _ = try await viewModel.submit() }
+
+        XCTAssertTrue(error is PayabliPayInError.InvalidInput, "refused before sending, got \(String(describing: error))")
+        let refused = try await events(named: "form.validationError")
+        XCTAssertEqual(refused.map(\.properties), [["field": "card_number", "reason": "notAccepted"]])
+    }
+
     func testARefusalLandingAfterTheFormIsHandedAnotherFlowIsStillReported() async throws {
         let held = HeldRefusalTransport(body: Self.refusal(naming: ["paymentMethod.cardnumber"]))
         let viewModel = cardForm(on: flow(held))
