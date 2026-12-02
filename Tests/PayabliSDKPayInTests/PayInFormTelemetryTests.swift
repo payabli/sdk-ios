@@ -123,6 +123,22 @@ final class PayInFormTelemetryTests: XCTestCase {
         XCTAssertEqual(refused.map(\.properties), [["field": "card_number", "reason": "notAccepted"]])
     }
 
+    func testARequiredFieldLeftEmptyIsReported() async throws {
+        let viewModel = PayabliPayInViewModel(
+            component: flow(MockPaymentCaptureTransport(responseBody: "{}")),
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], requiredFields: [.cardPostalCode])
+        )
+        viewModel.appeared()
+        fillCard(viewModel)
+        viewModel.cardZip = ""
+
+        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+
+        let refused = try await events(named: "form.validationError")
+        XCTAssertEqual(refused.map(\.properties), [["field": "card_postal_code", "reason": "notAccepted"]])
+    }
+
     func testARefusalLandingAfterTheFormIsHandedAnotherFlowIsStillReported() async throws {
         let held = HeldRefusalTransport(body: Self.refusal(naming: ["paymentMethod.cardnumber"]))
         let viewModel = cardForm(on: flow(held))

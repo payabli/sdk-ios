@@ -346,6 +346,7 @@ final class PayabliPayInViewModel: ObservableObject {
         do {
             try validateRequiredFields()
         } catch {
+            component.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
             component.reportFormRefusal(error, method: method, operation: operation.kind)
             keepFailure(for: error, operation: operation.kind)
             throw error
