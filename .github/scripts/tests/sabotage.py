@@ -50,6 +50,7 @@ COPIED = (
     ".github/hardware-only-tests.txt",
     ".github/scripts/release-version.sh",
     ".github/scripts/release-newer.sh",
+    ".github/scripts/release-test-seams.sh",
     "Sources/PayabliSDKCore/PayabliSDKCore.swift",
 )
 
@@ -67,6 +68,7 @@ NIGHTLY = ".github/workflows/nightly.yml"
 SCRIPTS_YML = ".github/workflows/scripts.yml"
 GATE = ".github/scripts/release-version.sh"
 NEWER = ".github/scripts/release-newer.sh"
+SEAM_CHECK = ".github/scripts/release-test-seams.sh"
 VERSION_SOURCE = "Sources/PayabliSDKCore/PayabliSDKCore.swift"
 
 
@@ -610,6 +612,22 @@ MUTATIONS = [
         "      - name: Compile Release and check no test seam ships\n",
         "      - name: Compile Release and check no test seam ships\n        continue-on-error: true\n",
         "W27", "workflows",
+    ),
+    Mutation(
+        "the seam check stops looking for a session builder",
+        SEAM_CHECK, "telemetryTransport|makeSession):", "telemetryTransport):", "W28b", "workflows",
+    ),
+    Mutation(
+        "the seam check stops reporting the seams it finds",
+        SEAM_CHECK, 'if [ "$status" -eq 0 ]; then', 'if false; then', "W28b", "workflows",
+    ),
+    Mutation(
+        "the seam check reads any object as the core one",
+        SEAM_CHECK, '"$session_symbols" -lt 10', '"$session_symbols" -lt 0', "W28c", "workflows",
+    ),
+    Mutation(
+        "the seam check reads a failed search as clean",
+        SEAM_CHECK, 'elif [ "$status" -ne 1 ]; then', 'elif false; then', "W28e", "workflows",
     ),
     Mutation(
         "the pull-request gate stops applying the hardware-only exclusions",
