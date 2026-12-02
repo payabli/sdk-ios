@@ -51,6 +51,18 @@ final class TapToPayOpenOutcome401Tests: XCTestCase {
         XCTAssertNil(failure.paymentTransId)
     }
 
+    func testAnOpenCodeNamingAnUnaddressablePaymentNamesNone() async throws {
+        for transId in ["  ", ".", ".."] {
+            let (ttp, _, _) = try await makeReadyTTP()
+            wire.reset(initiate: [(401, Self.open("E9060", transId: transId))])
+
+            let failure = try await chargeFailure(ttp)
+
+            XCTAssertEqual(failure.capture, .unknown, "'\(transId)'")
+            XCTAssertNil(failure.paymentTransId, "'\(transId)'")
+        }
+    }
+
     func testARetryAfterAnOpenCodeResendsTheHeldKey() async throws {
         for code in ["E9060", "E9999"] {
             let (ttp, _, _) = try await makeReadyTTP()

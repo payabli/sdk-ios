@@ -166,9 +166,12 @@ package final class TTPTransactionClient: Sendable {
     /// The payment a refused answer names, when it names one.
     ///
     /// - Parameter response: the refused answer.
-    /// - Returns: the body's `data.paymentTransId`, or nil when it names none or cannot be read.
+    /// - Returns: the body's `data.paymentTransId`, or nil when it names none, names one ``isAddressable(_:)`` refuses,
+    ///   or cannot be read.
     private static func namedPayment(of response: PayabliResponse) -> String? {
-        (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.data?.paymentTransId
+        let named = (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.data?
+            .paymentTransId
+        return named.flatMap { isAddressable($0) ? $0 : nil }
     }
 
     private static func isJSONObject(_ body: Data) -> Bool {
