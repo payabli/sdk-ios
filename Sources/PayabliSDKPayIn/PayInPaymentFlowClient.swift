@@ -205,7 +205,7 @@ final class PayInPaymentFlowClient: Sendable {
                 query: request.queryItems(allowsACHValidation: allowsACHValidation),
                 idempotencyKey: idempotencyKey,
                 body: body,
-                isCallerRefusal: isFraudBlockAnswered401
+                isCallerRefusal: isPayerRefusalAnswered401
             )
             result = try await perform(
                 payabliRequest,
@@ -377,8 +377,8 @@ final class PayInPaymentFlowClient: Sendable {
             } else {
                 error
             }
-            // A fraud block and an open-outcome code each decide at any status, a 409 included, so neither is the conflict.
-            let conflict = answer.map { $0.statusCode == 409 && fraudBlockCode(of: $0) == nil && !carriesOpenOutcomeCode($0) } ?? false
+            // A payer refusal and an open-outcome code each decide at any status, a 409 included, so neither is the conflict.
+            let conflict = answer.map { $0.statusCode == 409 && payerRefusalCode(of: $0) == nil && !carriesOpenOutcomeCode($0) } ?? false
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
@@ -412,7 +412,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
         let transaction = Self.namedTransaction(in: response)
         // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
-        if let code = fraudBlockCode(of: response) {
+        if let code = payerRefusalCode(of: response) {
             throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
         // Before the status: a code that leaves the outcome open decides at any status, since the payment may have been taken.

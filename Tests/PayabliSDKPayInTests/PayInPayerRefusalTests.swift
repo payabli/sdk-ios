@@ -2,10 +2,10 @@
 @testable import PayabliSDKPayIn
 import XCTest
 
-/// A payer blocked by fraud control is a decline on every money route, decided by the code; a payment or an
+/// A refused payer is a decline on every money route, decided by the code; a payment or an
 /// authorization answered 401 with it is the caller's refusal.
 @MainActor
-final class PayInFraudBlockTests: XCTestCase {
+final class PayInPayerRefusalTests: XCTestCase {
     override func setUp() {
         super.setUp()
         PayInKeyStore.process.forgetHeld()
@@ -13,7 +13,7 @@ final class PayInFraudBlockTests: XCTestCase {
 
     // MARK: - Answered 400
 
-    func testACaptureBlockedByFraudControlIsADeclineAtItsStatusAndCode() async throws {
+    func testACaptureWithThePayerRefusedIsADeclineAtItsStatusAndCode() async throws {
         for code in ["E9005", "E9051"] {
             let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 400, responseBody: Self.block(code)))
 
@@ -29,7 +29,7 @@ final class PayInFraudBlockTests: XCTestCase {
         }
     }
 
-    func testAnAuthorizationBlockedByFraudControlIsADecline() async throws {
+    func testAnAuthorizationWithThePayerRefusedIsADecline() async throws {
         let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 400, responseBody: Self.block("E9051")))
 
         let error = await failure { _ = try await client.authorize(entryPoint: "entry", request: Self.request, idempotencyKey: "k-a") }
@@ -39,7 +39,7 @@ final class PayInFraudBlockTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "E9051")
     }
 
-    func testAVoidBlockedByFraudControlIsADecline() async throws {
+    func testAVoidWithThePayerRefusedIsADecline() async throws {
         let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 400, responseBody: Self.block("E9005")))
 
         let error = await failure { _ = try await client.void(transId: "101-abc", idempotencyKey: "k-v") }
@@ -48,7 +48,7 @@ final class PayInFraudBlockTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "E9005")
     }
 
-    func testACaptureBlockedByFraudControlAt409IsADeclineNotAConflict() async throws {
+    func testACaptureWithThePayerRefusedAt409IsADeclineNotAConflict() async throws {
         let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 409, responseBody: Self.block("E9005")))
 
         let error = await failure {
@@ -74,7 +74,7 @@ final class PayInFraudBlockTests: XCTestCase {
 
     // MARK: - Answered 401
 
-    func testACaptureAnswered401WithAFraudBlockIsADeclineWithNoRefreshOrReplay() async throws {
+    func testACaptureAnswered401WithAPayerRefusalIsADeclineWithNoRefreshOrReplay() async throws {
         for code in ["E9005", "E9051"] {
             let http = AnsweringTransport(statusCode: 401, body: Self.block(code))
             let tokens = CountingTokens()
@@ -108,11 +108,11 @@ final class PayInFraudBlockTests: XCTestCase {
         XCTAssertGreaterThan(issued, 0, "the provider is asked for a new token")
     }
 
-    func testARetryBlockedByFraudControlAt401IsADeclineAndReleasesTheKey() async throws {
+    func testARetryWithThePayerRefusedAt401IsADeclineAndReleasesTheKey() async throws {
         for code in ["E9005", "E9051"] {
             PayInKeyStore.process.forgetHeld()
             let transport = ScriptedTransport()
-            transport.script = [.lost, .fraudBlocked401(code), .approved]
+            transport.script = [.lost, .payerRefused401(code), .approved]
             let flow = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport)
             var minted = 0
             flow.newIdempotencyKey = {
@@ -132,7 +132,7 @@ final class PayInFraudBlockTests: XCTestCase {
         }
     }
 
-    func testOnlyAPaymentOrAnAuthorizationNamesA401FraudBlockAsTheCallers() async throws {
+    func testOnlyAPaymentOrAnAuthorizationNamesA401PayerRefusalAsTheCallers() async throws {
         let transport = MockPaymentCaptureTransport(statusCode: 200, responseBody: Self.approved)
         let client = PayInPaymentFlowClient(transport: transport)
         _ = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-1")

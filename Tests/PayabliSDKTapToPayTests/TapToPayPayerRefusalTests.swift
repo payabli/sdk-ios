@@ -3,12 +3,12 @@ import PayabliSDKCore
 import PayabliSDKTestUtils
 import XCTest
 
-/// A payer blocked by fraud control at the opening: the payment is not opened, whatever the status, and nothing else
+/// A refused payer at the opening: the payment is not opened, whatever the status, and nothing else
 /// is asked.
 @available(iOS 16.7, *)
 @MainActor
-final class TapToPayFraudBlockTests: XCTestCase {
-    private let wire = FraudWire()
+final class TapToPayPayerRefusalTests: XCTestCase {
+    private let wire = RefusalWire()
 
     override func setUp() {
         super.setUp()
@@ -20,7 +20,7 @@ final class TapToPayFraudBlockTests: XCTestCase {
         super.tearDown()
     }
 
-    func testAnOpeningBlockedByFraudControlIsNotOpenedAtItsStatusAndCode() async throws {
+    func testAnOpeningWithThePayerRefusedIsNotOpenedAtItsStatusAndCode() async throws {
         for status in [400, 401] {
             for code in ["E9005", "E9051"] {
                 let (ttp, provider, tokens) = try await makeReadyTTP()
@@ -45,7 +45,7 @@ final class TapToPayFraudBlockTests: XCTestCase {
         }
     }
 
-    func testAFraudBlockOnAResentKeyKeepsTheKeyHeldAndTheCaptureUnknown() async throws {
+    func testAPayerRefusalOnAResentKeyKeepsTheKeyHeldAndTheCaptureUnknown() async throws {
         let (ttp, provider, _) = try await makeReadyTTP()
         provider.readingResult = Self.read(.indeterminate)
         wire.reset(initiate: [(200, Self.opened), (400, Self.block("E9005"))])
@@ -79,7 +79,7 @@ final class TapToPayFraudBlockTests: XCTestCase {
         XCTAssertGreaterThan(tokens.value, issued, "the provider is asked for a new token")
     }
 
-    func testAnyOtherBadRequestOnTheOpeningIsNotAFraudBlock() async throws {
+    func testAnyOtherBadRequestOnTheOpeningIsNotAPayerRefusal() async throws {
         let (ttp, _, _) = try await makeReadyTTP()
         wire.reset(initiate: [(400, Self.block("E1001"))])
 
@@ -133,7 +133,7 @@ final class TapToPayFraudBlockTests: XCTestCase {
 
 /// Answers each opening with the next scripted answer, and every other route as a ready session and an approved
 /// close; records the key each opening sent.
-private final class FraudWire: @unchecked Sendable {
+private final class RefusalWire: @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [(Int, String)] = []
     private var keys: [String] = []

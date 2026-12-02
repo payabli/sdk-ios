@@ -320,24 +320,24 @@ package func serviceCode(of response: PayabliResponse) -> String? {
     (try? JSONDecoder().decode(ErrorCodeBody.self, from: response.body))?.code
 }
 
-/// The fraud block a response names: `E9005` is the blacklist and `E9051` the risk workflow. The service answers
-/// either as a refusal of the request, but it refuses the payer, so the code decides and the status does not.
+/// The code of a response that refuses the payer, `E9005` or `E9051`. The service sends either at a status that reads
+/// as a refusal of the request, so the code decides and the status does not.
 ///
 /// - Parameter response: the answer whose body is read.
-/// - Returns: the block's code, or nil when the body names neither.
-package func fraudBlockCode(of response: PayabliResponse) -> String? {
+/// - Returns: the refusal's code, or nil when the body names neither.
+package func payerRefusalCode(of response: PayabliResponse) -> String? {
     guard let code = serviceCode(of: response), ["E9005", "E9051"].contains(code) else { return nil }
     return code
 }
 
-/// Whether a 401 is fraud control refusing the payer rather than the service refusing the token, which a refresh
-/// cannot fix and a replay would send again. A payment request declares it as its caller's refusal.
+/// Whether a 401 refuses the payer rather than the token, which a refresh cannot fix and a replay would send
+/// again. A payment request declares it as its caller's refusal.
 ///
 /// - Parameter response: the answered request.
-/// - Returns: true for a 401 whose body names a fraud block; false otherwise.
+/// - Returns: true for a 401 whose body names a payer refusal; false otherwise.
 @Sendable
-package func isFraudBlockAnswered401(_ response: PayabliResponse) -> Bool {
-    response.statusCode == 401 && fraudBlockCode(of: response) != nil
+package func isPayerRefusalAnswered401(_ response: PayabliResponse) -> Bool {
+    response.statusCode == 401 && payerRefusalCode(of: response) != nil
 }
 
 private let openOutcomeCodes: [String: PayabliErrorType] = ["E9060": .unknown, "E9999": .serverError]
