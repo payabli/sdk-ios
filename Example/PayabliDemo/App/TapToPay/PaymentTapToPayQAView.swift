@@ -9,11 +9,14 @@ struct PaymentTapToPayQAView: View {
     @EnvironmentObject private var tokenProbes: TokenProbeResults
     @EnvironmentObject private var demoCustomer: DemoCustomerSetting
     @State private var amountText = "1.00"
-    @State private var activationCode = ""
+    @AppStorage(ConfigurationQAView.activatesAutomaticallyKey) private var activatesAutomatically = true
+    @State private var codeEntry = ActivationCodeEntry()
     @State private var enableMessage = ""
     @State private var termsMessage = ""
     @State private var activationMessage = ""
-    @State private var codeFetchMessage = ""
+    @State private var activationPath = ""
+    @State private var sheetMessage = ""
+    @State private var activationPlan = PendingActivationPlan()
     @State private var chargeMessage = ""
     @State private var closeTransId = ""
     @State private var stateLog: [TapToPayQAStateEntry] = []
@@ -50,8 +53,15 @@ struct PaymentTapToPayQAView: View {
             // Not `ToolbarItemGroup(placement: .keyboard)`, which was declared
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
-            .sheet(isPresented: $isActivationPresented) { activationSheet }
-            .onChange(of: terminal.status, perform: logState)
+            .sheet(isPresented: $isActivationPresented, onDismiss: clearActivationSheet) { activationSheet }
+            .onChange(of: terminal.status) { status in
+                logState(status)
+                actOnPendingActivation(.sessionChanged)
+            }
+            // A session that reached pending activation during another operation is acted on once that ends.
+            .onChange(of: isWorking) { _ in actOnPendingActivation(.operationEnded) }
+            .onChange(of: activatesAutomatically) { _ in actOnPendingActivation(.switchChanged) }
+            .onAppear { actOnPendingActivation(.appeared) }
         }
     }
 
@@ -129,7 +139,10 @@ struct PaymentTapToPayQAView: View {
             StepRow(index: 3, step: steps.activation) {
                 VStack(alignment: .leading, spacing: 6) {
                     if steps.nextAction == .enterActivationCode {
-                        Button { isActivationPresented = true } label: {
+                        Button {
+                            isActivationPresented = true
+                            actOnPendingActivation(.codeRequested)
+                        } label: {
                             Label("Enter activation code", systemImage: "checkmark.shield")
                                 .frame(maxWidth: .infinity)
                         }
@@ -139,6 +152,8 @@ struct PaymentTapToPayQAView: View {
                     stepOutcome(activationMessage)
                 }
             }
+            // Outside `StepRow`, so the path stays named once the step is done.
+            stepOutcome(activationPath)
 
             configurationProgressSection
 
@@ -207,38 +222,40 @@ struct PaymentTapToPayQAView: View {
 
     private var activationSheet: some View {
         NavigationStack {
-            Form {
-                ActivationIdSection(activationId: terminal.activationId)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ActivationIdSection(activationId: terminal.activationId)
 
-                Section("Activation code") {
-                    TextField("6 digits", text: $activationCode)
-                        .keyboardType(.numberPad)
-                        .focused($focusedField, equals: .activationCode)
-                        .autocorrectionDisabled()
-                }
+                    ActivationCodeBoxes(entry: $codeEntry, focusedField: $focusedField, focusValue: .activationCode)
+                    stepOutcome(sheetMessage)
 
-                Section {
-                    Text("Provided by the Paypoint Device Management dashboard.")
-                        .font(.caption)
-                        .foregroundColor(.payabliOnSurfaceVariant)
-                    Button("Where do I get a code?") { isActivationHelpPresented = true }
-                        .font(.caption)
-                }
-                if activationCode.isEmpty, let activationId = terminal.activationId {
-                    Button("Get Activation Code") { runGetActivationCode(activationId) }
+                    if codeEntry.digits.isEmpty, let activationId = terminal.activationId {
+                        Button { runGetActivationCode(activationId) } label: {
+                            Text("Get activation code").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
                         .disabled(isWorking)
-                    if !codeFetchMessage.isEmpty {
-                        Text(codeFetchMessage).font(.caption)
+                    } else {
+                        Button { runActivate() } label: {
+                            Text("Activate").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!codeEntry.isComplete || isWorking)
                     }
-                } else {
-                    Button("Activate") {
-                        isActivationPresented = false
-                        runActivate()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Provided by the Paypoint Device Management dashboard.")
+                            .font(.caption)
+                            .foregroundColor(.payabliOnSurfaceVariant)
+                        Button("Where do I get a code?") { isActivationHelpPresented = true }
+                            .font(.caption)
                     }
-                    .disabled(activationCode.isEmpty || isWorking)
                 }
+                .padding(16)
             }
             .navigationTitle("Activate device")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { focusedField = .activationCode }
             .sheet(isPresented: $isActivationHelpPresented) { activationHelpSheet }
             // A sheet is its own hierarchy, so the bar on the screen behind it does
             // not reach the number pad this field raises.
@@ -249,6 +266,7 @@ struct PaymentTapToPayQAView: View {
                 }
             }
         }
+        .presentationDetents([.medium])
     }
 
     /// A step's own result, rendered in the step, so a failure states its reason
@@ -434,6 +452,7 @@ struct PaymentTapToPayQAView: View {
         termsMessage = ""
         chargeMessage = ""
         activationMessage = ""
+        activationPath = ""
         activationOutcome = .none
     }
 
@@ -523,64 +542,6 @@ struct PaymentTapToPayQAView: View {
         }
     }
 
-    private func runActivate() {
-        let code = activationCode
-        activationCode = ""
-        activationOutcome = .none
-        isWorking = true
-        Task { @MainActor in
-            defer { isWorking = false }
-            do {
-                try await terminal.activate(code: code)
-            } catch let failure as TapToPayFailure {
-                logEntry(ActionLine.failureEvent(step: "activation", error: failure))
-                // A device that has to be set up again needs a fresh cold
-                // attestation, not another code. The reason goes to the step
-                // that offers it.
-                if failure.isDeviceSetupRequired {
-                    activationOutcome = .deviceSetupRequired
-                    enableMessage = "✗ \(failure.message)"
-                    activationMessage = "✗ This device must be set up again — re-enable the terminal, see step 2."
-                } else if failure.isDeviceNotPending {
-                    // A refusal from the service leaves the session reading
-                    // `.pendingActivation`, so only the outcome sends the
-                    // sequence back to the enable step.
-                    activationOutcome = .setupAskedAgain
-                    enableMessage = "✗ \(failure.message)"
-                } else {
-                    activationOutcome = .activationFailed
-                    activationMessage = "✗ \(failure.message)"
-                    // A refused session fails the enable step and blocks this one, so
-                    // the reason has to be on the row that shows it.
-                    if failure.isRefused {
-                        enableMessage = "✗ \(failure.message)"
-                    }
-                }
-                return
-            }
-
-            // Activation leaves the session `.idle`, not `.ready` — the device is
-            // approved but nothing has been set up yet. Re-running initialize here
-            // is what the SDK expects, and it keeps the sequence moving forward
-            // instead of dropping back a step. A failure from here belongs to the
-            // enable step, which reports it, not to activation, which succeeded.
-            activationMessage = "✓ Activated — enabling the terminal"
-            do {
-                try await terminal.initialize()
-                activationOutcome = .succeeded
-                activationMessage = "✓ Activated and terminal enabled"
-            } catch {
-                // The reason belongs to the step that renders it. Step 2 shows
-                // `enableMessage`, and the activation row is not `.failed` here,
-                // so writing only to `activationMessage` would discard the error.
-                activationOutcome = .enableFailed
-                enableMessage = ActionLine.failed(error)
-                logEnableFailure(error)
-                activationMessage = "✓ Activated. Enabling the terminal failed — see step 2."
-            }
-        }
-    }
-
     /// Confirms the partner backend answers before `initialize()` depends on it.
     private func runTokenCheck() {
         isWorking = true
@@ -624,127 +585,216 @@ struct PaymentTapToPayQAView: View {
     }
 }
 
-// MARK: - Models
-
-struct TapToPayQAStateEntry: Identifiable {
-    let id = UUID()
-    let label: String
-}
-
-/// The id a backend sends with the paypoint to issue this device's activation code.
-private struct ActivationIdSection: View {
-    let activationId: String?
-
-    var body: some View {
-        Section("Activation ID") {
-            if let activationId {
-                Text(activationId)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-            } else {
-                Text("No activation is owed.")
-            }
-        }
-    }
-}
-
-/// Closes a payment by its transaction ID. The close runs whatever the session's state, so it is not a step.
-private struct TapToPayCloseSection: View {
-    @ObservedObject var terminal: TapToPayTerminal
-    @Binding var paymentTransId: String
-    let log: (String) -> Void
-
-    @State private var message = ""
-    @State private var isClosing = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Close a payment")
-                .font(.headline)
-            TextField("Transaction ID", text: $paymentTransId)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            Button { runClose() } label: {
-                Label("Close payment", systemImage: "checkmark.seal")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(isClosing || trimmedId.isEmpty)
-            if !message.isEmpty {
-                Text(message)
-                    .font(.caption)
-                    .foregroundColor(message.hasPrefix("✗") ? .payabliError : .payabliOnSurfaceVariant)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-        }
-    }
-
-    private var trimmedId: String {
-        paymentTransId.trimmingCharacters(in: .whitespaces)
-    }
-
-    private func runClose() {
-        let id = trimmedId
-        message = ""
-        isClosing = true
-        Task { @MainActor in
-            defer { isClosing = false }
-            do {
-                try await terminal.close(paymentTransId: id)
-                message = "✓ Closed · txn \(id)"
-            } catch {
-                message = ActionLine.failed(error)
-                log(ActionLine.failureEvent(step: "close", error: error))
-            }
-        }
-    }
-}
-
 private extension PaymentTapToPayQAView {
-    /// Fills the code field with this device's code from the local token server, a development helper.
-    private func runGetActivationCode(_ activationId: String) {
-        codeFetchMessage = ""
+    /// Sends the code typed or fetched into the sheet. The sheet stays open, showing the refusal under the boxes,
+    /// only while the session can take another code; otherwise it closes and the steps show the reason.
+    func runActivate() {
+        let code = codeEntry.digits
+        codeEntry = ActivationCodeEntry()
+        sheetMessage = ""
+        isWorking = true
+        Task { @MainActor in
+            defer { isWorking = false }
+            if let refusal = await activate(code: code) {
+                sheetMessage = refusal
+                if !PendingActivationPlan.asksForAnotherCode(after: activationOutcome, session: terminal.status) {
+                    isActivationPresented = false
+                }
+                return
+            }
+            isActivationPresented = false
+            activationPath = "Activated with a code entered in the sheet"
+            await enableAfterActivation()
+        }
+    }
+
+    /// Presents a code and records what the refusal means for the steps.
+    ///
+    /// - Parameter code: The six digits.
+    /// - Returns: The refusal's line, or `nil` when the device was activated.
+    func activate(code: String) async -> String? {
+        activationOutcome = .none
+        do {
+            try await terminal.activate(code: code)
+            return nil
+        } catch {
+            let failure = error as? TapToPayFailure ?? TapToPayFailure(error, session: terminal.status)
+            logEntry(ActionLine.failureEvent(step: "activation", error: failure))
+            // A device that has to be set up again needs a fresh cold
+            // attestation, not another code. The reason goes to the step
+            // that offers it.
+            if failure.isDeviceSetupRequired {
+                activationOutcome = .deviceSetupRequired
+                enableMessage = "✗ \(failure.message)"
+                activationMessage = "✗ This device must be set up again — re-enable the terminal, see step 2."
+            } else if failure.isDeviceNotPending {
+                // A refusal from the service leaves the session reading
+                // `.pendingActivation`, so only the outcome sends the
+                // sequence back to the enable step.
+                activationOutcome = .setupAskedAgain
+                enableMessage = "✗ \(failure.message)"
+            } else {
+                activationOutcome = .activationFailed
+                activationMessage = "✗ \(failure.message)"
+                // A refused session fails the enable step and blocks this one, so
+                // the reason has to be on the row that shows it.
+                if failure.isRefused {
+                    enableMessage = "✗ \(failure.message)"
+                }
+            }
+            return "✗ \(failure.message)"
+        }
+    }
+
+    /// Runs initialize again, because activation leaves the session `.idle`, not `.ready`.
+    /// A failure here belongs to the enable step, which reports it; activation succeeded.
+    func enableAfterActivation() async {
+        activationMessage = "✓ Activated — enabling the terminal"
+        do {
+            try await terminal.initialize()
+            activationOutcome = .succeeded
+            activationMessage = "✓ Activated and terminal enabled"
+        } catch {
+            // The reason belongs to the step that renders it. Step 2 shows
+            // `enableMessage`, and the activation row is not `.failed` here,
+            // so writing only to `activationMessage` would discard the error.
+            activationOutcome = .enableFailed
+            enableMessage = ActionLine.failed(error)
+            logEnableFailure(error)
+            activationMessage = "✓ Activated. Enabling the terminal failed — see step 2."
+        }
+    }
+
+    /// The session's activation ID while it is pending activation, otherwise `nil`.
+    var pendingActivationId: String? {
+        terminal.status == .pendingActivation ? terminal.activationId : nil
+    }
+
+    /// Runs what ``PendingActivationPlan`` decides for the session's activation ID: with "Activate automatically"
+    /// on, fetches the code and activates; off, reports the ID to the token server and opens the sheet.
+    ///
+    /// - Parameter trigger: Why the screen is asking.
+    func actOnPendingActivation(_ trigger: PendingActivationPlan.Trigger) {
+        guard !isWorking else { return }
+        let pendingId = pendingActivationId
+        switch activationPlan.step(
+            pendingActivationId: pendingId,
+            activatesAutomatically: activatesAutomatically,
+            trigger: trigger
+        ) {
+        case let .activateAutomatically(activationId):
+            runAutomaticActivation(activationId)
+        case let .reportActivationId(activationId):
+            runReportActivationId(activationId)
+        case nil:
+            if let pendingId, activationPath.isEmpty, activationPlan.hasHandled(pendingId) {
+                activationPath = "Waiting for the activation code"
+            }
+        }
+    }
+
+    /// Fetches this device's code from the token server and activates with it, never retrying. The sheet opens
+    /// when another code could help: none was issued, the one issued is not six digits, or it was refused. A
+    /// refusal that sends the sequence back to the enable step leaves that step to say so.
+    func runAutomaticActivation(_ activationId: String) {
+        activationPath = "Getting the activation code from the token server"
+        isWorking = true
+        Task { @MainActor in
+            defer { isWorking = false }
+            let fetched = await Task { try await TokenServerActivation.issueCode(for: activationId) }.result
+            // A switch or session that moved during the fetch is acted on by the trigger when this ends.
+            guard PendingActivationPlan.isCurrent(
+                .activateAutomatically(activationId: activationId),
+                pendingActivationId: pendingActivationId,
+                activatesAutomatically: activatesAutomatically
+            ) else {
+                activationPath = ""
+                return
+            }
+            let code: String
+            do {
+                code = try fetched.get()
+            } catch {
+                askForCode("✗ The token server issued no code: \(error.localizedDescription)")
+                return
+            }
+            guard ActivationCodeEntry.isCode(code) else {
+                askForCode("✗ The token server's code is not six digits, so it was not sent")
+                return
+            }
+            if let refusal = await activate(code: code) {
+                if PendingActivationPlan.asksForAnotherCode(after: activationOutcome, session: terminal.status) {
+                    askForCode(refusal)
+                } else {
+                    activationPath = "The token server's code was refused"
+                }
+                return
+            }
+            activationPath = "Activated automatically from the token server"
+            await enableAfterActivation()
+        }
+    }
+
+    /// Opens the sheet with `line` in it and under the activation step.
+    func askForCode(_ line: String) {
+        activationPath = "Waiting for the activation code"
+        activationMessage = line
+        sheetMessage = line
+        isActivationPresented = true
+    }
+
+    /// Reports this device's activation ID to the local token server, then opens the sheet with the outcome, so a
+    /// code requested once it shows is this device's. A failed report blocks nothing and is sent again later.
+    func runReportActivationId(_ activationId: String) {
+        activationPath = "Waiting for the activation code"
         isWorking = true
         Task { @MainActor in
             defer { isWorking = false }
             do {
-                activationCode = try await TokenServerActivationCode.issue(for: activationId)
+                try await TokenServerActivation.reportId(activationId)
+                activationMessage = "✓ Activation ID reported to the token server"
             } catch {
-                codeFetchMessage = "✗ The token server issued no code: \(error.localizedDescription)"
+                activationPlan.reportFailed(for: activationId)
+                activationMessage = "✗ The token server did not take the activation ID: \(error.localizedDescription)"
             }
+            // A switch or session that moved during the report is acted on by the trigger when this ends.
+            let (step, isOn) = (PendingActivationPlan.Step.reportActivationId(activationId), activatesAutomatically)
+            guard PendingActivationPlan.isCurrent(step, pendingActivationId: pendingActivationId, activatesAutomatically: isOn)
+            else { return }
+            sheetMessage = activationMessage
+            isActivationPresented = true
         }
     }
-}
 
-/// The local token server's activation code for a pending device.
-private enum TokenServerActivationCode {
-    /// - Parameter deviceId: the device's `activationId`.
-    /// - Returns: the code the token server issued.
-    /// - Throws: a transport error, or ``Refusal`` carrying the server's `detail` when the answer carries no code.
-    static func issue(for deviceId: String) async throws -> String {
-        var request = URLRequest(url: DemoConfiguration.TokenServer.activationCodeURL, timeoutInterval: 60)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: ["entry": DemoConfiguration.entryPoint, "deviceId": deviceId]
-        )
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard (200 ..< 300).contains(status), let code = body?["code"] as? String, !code.isEmpty else {
-            let detail = body?["detail"] as? String ?? body?["error"] as? String
-            throw Refusal(message: "HTTP \(status)" + (detail.map { ": \($0)" } ?? ""))
-        }
-        return code
+    /// Forgets what the sheet held, so a closed sheet opens empty.
+    func clearActivationSheet() {
+        sheetMessage = ""
+        codeEntry = ActivationCodeEntry()
     }
 
-    /// The token server's answer when it issued no code.
-    struct Refusal: LocalizedError {
-        let message: String
-        var errorDescription: String? {
-            message
+    /// Fills the boxes with this device's code from the local token server, a development helper.
+    func runGetActivationCode(_ activationId: String) {
+        sheetMessage = ""
+        isWorking = true
+        Task { @MainActor in
+            defer { isWorking = false }
+            let fetched = await Task { try await TokenServerActivation.issueCode(for: activationId) }.result
+            // A sheet closed during the fetch was cleared, and stays that way.
+            guard PendingActivationPlan.sheetTakesAnswer(
+                for: activationId,
+                sheetIsOpen: isActivationPresented,
+                pendingActivationId: pendingActivationId
+            ) else { return }
+            switch fetched {
+            case let .success(code):
+                guard let entry = ActivationCodeEntry(exactly: code) else {
+                    sheetMessage = "✗ The token server's code is not six digits, so it was not filled in"
+                    return
+                }
+                codeEntry = entry
+            case let .failure(error):
+                sheetMessage = "✗ The token server issued no code: \(error.localizedDescription)"
+            }
         }
     }
 }
