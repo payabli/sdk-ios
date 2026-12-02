@@ -340,7 +340,6 @@ package func isFraudBlockAnswered401(_ response: PayabliResponse) -> Bool {
     response.statusCode == 401 && fraudBlockCode(of: response) != nil
 }
 
-/// The codes that say the processor may have taken the payment, and the classification each reports.
 private let openOutcomeCodes: [String: PayabliErrorType] = ["E9060": .unknown, "E9999": .serverError]
 
 /// The open outcome a service code reports: `E9060` is a processor timeout and `E9999` an answer the service could

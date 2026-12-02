@@ -164,8 +164,8 @@ extension PayabliTTP {
                 if progress.paymentTransId == nil, !mark.mayHaveLeft || error is ChargeKeyRefusal {
                     arrivedAt = nil
                 }
-                // No card was asked for, so no money moved and a fresh key protects no sale, unless the opening's
-                // answer leaves its outcome open.
+                // No card was asked for, so a fresh key protects no sale. An opening answered with a code that leaves
+                // its outcome open may have been taken, so its key stays held for the retry.
                 if (error as? PayabliTTPError)?.capture != .unknown {
                     settleFresh(reservation)
                 }
