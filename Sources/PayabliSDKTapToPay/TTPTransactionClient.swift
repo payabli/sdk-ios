@@ -82,22 +82,8 @@ package final class TTPTransactionClient: Sendable {
             if response.statusCode == 409, !Self.isJSONObject(response.body) {
                 throw ChargeKeyRefusal()
             }
-            // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
-            if let code = fraudBlockCode(of: response) {
-                throw PayabliTTPError.paymentNotOpened(
-                    reason: Self.reason(of: response) ?? code,
-                    httpStatus: response.statusCode,
-                    rawCode: code
-                )
-            }
-            // Only at 401: the opening reads neither code at any other status.
-            if response.statusCode == 401, let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
-                throw PayabliTTPError.openingOutcomeUnknown(
-                    type: type,
-                    paymentTransId: Self.namedPayment(of: response),
-                    httpStatus: response.statusCode,
-                    rawCode: code
-                )
+            if let failure = Self.codeDecided(response) {
+                throw failure
             }
             if response.statusCode == 404 {
                 throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
@@ -154,6 +140,27 @@ package final class TTPTransactionClient: Sendable {
     /// - Returns: the body's `reason`, or nil when it names none or cannot be read.
     private static func reason(of response: PayabliResponse) -> String? {
         (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.reason
+    }
+
+    /// The failure an answer's code decides before its status is read.
+    ///
+    /// - Parameter response: the opening's answer.
+    /// - Returns: `paymentNotOpened` for a fraud block at any status, since it refuses the payer rather than the
+    ///   request; `openingOutcomeUnknown` for a 401 carrying an open-outcome code, the only status the opening reads
+    ///   one at; otherwise nil.
+    private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
+        if let code = fraudBlockCode(of: response) {
+            return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
+        }
+        if response.statusCode == 401, let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+            return .openingOutcomeUnknown(
+                type: type,
+                paymentTransId: namedPayment(of: response),
+                httpStatus: response.statusCode,
+                rawCode: code
+            )
+        }
+        return nil
     }
 
     /// The payment a refused answer names, when it names one.
