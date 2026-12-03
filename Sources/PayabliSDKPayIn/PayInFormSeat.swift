@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
-    /// Whether another form drew the flow when this one appeared, so it draws nothing until it leaves.
+    /// Whether another form had the flow when this one appeared or submitted, so it draws nothing until it leaves.
     private(set) var isSkipped = false
     /// Called when the form takes the flow.
     var tookFlow: @MainActor () -> Void = {}
