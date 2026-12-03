@@ -356,6 +356,10 @@ final class PayabliPayInViewModel: ObservableObject {
         do {
             let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
             clearSensitiveFields()
+            // A form handed another flow while this ran gave the submitted one back already.
+            if component === submittedFlow {
+                seat.complete()
+            }
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401
@@ -657,6 +661,15 @@ extension PayabliPayInViewModel {
         guard !isInert, methodOnScreen != methodToldToHost else { return nil }
         methodToldToHost = methodOnScreen
         return methodOnScreen
+    }
+
+    /// Takes the flow back for a submission after a success gave it up, or skips the form when another form took it.
+    ///
+    /// - Returns: whether the form may send.
+    func takeFlowToSubmit() -> Bool {
+        let maySend = seat.takeToSubmit()
+        showSeat()
+        return maySend
     }
 
     /// Gives the flow back when the form leaves.

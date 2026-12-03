@@ -1,6 +1,7 @@
 import Foundation
 
-/// Which form draws a flow: one at a time, taken when it appears and given back when it leaves.
+/// Which form draws a flow: one at a time, taken when it appears and given back when it leaves or its submission
+/// succeeds.
 ///
 /// A form that appears while another draws the flow is a second form, decided at once: it draws nothing, and a debug
 /// build stops.

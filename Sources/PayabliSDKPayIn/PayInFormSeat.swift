@@ -3,7 +3,8 @@ import Foundation
 /// One form's place at the lease of its flow: off screen, drawing it, or skipped.
 ///
 /// The form takes the flow when it appears, or is skipped at once when another form draws it, and stays skipped until
-/// it leaves the screen.
+/// it leaves the screen. A success gives the flow back while the form stays drawn, and its next submission takes the
+/// flow back, or skips the form when another form has taken it.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
@@ -33,6 +34,24 @@ final class PayInFormSeat {
     func appear() {
         isShown = true
         takeOrSkip()
+    }
+
+    /// The form's submission succeeded: it gives the flow back and stays drawn.
+    func complete() {
+        lease.release(from: form)
+    }
+
+    /// The form is about to submit: it takes the flow back when it gave it up on a success and the flow is free, and is
+    /// skipped when another form has taken it.
+    ///
+    /// - Returns: whether the form may send.
+    func takeToSubmit() -> Bool {
+        guard isShown, !isSkipped, !holdsFlow else { return !isSkipped }
+        if lease.take(for: form) {
+            return true
+        }
+        isSkipped = true
+        return false
     }
 
     /// The form left the screen: it gives the flow back and is no longer skipped.
