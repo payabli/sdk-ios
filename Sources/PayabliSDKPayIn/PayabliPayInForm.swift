@@ -23,7 +23,6 @@ public enum PayabliPayInFormSuccess {
 // swiftlint:disable:next type_body_length
 public struct PayabliPayInForm: View {
     @StateObject var viewModel: PayabliPayInViewModel
-    @State var isExpirationPickerPresented = false
     @FocusState var focusedField: PayabliPayInField?
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
     @Environment(\.payabliPayInStyle) var environmentStyle
@@ -156,7 +155,7 @@ public struct PayabliPayInForm: View {
         // Read-only while a submission is in flight: a refusal applies to the state that was
         // submitted, and an edit after the request left would mark a value it never saw.
         .disabled(viewModel.isSubmitting || viewModel.isInert)
-        .sheet(isPresented: $isExpirationPickerPresented) {
+        .sheet(isPresented: $viewModel.isExpirationPickerPresented) {
             expirationWheelSheet
         }
         .onAppear {
@@ -683,7 +682,7 @@ public struct PayabliPayInForm: View {
             Button {
                 focusedField = nil
                 viewModel.ensureExpirationSelection()
-                isExpirationPickerPresented = true
+                viewModel.isExpirationPickerPresented = true
             } label: {
                 HStack(spacing: 10) {
                     Text(viewModel.hasSelectedExpiration ? viewModel.expirationDisplayText : placeholder)
@@ -722,7 +721,7 @@ public struct PayabliPayInForm: View {
                     .foregroundStyle(.primary)
                 Spacer()
                 Button("Done") {
-                    isExpirationPickerPresented = false
+                    viewModel.isExpirationPickerPresented = false
                 }
                 .font(.body.weight(.semibold))
                 .accessibilityIdentifier(PayabliPayInAccessibility.expirationDoneIdentifier)

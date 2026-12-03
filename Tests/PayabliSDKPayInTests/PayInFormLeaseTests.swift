@@ -148,6 +148,25 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(found.times, 1)
     }
 
+    func testASkippedFormClosesItsExpiryWheel() {
+        let drawn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let other = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: MockPaymentCaptureTransport(responseBody: "{}"))
+        drawn.formLease.secondFormFound = {}
+        let callbacks = LeaseCallbacks()
+        let first = cardForm(on: drawn)
+        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
+        renderUntil(in: firstHost) { drawn.formLease.isHeld(by: first) }
+        let second = cardForm(on: other)
+        let secondHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(second, callbacks)))
+        renderUntil(in: secondHost) { other.formLease.isHeld(by: second) }
+        second.isExpirationPickerPresented = true
+
+        second.update(component: drawn, operation: second.operation, configuration: second.configuration, labels: second.labels)
+
+        XCTAssertTrue(second.isInert)
+        XCTAssertFalse(second.isExpirationPickerPresented, "a skipped form draws nothing, its expiry wheel included")
+    }
+
     func testAFormPushedOverAFormOfTheSameFlowIsASecondForm() {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()

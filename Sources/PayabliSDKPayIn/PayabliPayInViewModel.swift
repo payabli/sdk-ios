@@ -107,6 +107,8 @@ final class PayabliPayInViewModel: ObservableObject {
     /// While the form is skipped because another drew its flow when it appeared: it draws nothing, takes no input and
     /// submits nothing.
     @Published private(set) var isInert = false
+    /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
+    @Published var isExpirationPickerPresented = false
     private lazy var seat = makeSeat()
     /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
     private lazy var seatFlow = component
@@ -693,11 +695,14 @@ extension PayabliPayInViewModel {
         showSeat()
     }
 
-    /// The seat's state for the form to draw: inert while it is skipped.
+    /// The seat's state for the form to draw: inert while it is skipped, with its expiry wheel closed.
     private func showSeat() {
         let inert = seat.isSkipped
         if isInert != inert {
             isInert = inert
+        }
+        if inert, isExpirationPickerPresented {
+            isExpirationPickerPresented = false
         }
     }
 
