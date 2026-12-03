@@ -1,10 +1,5 @@
 import SwiftUI
 
-struct TapToPayQAStateEntry: Identifiable {
-    let id = UUID()
-    let label: String
-}
-
 /// Closes a payment by its transaction ID. The close runs whatever the session's state, so it is not a step.
 struct TapToPayCloseSection: View {
     @ObservedObject var terminal: TapToPayTerminal

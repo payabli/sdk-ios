@@ -11,6 +11,9 @@ final class TapToPayTerminal: ObservableObject {
     /// on the way out.
     @Published private(set) var status: TapToPaySessionStatus
 
+    /// The SDK's own name for the session state's case, without its payload.
+    @Published private(set) var stateName: String
+
     /// How far the reader has got configuring, from 0 to 100, or `nil` when it
     /// has not reported.
     ///
@@ -23,12 +26,21 @@ final class TapToPayTerminal: ObservableObject {
     init(_ terminal: PayabliTTP) {
         self.terminal = terminal
         status = TapToPaySessionStatus(terminal.sessionState)
+        stateName = TapToPayQALog.caseName(of: terminal.sessionState)
         // This object holds the subscriptions, so they hold it weakly.
         terminal.$sessionState
             .map(TapToPaySessionStatus.init)
             .removeDuplicates()
             .sink { [weak self] status in
                 self?.status = status
+            }
+            .store(in: &forwarding)
+
+        terminal.$sessionState
+            .map(TapToPayQALog.caseName(of:))
+            .removeDuplicates()
+            .sink { [weak self] name in
+                self?.stateName = name
             }
             .store(in: &forwarding)
 
