@@ -15,7 +15,7 @@ protocol CodedFailure: Error {
 
 /// The line a failed action leaves on the Tap to Pay tab.
 enum ActionLine {
-    /// The state log's entry for a failed step.
+    /// The log's entry for a failed step.
     ///
     /// - Parameters:
     ///   - step: the step that failed, as the log names it.
@@ -26,7 +26,7 @@ enum ActionLine {
         "\(step) failed · code=\(eventCode(for: error))"
     }
 
-    /// The code the state log records for a failure.
+    /// The code the log records for a failure.
     ///
     /// - Parameter error: what an action threw.
     /// - Returns: the catalog code, the code a failure in a screen's words was raised with, or the error's type.
