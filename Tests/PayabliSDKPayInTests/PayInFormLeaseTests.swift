@@ -317,6 +317,29 @@ final class PayInFormLeaseTests: XCTestCase {
         withExtendedLifetime(nextAgain) {}
     }
 
+    func testTheSheetsFormGivesTheFlowBackAsTheSheetStartsClosing() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let presentation = SheetPresentation()
+        presentation.isSheetPresented = true
+        let host = PayInUIKitHostingSupport.host(SheetBody(payIn: payIn, presentation: presentation))
+        renderUntil(in: host) { !isFree(payIn.formLease) }
+        XCTAssertFalse(isFree(payIn.formLease), "the sheet's form draws the flow")
+
+        presentation.isSheetPresented = false
+        renderUntil(in: host) { isFree(payIn.formLease) }
+
+        XCTAssertTrue(isFree(payIn.formLease), "the flow is free as the sheet starts closing, before its form leaves")
+        XCTAssertGreaterThan(drawnHeight(in: host), 0, "the closing sheet still draws its form")
+    }
+
+    /// Whether no form holds the lease, asked without keeping it.
+    private func isFree(_ lease: PayInFormLease) -> Bool {
+        let asking = Holder()
+        let free = lease.take(for: asking)
+        lease.release(from: asking)
+        return free
+    }
+
     // MARK: - Support
 
     private func bankForm(on payIn: PayabliPayIn) -> PayabliPayInViewModel {
@@ -458,6 +481,34 @@ private struct Shown: View {
         if isShown {
             form
         }
+    }
+}
+
+/// Whether the sheet is presented.
+private final class SheetPresentation: ObservableObject {
+    @Published var isSheetPresented = false
+}
+
+/// The sheet's own content, kept on screen whatever its binding says, as it is while the sheet closes.
+private struct SheetBody: View {
+    let payIn: PayabliPayIn
+    @ObservedObject var presentation: SheetPresentation
+
+    var body: some View {
+        PayabliPayInSheetContent(
+            isPresented: $presentation.isSheetPresented,
+            payIn: payIn,
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
+            )),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(),
+            sheetConfiguration: PayabliPayInSheetConfiguration(),
+            style: nil,
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
+        )
     }
 }
 

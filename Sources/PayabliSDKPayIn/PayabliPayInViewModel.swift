@@ -672,6 +672,12 @@ extension PayabliPayInViewModel {
         return maySend
     }
 
+    /// Gives the flow back as the form's sheet starts closing, before the form leaves, and keeps what it draws until it
+    /// does.
+    func closing() {
+        seat.leave()
+    }
+
     /// Gives the flow back when the form leaves.
     func disappeared() {
         seat.leave()

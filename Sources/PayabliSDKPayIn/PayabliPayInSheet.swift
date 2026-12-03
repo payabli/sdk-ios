@@ -158,6 +158,8 @@ struct PayabliPayInSheetContent: View {
                         transaction.animation = nil
                         transaction.disablesAnimations = true
                     }
+                    // A closing sheet's form is leaving, though SwiftUI says so only once the sheet is gone.
+                    .environment(\.payInFormIsClosing, !isPresented)
                 }
                 .padding(sheetConfiguration.contentInsets)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -417,5 +419,17 @@ extension PayabliPayInSheetDismissButton {
         case .hidden:
             return ""
         }
+    }
+}
+
+private struct PayInFormIsClosingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the sheet holding the form has started closing.
+    var payInFormIsClosing: Bool {
+        get { self[PayInFormIsClosingKey.self] }
+        set { self[PayInFormIsClosingKey.self] = newValue }
     }
 }

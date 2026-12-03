@@ -28,6 +28,7 @@ public struct PayabliPayInForm: View {
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
     @Environment(\.payabliPayInStyle) var environmentStyle
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.payInFormIsClosing) var isClosing
 
     let payIn: PayabliPayIn
     let operation: PayabliPayInOperation
@@ -165,6 +166,11 @@ public struct PayabliPayInForm: View {
         }
         .onDisappear {
             viewModel.disappeared()
+        }
+        .onChange(of: isClosing) { closing in
+            if closing {
+                viewModel.closing()
+            }
         }
         .onChange(of: viewModel.isInert) { _ in
             tellMethodIfMoved()
