@@ -39,7 +39,6 @@ struct PaymentTapToPayQAView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     QAContextLine()
-                    TerminalReadinessView()
                     stepsSection
                     TapToPayCloseSection(terminal: terminal, paymentTransId: $closeTransId, log: { log.add($0) })
                     recoverySection
@@ -80,7 +79,9 @@ struct PaymentTapToPayQAView: View {
             Text("Steps")
                 .font(.headline)
 
-            StepRow(index: 1, step: steps.token) {
+            DeviceCheckStepRow(index: 1)
+
+            StepRow(index: 2, step: enableRowStep) {
                 VStack(alignment: .leading, spacing: 6) {
                     Button { runTokenCheck() } label: {
                         Label("Check token endpoint", systemImage: "key.horizontal")
@@ -95,11 +96,6 @@ struct PaymentTapToPayQAView: View {
                             .font(.caption)
                             .foregroundColor(.payabliOnSurfaceVariant)
                     }
-                }
-            }
-
-            StepRow(index: 2, step: steps.enable) {
-                VStack(alignment: .leading, spacing: 6) {
                     if steps.nextAction == .enableTerminal {
                         Button { runEnableTerminal() } label: { enableTerminalLabel }
                             .buttonStyle(.borderedProminent)
@@ -176,6 +172,12 @@ struct PaymentTapToPayQAView: View {
                 }
             }
         }
+    }
+
+    /// Step 2 holds the token check, so it carries the token step's status until that check is finished.
+    private var enableRowStep: FlowStep {
+        guard !steps.token.status.isFinished else { return steps.enable }
+        return FlowStep(title: steps.enable.title, detail: steps.enable.detail, status: steps.token.status)
     }
 
     private func recoveryDetail(_ recovery: TapToPayRecovery) -> String {
