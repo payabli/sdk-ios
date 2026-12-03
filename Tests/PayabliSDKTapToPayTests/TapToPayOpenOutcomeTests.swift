@@ -3,11 +3,11 @@ import PayabliSDKCore
 import PayabliSDKTestUtils
 import XCTest
 
-/// The opening answered 401 with a code that leaves the outcome open: nothing is recovered, the reader is not asked,
-/// the outcome is unknown and the key stays held.
+/// The opening answered with a code that leaves the outcome open, at any status: the reader is not asked, the outcome
+/// is unknown and the key stays held. At 401 nothing is recovered either.
 @available(iOS 16.7, *)
 @MainActor
-final class TapToPayOpenOutcome401Tests: XCTestCase {
+final class TapToPayOpenOutcomeTests: XCTestCase {
     private let wire = OpeningWire()
 
     override func setUp() {
@@ -86,15 +86,26 @@ final class TapToPayOpenOutcome401Tests: XCTestCase {
         }
     }
 
-    func testAnOpenCodeAtAnotherStatusStillLandsByItsStatus() async throws {
-        let (ttp, _, _) = try await makeReadyTTP()
-        wire.reset(initiate: [(400, Self.open("E9060", transId: "ttp-open-1"))])
+    func testAnOpenCodeAtAnyOtherStatusIsUnknownAndKeepsTheKey() async throws {
+        for status in [200, 400, 500] {
+            for (code, type) in [("E9060", PayabliErrorType.unknown), ("E9999", .serverError)] {
+                let label = "\(code) at \(status)"
+                let (ttp, provider, _) = try await makeReadyTTP()
+                wire.reset(initiate: [(status, Self.open(code, transId: "ttp-open-1")), (200, Self.opened)])
 
-        let failure = try await chargeFailure(ttp)
+                let failure = try await chargeFailure(ttp)
+                _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
 
-        XCTAssertNotEqual(failure.type, .unknown, "\(failure)")
-        XCTAssertEqual(failure.capture, .notCharged)
-        XCTAssertEqual(failure.httpStatus, 400)
+                XCTAssertEqual(failure.type, type, "\(label): \(failure)")
+                XCTAssertEqual(failure.capture, .unknown, label)
+                XCTAssertEqual(failure.paymentTransId, "ttp-open-1", label)
+                XCTAssertEqual(failure.httpStatus, status, label)
+                XCTAssertEqual(failure.rawCode, code, label)
+                XCTAssertEqual(provider.startReadingCalls, 1, "\(label): only the retry asks for a card")
+                XCTAssertEqual(wire.initiateKeys.count, 2, label)
+                XCTAssertEqual(wire.initiateKeys[0], wire.initiateKeys[1], "\(label): the retry kept the held key")
+            }
+        }
     }
 
     // MARK: - Fixtures

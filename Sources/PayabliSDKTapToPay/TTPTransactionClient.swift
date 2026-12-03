@@ -145,14 +145,13 @@ package final class TTPTransactionClient: Sendable {
     /// The failure an answer's code decides before its status is read.
     ///
     /// - Parameter response: the opening's answer.
-    /// - Returns: `paymentNotOpened` for a payer refusal at any status, since it refuses the payer rather than the
-    ///   request; `openingOutcomeUnknown` for a 401 carrying an open-outcome code, the only status the opening reads
-    ///   one at; otherwise nil.
+    /// - Returns: `paymentNotOpened` for a payer refusal and `openingOutcomeUnknown` for an open-outcome code, each at
+    ///   any status; otherwise nil.
     private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
         if let code = payerRefusalCode(of: response) {
             return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
         }
-        if response.statusCode == 401, let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+        if let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
             return .openingOutcomeUnknown(
                 type: type,
                 paymentTransId: namedPayment(of: response),
