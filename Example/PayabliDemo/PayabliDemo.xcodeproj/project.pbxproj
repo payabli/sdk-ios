@@ -98,6 +98,9 @@
 		406400000000000000000063 /* PendingActivationPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000061 /* PendingActivationPlan.swift */; };
 		406400000000000000000073 /* PendingActivationPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000071 /* PendingActivationPlanTests.swift */; };
 		406400000000000000000082 /* TapToPayCloseSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 406400000000000000000081 /* TapToPayCloseSection.swift */; };
+		472700000000000000000002 /* TapToPayQALog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472700000000000000000001 /* TapToPayQALog.swift */; };
+		472700000000000000000003 /* TapToPayQALog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472700000000000000000001 /* TapToPayQALog.swift */; };
+		472700000000000000000013 /* TapToPayQALogTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 472700000000000000000011 /* TapToPayQALogTests.swift */; };
 		A1B2C3D4E5F600000000BB42 /* EntryPointLookupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000BB41 /* EntryPointLookupTests.swift */; };
 		A1B2C3D4E5F60000000000F3 /* TokenProbeResults.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60000000000F1 /* TokenProbeResults.swift */; };
 		A1B2C3D4E5F60000000000F5 /* TokenProbeResultsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60000000000F4 /* TokenProbeResultsTests.swift */; };
@@ -250,6 +253,8 @@
 		406400000000000000000061 /* PendingActivationPlan.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PendingActivationPlan.swift; sourceTree = "<group>"; };
 		406400000000000000000071 /* PendingActivationPlanTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PendingActivationPlanTests.swift; sourceTree = "<group>"; };
 		406400000000000000000081 /* TapToPayCloseSection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TapToPayCloseSection.swift; sourceTree = "<group>"; };
+		472700000000000000000001 /* TapToPayQALog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TapToPayQALog.swift; sourceTree = "<group>"; };
+		472700000000000000000011 /* TapToPayQALogTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TapToPayQALogTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB01 /* TokenServerHealth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerHealth.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000BB11 /* TokenServerHealthTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TokenServerHealthTests.swift; sourceTree = "<group>"; };
 		D10000000000000000000001 /* DemoConfiguration.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DemoConfiguration.swift; sourceTree = "<group>"; };
@@ -438,6 +443,7 @@
 				406400000000000000000051 /* ActivationSheetViews.swift */,
 				406400000000000000000061 /* PendingActivationPlan.swift */,
 				406400000000000000000081 /* TapToPayCloseSection.swift */,
+				472700000000000000000001 /* TapToPayQALog.swift */,
 			);
 			path = TapToPay;
 			sourceTree = "<group>";
@@ -572,6 +578,7 @@
 				406400000000000000000031 /* TokenServerCodeAnswerTests.swift */,
 				406400000000000000000041 /* ActivationCodeEntryTests.swift */,
 				406400000000000000000071 /* PendingActivationPlanTests.swift */,
+				472700000000000000000011 /* TapToPayQALogTests.swift */,
 				A1B2C3D4E5F600000000AC11 /* QAAmountTests.swift */,
 				5DC0000000000000000E0011 /* AmountEntryTests.swift */,
 				A1B2C3D4E5F600000000AC01 /* QAIdentityTests.swift */,
@@ -850,6 +857,8 @@
 				406400000000000000000043 /* ActivationCodeEntryTests.swift in Sources */,
 				406400000000000000000063 /* PendingActivationPlan.swift in Sources */,
 				406400000000000000000073 /* PendingActivationPlanTests.swift in Sources */,
+				472700000000000000000003 /* TapToPayQALog.swift in Sources */,
+				472700000000000000000013 /* TapToPayQALogTests.swift in Sources */,
 				A1B2C3D4E5F600000000AC02 /* QAIdentityTests.swift in Sources */,
 				A1B2C3D4E5F600000000AC12 /* QAAmountTests.swift in Sources */,
 				5DC0000000000000000E0012 /* AmountEntryTests.swift in Sources */,
@@ -913,6 +922,7 @@
 				406400000000000000000052 /* ActivationSheetViews.swift in Sources */,
 				406400000000000000000062 /* PendingActivationPlan.swift in Sources */,
 				406400000000000000000082 /* TapToPayCloseSection.swift in Sources */,
+				472700000000000000000002 /* TapToPayQALog.swift in Sources */,
 				A1B2C3D4E5F600000000BB52 /* LoggableError.swift in Sources */,
 				A1B2C3D4E5F600000000AA02 /* DemoCustomerSetting.swift in Sources */,
 				A1B2C3D4E5F600000000AB12 /* QAAmount.swift in Sources */,
