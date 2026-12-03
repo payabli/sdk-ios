@@ -39,13 +39,8 @@ public final class PayabliSession: @unchecked Sendable {
     private let identity: ConfigIdentity
 
     /// A process-wide lock, because the installed session is process-wide.
-    private static let lock = NSLock()
-    private static var installed: PayabliSession?
-
-    #if DEBUG
-        /// What an install reports through when its wiring names no telemetry transport; set by `resetForTesting`.
-        private static var testTelemetryTransport: (any TelemetryTransport)?
-    #endif
+    static let lock = NSLock()
+    static var installed: PayabliSession?
 
     /// Written only by the machine of whichever session `install` installed, so it reads `uninitialized` before any.
     static let sink = SdkStateSink()
@@ -222,10 +217,6 @@ public final class PayabliSession: @unchecked Sendable {
     /// - Returns: the process's installed session.
     static func install(config: PayabliConfig, wiring: SessionWiring) throws -> PayabliSession {
         try lock.withLock {
-            #if DEBUG
-                var wiring = wiring
-                wiring.telemetryTransport = wiring.telemetryTransport ?? testTelemetryTransport
-            #endif
             let identity = ConfigIdentity(config)
             let current = installed
             // The installed session's own machine: the process-wide state is one value, and a stray write to it must
@@ -283,22 +274,6 @@ public final class PayabliSession: @unchecked Sendable {
     package static var current: PayabliSession? {
         lock.withLock { installed }
     }
-
-    #if DEBUG
-        /// Drops the installed session and puts the state back, so one test cannot decide the outcome of the next.
-        ///
-        /// - Parameter telemetryTransport: what later installs report through, so a test reaches no network; nil
-        ///   restores the default.
-        static func resetForTesting(telemetryTransport: (any TelemetryTransport)? = nil) {
-            lock.withLock {
-                installed?.machine.finish()
-                installed = nil
-                TelemetryRecorders.clear()
-                sink.value = .uninitialized
-                testTelemetryTransport = telemetryTransport
-            }
-        }
-    #endif
 }
 
 /// The parts of a configuration that decide whether two describe the same session.

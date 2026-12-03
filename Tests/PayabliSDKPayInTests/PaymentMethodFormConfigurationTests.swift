@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
+import PayabliSDKTestUtils
 import SwiftUI
 import UIKit
 import XCTest

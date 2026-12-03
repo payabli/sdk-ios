@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
+import PayabliSDKTestUtils
 import XCTest
 
 /// A bridge completion arrives through a main-actor task, which a runner busy with the rest of the suite can
@@ -10,8 +11,7 @@ private let mainActorCompletionTimeout: TimeInterval = 10
 final class PaymentMethodObjCBridgeTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        // A refusal reports at once, and a report would otherwise ask the host's token handler and reach the network.
-        PayabliSession.resetForTesting(telemetryTransport: DiscardingTelemetryTransport())
+        PayabliSession.resetForTesting()
     }
 
     override func tearDown() {
@@ -22,10 +22,14 @@ final class PaymentMethodObjCBridgeTests: XCTestCase {
     private func makeBridge(
         tokenHandler: @escaping (@escaping (String?, NSError?) -> Void) -> Void
     ) async throws -> PayabliPayInObjC {
-        try await PayabliSessionObjC.initialize(
-            tokenHandler: tokenHandler,
-            entryPoint: "entry",
-            environment: .sandbox
+        // A refusal reports at once, and a report would otherwise ask the host's token handler and reach the network.
+        try PayabliSession.install(
+            config: PayabliConfig(
+                entryPoint: "entry",
+                environment: .sandbox,
+                tokenProvider: bridgedTokenProvider(errorDomain: "com.payabli.session", tokenHandler)
+            ),
+            wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport())
         )
         return try PayabliPayInObjC.create()
     }
