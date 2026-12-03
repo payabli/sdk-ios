@@ -271,7 +271,7 @@ final class PayInPaymentFlowClient: Sendable {
             headers: Self.headers(idempotencyKey: idempotencyKey),
             body: body,
             isCallerRefusal: isCallerRefusal,
-            isOpenOutcome: carriesOpenOutcomeCode
+            isOpenOutcome: isOpenOutcomeAnswered401
         )
     }
 
@@ -296,7 +296,7 @@ final class PayInPaymentFlowClient: Sendable {
             route: route,
             query: query,
             headers: Self.headers(idempotencyKey: idempotencyKey),
-            isOpenOutcome: carriesOpenOutcomeCode
+            isOpenOutcome: isOpenOutcomeAnswered401
         )
     }
 

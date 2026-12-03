@@ -368,6 +368,16 @@ package func carriesOpenOutcomeCode(_ response: PayabliResponse) -> Bool {
     openOutcomeType(of: response) != nil
 }
 
+/// Whether a 401 leaves the payment's outcome open, which a refresh cannot settle and a replay would send again. A
+/// payment request declares it as its open outcome.
+///
+/// - Parameter response: the answered request.
+/// - Returns: true for a 401 whose code leaves the outcome open; false otherwise.
+@Sendable
+package func isOpenOutcomeAnswered401(_ response: PayabliResponse) -> Bool {
+    response.statusCode == 401 && carriesOpenOutcomeCode(response)
+}
+
 /// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer
 /// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
 private struct ErrorCodeBody: Decodable {

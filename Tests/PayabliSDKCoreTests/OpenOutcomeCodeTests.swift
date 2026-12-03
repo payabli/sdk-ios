@@ -19,6 +19,23 @@ final class OpenOutcomeCodeTests: XCTestCase {
         XCTAssertNil(openOutcomeType(of: PayabliResponse(statusCode: 401, headers: [:], body: Data())))
     }
 
+    func testEachTransportPredicateAnswersOnlyFor401() {
+        for status in [200, 400, 409, 500] {
+            for code in ["E9060", "E9999", "E9005", "E9051"] {
+                XCTAssertFalse(isOpenOutcomeAnswered401(Self.answer(status, code: code)), "\(code) at \(status)")
+                XCTAssertFalse(isPayerRefusalAnswered401(Self.answer(status, code: code)), "\(code) at \(status)")
+            }
+        }
+        for code in ["E9060", "E9999"] {
+            XCTAssertTrue(isOpenOutcomeAnswered401(Self.answer(401, code: code)), code)
+            XCTAssertFalse(isPayerRefusalAnswered401(Self.answer(401, code: code)), code)
+        }
+        for code in ["E9005", "E9051"] {
+            XCTAssertTrue(isPayerRefusalAnswered401(Self.answer(401, code: code)), code)
+            XCTAssertFalse(isOpenOutcomeAnswered401(Self.answer(401, code: code)), code)
+        }
+    }
+
     private static func answer(_ status: Int, code: String) -> PayabliResponse {
         PayabliResponse(statusCode: status, headers: [:], body: Data(#"{"code":"\#(code)"}"#.utf8))
     }

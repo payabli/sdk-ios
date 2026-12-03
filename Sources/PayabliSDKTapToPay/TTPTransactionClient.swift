@@ -66,7 +66,7 @@ package final class TTPTransactionClient: Sendable {
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
             isCallerRefusal: isPayerRefusalAnswered401,
-            isOpenOutcome: carriesOpenOutcomeCode
+            isOpenOutcome: isOpenOutcomeAnswered401
         )
 
         // `customerData` is the caller's whole customer record, so the body is
