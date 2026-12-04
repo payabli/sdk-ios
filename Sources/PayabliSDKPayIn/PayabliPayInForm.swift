@@ -156,8 +156,8 @@ public struct PayabliPayInForm: View {
         .accessibilityHidden(viewModel.isInert)
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
-        // submitted, and an edit after the request left would mark a value it never saw.
-        .disabled(viewModel.isSubmitting || viewModel.isInert)
+        // submitted, and an edit after the request left would mark a value it never saw. A closing sheet takes no input.
+        .disabled(viewModel.isSubmitting || viewModel.isInert || isClosing)
         .sheet(isPresented: $viewModel.isExpirationPickerPresented) {
             expirationWheelSheet
         }

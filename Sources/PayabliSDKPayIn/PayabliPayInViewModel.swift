@@ -21,13 +21,14 @@ final class PayabliPayInViewModel: ObservableObject {
         }
     }
 
-    /// Puts `method` on screen and drops what the previous method had typed and marked.
+    /// Puts `method` on screen and drops what the previous method had marked, and what it had typed unless another
+    /// form draws the flow, which can only be a completed form's, whose next submission drops it.
     ///
     /// - Parameter method: the method to draw.
     private func show(_ method: PayabliPayInMethodType) {
         let previous = methodOnScreen
         methodOnScreen = method
-        if method != previous {
+        if method != previous, seat.mayDropHiddenValues {
             dropValuesLeftBehind(by: previous)
         }
         dropMarksOffScreen()
@@ -675,6 +676,9 @@ extension PayabliPayInViewModel {
     func takeFlowToSubmit() -> Bool {
         let maySend = seat.takeToSubmit()
         showSeat()
+        if maySend {
+            dropValuesHiddenByMethod()
+        }
         return maySend
     }
 
@@ -710,7 +714,8 @@ extension PayabliPayInViewModel {
         }
     }
 
-    /// The form's place at its flow's lease, reporting the flow presented each time the form takes it.
+    /// The form's place at its flow's lease, reporting the flow presented when the form takes it as it appears or is
+    /// handed it.
     private func makeSeat() -> PayInFormSeat {
         let seat = PayInFormSeat(form: self, lease: component.formLease)
         seat.tookFlow = { [unowned self] in

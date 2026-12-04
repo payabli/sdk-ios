@@ -36,6 +36,11 @@ final class PayInFormLease {
         holding === form
     }
 
+    /// Whether no form holds the lease.
+    var isFree: Bool {
+        holding == nil
+    }
+
     /// Gives the lease back when `form` holds it.
     ///
     /// - Parameter form: the form leaving.
