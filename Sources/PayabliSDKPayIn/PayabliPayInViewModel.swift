@@ -105,8 +105,8 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
-    /// While the form is skipped because another drew its flow when it appeared: it draws nothing, takes no input and
-    /// submits nothing.
+    /// While the form is skipped because another drew its flow when it appeared or submitted: it draws nothing, takes
+    /// no input and submits nothing.
     @Published private(set) var isInert = false
     /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
     @Published var isExpirationPickerPresented = false
@@ -674,6 +674,7 @@ extension PayabliPayInViewModel {
     }
 
     /// Takes the flow back for a submission after a success gave it up, or skips the form when another form took it.
+    /// A form that may send drops what the method on screen has no box for.
     ///
     /// - Returns: whether the form may send.
     func takeFlowToSubmit() -> Bool {
