@@ -109,8 +109,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         }
     }
 
-    /// The error a 400 from this route is: a decline when the payer is blocked by fraud control, otherwise a validation
-    /// error.
+    /// The error a 400 from this route is: a decline when the service refused the payer, otherwise a validation error.
     ///
     /// - Parameter response: A 400 from the route.
     /// - Returns: ``PayabliPayInError/Refused`` when either code field names 9005; otherwise the validation error carrying
@@ -119,10 +118,10 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         let decoded = try? JSONDecoder().decode(PayabliPayInTokenStorageAPIResponse.self, from: response.body)
         let code = serviceCode(of: response)
         let responseCode = (try? JSONDecoder().decode(ResponseCodeOnly.self, from: response.body))?.responseCode
-        if code == blockedByFraudControl || responseCode.map(String.init) == blockedByFraudControl {
-            let failure = decoded?.failure(httpStatusCode: response.statusCode, code: blockedByFraudControl)
+        if code == payerRefused || responseCode.map(String.init) == payerRefused {
+            let failure = decoded?.failure(httpStatusCode: response.statusCode, code: payerRefused)
                 ?? PayabliPayInFailure(
-                    code: blockedByFraudControl,
+                    code: payerRefused,
                     reason: "Unable to save payment method.",
                     httpStatusCode: response.statusCode
                 )
@@ -137,8 +136,8 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         )
     }
 
-    /// The route's `responseCode` for a payer blocked by fraud control.
-    private static let blockedByFraudControl = "9005"
+    /// The route's `responseCode` for a refused payer.
+    private static let payerRefused = "9005"
 
     private func decodePaymentMethodFailure(from response: PayabliResponse) -> PayabliPayInFailure? {
         let decoded = try? JSONDecoder().decode(PayabliPayInTokenStorageAPIResponse.self, from: response.body)

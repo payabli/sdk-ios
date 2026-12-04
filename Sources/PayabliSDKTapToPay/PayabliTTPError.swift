@@ -27,6 +27,9 @@ package enum PayabliTTPError: Error, Sendable {
     /// The service refused to open the payment, in its own words, before any card was asked for. `httpStatus` and
     /// `rawCode` are the refusing answer's status and the code its envelope named.
     case paymentNotOpened(reason: String, httpStatus: Int? = nil, rawCode: String? = nil)
+    /// The opening was answered with a code that leaves the payment's outcome open, so the processor may have taken
+    /// it. `type` is the code's classification, and `paymentTransId` the payment the answer named, when it named one.
+    case openingOutcomeUnknown(type: PayabliErrorType, paymentTransId: String?, httpStatus: Int, rawCode: String)
     /// The close was not confirmed. `httpStatus` and `rawCode` are the answer's, when the close was answered.
     case updateFailed(
         reason: String,
@@ -99,6 +102,8 @@ package extension PayabliTTPError {
         case .nfcFailed, .outcomeUnknown:
             // Raised once the reader was asked for a card, and the processor may take the sale before it answers.
             return .unknown
+        case .openingOutcomeUnknown:
+            return .unknown
         case let .updateFailed(_, _, capture, _, _, _),
              let .readerOSVersionNotSupported(_, capture),
              let .readerUnavailable(_, _, capture, _),
@@ -123,7 +128,8 @@ package extension PayabliTTPError {
              let .readerUnavailable(_, paymentTransId, _, _),
              let .readerDeviceRefused(_, paymentTransId, _, _),
              let .readerSessionExpired(paymentTransId, _),
-             let .guardFailed(_, paymentTransId):
+             let .guardFailed(_, paymentTransId),
+             let .openingOutcomeUnknown(_, paymentTransId, _, _):
             return paymentTransId
         case let .updateFailed(_, paymentTransId, _, _, _, _),
              let .cardDeclined(paymentTransId, _),
@@ -175,6 +181,8 @@ package extension PayabliTTPError {
              let .updateFailed(_, _, _, _, httpStatus, rawCode),
              let .paymentNotTaken(_, httpStatus, rawCode):
             return (httpStatus, rawCode)
+        case let .openingOutcomeUnknown(_, _, httpStatus, rawCode):
+            return (httpStatus, rawCode)
         case .notInitialized, .invalidState, .notReady, .readerSetupFailed,
              .readerCredentialsUnusable, .nfcFailed, .tokenExpired, .activationFailed, .activationCodeMalformed,
              .networkError, .termsNotAccepted, .readerOSVersionNotSupported, .readerHardwareUnsupported,
@@ -225,7 +233,7 @@ extension PayabliTTPError: LocalizedError {
             return "This OS version does not support contactless payments"
         case .cardDeclined:
             return "The card was refused"
-        case .outcomeUnknown:
+        case .outcomeUnknown, .openingOutcomeUnknown:
             return "The payment outcome is not known"
         case .paymentNotTaken:
             return "The processor has no record of the payment, so the card was not charged"

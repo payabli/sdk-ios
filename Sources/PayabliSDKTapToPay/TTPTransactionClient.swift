@@ -65,7 +65,8 @@ package final class TTPTransactionClient: Sendable {
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
-            isCallerRefusal: isFraudBlockAnswered401
+            isCallerRefusal: isPayerRefusalAnswered401,
+            isOpenOutcome: isOpenOutcomeAnswered401
         )
 
         // `customerData` is the caller's whole customer record, so the body is
@@ -81,13 +82,8 @@ package final class TTPTransactionClient: Sendable {
             if response.statusCode == 409, !Self.isJSONObject(response.body) {
                 throw ChargeKeyRefusal()
             }
-            // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
-            if let code = fraudBlockCode(of: response) {
-                throw PayabliTTPError.paymentNotOpened(
-                    reason: Self.reason(of: response) ?? code,
-                    httpStatus: response.statusCode,
-                    rawCode: code
-                )
+            if let failure = Self.codeDecided(response) {
+                throw failure
             }
             if response.statusCode == 404 {
                 throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
@@ -144,6 +140,36 @@ package final class TTPTransactionClient: Sendable {
     /// - Returns: the body's `reason`, or nil when it names none or cannot be read.
     private static func reason(of response: PayabliResponse) -> String? {
         (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.reason
+    }
+
+    /// The failure an answer's code decides before its status is read.
+    ///
+    /// - Parameter response: the opening's answer.
+    /// - Returns: `paymentNotOpened` for a payer refusal and `openingOutcomeUnknown` for an open-outcome code, each at
+    ///   any status; otherwise nil.
+    private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
+        if let code = payerRefusalCode(of: response) {
+            return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
+        }
+        if let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+            return .openingOutcomeUnknown(
+                type: type,
+                paymentTransId: namedPayment(of: response),
+                httpStatus: response.statusCode,
+                rawCode: code
+            )
+        }
+        return nil
+    }
+
+    /// The payment a refused answer names, when it names one.
+    ///
+    /// - Parameter response: the refused answer.
+    /// - Returns: the body's `data.paymentTransId`, or nil when it names none, names one ``isAddressable(_:)`` refuses,
+    ///   or cannot be read. Only that field is decoded, so an answer whose other fields cannot be read still names it.
+    private static func namedPayment(of response: PayabliResponse) -> String? {
+        let named = (try? JSONDecoder().decode(NamedPayment.self, from: response.body))?.data?.paymentTransId
+        return named.flatMap { isAddressable($0) ? $0 : nil }
     }
 
     private static func isJSONObject(_ body: Data) -> Bool {
@@ -384,4 +410,12 @@ struct CustomerDataRefusal: PayabliError {
             .filter { !$0.isEmpty }
             .map { propertyForKey[$0.lowercased()] ?? $0 }
     }
+}
+
+private struct NamedPayment: Decodable {
+    struct Payload: Decodable {
+        let paymentTransId: String?
+    }
+
+    let data: Payload?
 }

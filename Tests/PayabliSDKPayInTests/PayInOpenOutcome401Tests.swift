@@ -89,7 +89,7 @@ final class PayInOpenOutcome401Tests: XCTestCase {
         }
     }
 
-    func testEveryMoneyRouteDeclaresOnlyAnOpenCodeAsAnOpenOutcome() async throws {
+    func testEveryMoneyRouteDeclaresOnlyAnOpenCodeAt401AsAnOpenOutcome() async throws {
         let transport = MockPaymentCaptureTransport(statusCode: 200, responseBody: Self.approved)
         let client = PayInPaymentFlowClient(transport: transport)
         _ = try await client.capture(entryPoint: "entry", request: PayInFixture.request(), idempotencyKey: "k-1")
@@ -106,6 +106,11 @@ final class PayInOpenOutcome401Tests: XCTestCase {
             }
             for body in [Self.open("E1001"), Self.open("E9005"), ""] {
                 XCTAssertFalse(request.isOpenOutcome(Self.response(401, body)), "\(body) on \(request.path)")
+            }
+            for status in [200, 400, 409, 500] {
+                for (code, _) in Self.openCodes {
+                    XCTAssertFalse(request.isOpenOutcome(Self.response(status, Self.open(code))), "\(code) at \(status) on \(request.path)")
+                }
             }
         }
     }

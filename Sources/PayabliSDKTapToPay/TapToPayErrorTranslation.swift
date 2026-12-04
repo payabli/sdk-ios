@@ -190,6 +190,8 @@ enum TapToPayErrorTranslation {
             return .cardDeclined
         case .outcomeUnknown:
             return .paymentOutcomeUnknown
+        case let .openingOutcomeUnknown(type, _, _, _):
+            return type
         case .paymentNotTaken:
             return .paymentNotTaken
         }
@@ -250,7 +252,7 @@ enum TapToPayErrorTranslation {
         case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .tokenExpired,
              .termsNotAccepted, .readerOSVersionNotSupported, .readerHardwareUnsupported,
              .cardPresentNotEnabled, .activationCodeMalformed, .cardDeclined, .outcomeUnknown, .paymentNotTaken,
-             .readerCredentialsUnusable, .readerSessionExpired:
+             .readerCredentialsUnusable, .readerSessionExpired, .openingOutcomeUnknown:
             nil
         }
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

@@ -323,7 +323,7 @@ final class PayInErrorStatusTests: XCTestCase {
 
     // MARK: - Storing a method
 
-    func testAStoreBlockedByFraudControlIsADeclineCarryingItsStatusAndCode() async throws {
+    func testAStoreWithThePayerRefusedIsADeclineCarryingItsStatusAndCode() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
             statusCode: 400,
             responseBody: #"{"isSuccess":false,"responseText":"Blocked","responseCode":9005}"#
@@ -337,7 +337,7 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "9005")
     }
 
-    func testAStoreBlockedByFraudControlWithNoTextIsStillADecline() async throws {
+    func testAStoreWithThePayerRefusedWithNoTextIsStillADecline() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
             statusCode: 400,
             responseBody: #"{"responseCode":9005}"#
@@ -350,7 +350,7 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "9005")
     }
 
-    func testAStoreBlockedByFraudControlIsADeclineWhicheverFieldNamesTheCode() async throws {
+    func testAStoreWithThePayerRefusedIsADeclineWhicheverFieldNamesTheCode() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
             statusCode: 400,
             responseBody: #"{"code":"E1001","responseCode":9005,"responseText":"Blocked"}"#
@@ -363,7 +363,7 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "9005")
     }
 
-    func testAStoreBlockedByFraudControlInResponseCodeWithNoTextIsStillADecline() async throws {
+    func testAStoreWithThePayerRefusedInResponseCodeWithNoTextIsStillADecline() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
             statusCode: 400,
             responseBody: #"{"code":"E1001","responseCode":9005}"#
