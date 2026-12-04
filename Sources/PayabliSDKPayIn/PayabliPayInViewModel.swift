@@ -22,7 +22,7 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     /// Puts `method` on screen and drops what the previous method had marked, and what it had typed unless another
-    /// form draws the flow, which can only be a completed form's, whose next submission drops it.
+    /// form draws the flow; a completed form then drops it at its next submission.
     ///
     /// - Parameter method: the method to draw.
     private func show(_ method: PayabliPayInMethodType) {

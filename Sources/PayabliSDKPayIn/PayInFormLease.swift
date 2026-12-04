@@ -1,10 +1,8 @@
 import Foundation
 
-/// Which form draws a flow: one at a time, taken when it appears and given back when it leaves or its submission
-/// succeeds.
+/// Which form draws a flow: one at a time, taken when it appears and given back when it leaves or succeeds.
 ///
-/// A form that appears while another draws the flow is a second form, decided at once: it draws nothing, and a debug
-/// build stops.
+/// A form that appears while another draws the flow is a second form: it draws nothing, and a debug build stops.
 @MainActor
 final class PayInFormLease {
     /// Weak, so a holder that is gone without leaving frees the flow for the next form that appears.

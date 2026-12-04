@@ -2,15 +2,14 @@ import Foundation
 
 /// One form's place at the lease of its flow: off screen, drawing it, or skipped.
 ///
-/// The form takes the flow when it appears, or is skipped at once when another form draws it, and stays skipped until
-/// it leaves the screen. A success gives the flow back while the form stays drawn, and its next submission takes the
-/// flow back, or skips the form when another form has taken it.
+/// Skipped when another form draws the flow as it appears, until it leaves. A success gives the flow back while the
+/// form stays drawn; its next submission takes it back, or skips the form when another form has taken it.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
     /// Whether another form had the flow when this one appeared or submitted, so it draws nothing until it leaves.
     private(set) var isSkipped = false
-    /// Whether the form left the screen, or its sheet started closing, since it last appeared: it sends nothing.
+    /// Whether the form left the screen, or its sheet started closing, since it last appeared: a tap after it left sends nothing.
     private var hasLeft = false
     /// Called when the form takes the flow as it appears or is handed one, not when it takes it back to submit.
     var tookFlow: @MainActor () -> Void = {}
@@ -63,7 +62,7 @@ final class PayInFormSeat {
         return false
     }
 
-    /// The form left the screen: it gives the flow back, is no longer skipped, and sends nothing until it appears again.
+    /// The form left the screen: it gives the flow back, is no longer skipped, and a tap sends nothing until it appears again.
     func leave() {
         isShown = false
         hasLeft = true
