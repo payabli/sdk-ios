@@ -357,7 +357,7 @@ final class PayabliPayInViewModel: ObservableObject {
         let sendMark = PayabliSendMark()
         do {
             let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
-            clearSensitiveFields()
+            clearTypedValues()
             // A form handed another flow while this ran gave the submitted one back already.
             if component === submittedFlow {
                 seat.complete()
@@ -605,16 +605,20 @@ final class PayabliPayInViewModel: ObservableObject {
         cardExpiration = String(format: "%02d%@%02d", month, configuration.formatting.expirationSeparator, year % 100)
     }
 
-    private func clearSensitiveFields() {
-        cardNumberStorage = ""
-        cardExpiration = ""
-        cardExpirationMonth = nil
-        cardExpirationYear = nil
-        cardCvvStorage = ""
-        achRoutingStorage = ""
-        achAccountStorage = ""
+    /// Clears every value the payer typed: a success ends the payment they were typed for.
+    private func clearTypedValues() {
+        clearSensitiveFieldsAfterFailure()
+        cardholderNameStorage = ""
+        cardZipStorage = ""
+        achHolderStorage = ""
+        firstName = ""
+        lastName = ""
+        customerNumber = ""
+        billingEmail = ""
+        billingZipStorage = ""
     }
 
+    /// Clears the card and bank numbers and keeps the rest, which the payer retries the same payment with.
     private func clearSensitiveFieldsAfterFailure() {
         cardNumberStorage = ""
         cardExpiration = ""

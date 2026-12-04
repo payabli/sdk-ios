@@ -40,6 +40,9 @@ public struct PayabliPayInForm: View {
 
     /// Creates the form, bound to one operation of a component.
     ///
+    /// A success empties every value the payer typed, and a form drawn on the component afterwards opens empty. A
+    /// submission that fails after it was sent empties only the card and bank numbers.
+    ///
     /// - Parameters:
     ///   - payIn: the component the form submits through.
     ///   - operation: the one operation the form submits.

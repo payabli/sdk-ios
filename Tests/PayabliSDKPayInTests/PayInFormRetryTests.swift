@@ -100,6 +100,77 @@ final class PayInFormRetryTests: XCTestCase {
         XCTAssertTrue(transport.sentKeys.isEmpty, "the blank reference was refused before sending")
     }
 
+    func testASuccessLeavesNoTypedValue() async throws {
+        transport.script = [.approved]
+        let viewModel = cardViewModel()
+        fillCard(viewModel)
+        fillCustomer(viewModel)
+
+        _ = try await viewModel.submit()
+
+        XCTAssertEqual(typedValues(viewModel), [:], "a success ends the payment and everything typed for it")
+        XCTAssertNil(viewModel.cardExpirationMonth)
+        XCTAssertNil(viewModel.cardExpirationYear)
+        XCTAssertEqual(viewModel.rejectedFields, [])
+        XCTAssertNil(viewModel.failureMessage)
+    }
+
+    func testADeclineKeepsTheCustomerFieldsAndDropsTheCardNumbers() async {
+        transport.script = [.declined]
+        let viewModel = cardViewModel()
+        fillCard(viewModel)
+        fillCustomer(viewModel)
+
+        _ = await PayInFixture.failure { _ = try await viewModel.submit() }
+
+        XCTAssertEqual(typedValues(viewModel), [
+            "cardholderName": "Jane Doe",
+            "cardZip": "12345",
+            "accountHolder": "Jane Doe",
+            "firstName": "Jane",
+            "lastName": "Doe",
+            "customerNumber": "C-100",
+            "billingEmail": "jane@example.com",
+            "billingZip": "54321"
+        ], "the payer retries the same payment with the customer fields kept")
+    }
+
+    private func cardViewModel() -> PayabliPayInViewModel {
+        PayabliPayInViewModel(
+            component: flow,
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
+        )
+    }
+
+    private func fillCustomer(_ viewModel: PayabliPayInViewModel) {
+        viewModel.accountHolder = "Jane Doe"
+        viewModel.firstName = "Jane"
+        viewModel.lastName = "Doe"
+        viewModel.customerNumber = "C-100"
+        viewModel.billingEmail = "jane@example.com"
+        viewModel.billingZip = "54321"
+    }
+
+    /// Every value the payer can type, by name, leaving out the empty ones.
+    private func typedValues(_ viewModel: PayabliPayInViewModel) -> [String: String] {
+        [
+            "cardholderName": viewModel.cardholderName,
+            "cardNumber": viewModel.cardNumber,
+            "cardExpiration": viewModel.cardExpiration,
+            "cardCvv": viewModel.cardCvv,
+            "cardZip": viewModel.cardZip,
+            "accountHolder": viewModel.accountHolder,
+            "routingNumber": viewModel.routingNumber,
+            "accountNumber": viewModel.accountNumber,
+            "firstName": viewModel.firstName,
+            "lastName": viewModel.lastName,
+            "customerNumber": viewModel.customerNumber,
+            "billingEmail": viewModel.billingEmail,
+            "billingZip": viewModel.billingZip
+        ].filter { !$0.value.isEmpty }
+    }
+
     private func fillCard(_ viewModel: PayabliPayInViewModel) {
         viewModel.cardholderName = "Jane Doe"
         viewModel.cardNumber = "4111111111111111"
