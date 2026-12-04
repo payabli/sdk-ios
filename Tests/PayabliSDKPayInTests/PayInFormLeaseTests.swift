@@ -383,11 +383,12 @@ final class PayInFormLeaseTests: XCTestCase {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let presentation = SheetPresentation()
         presentation.isSheetPresented = true
-        let host = PayInUIKitHostingSupport.host(SheetBody(payIn: payIn, presentation: presentation))
+        let closing = PayInSheetClosing()
+        let host = PayInUIKitHostingSupport.host(SheetBody(payIn: payIn, presentation: presentation, closing: closing))
         renderUntil(in: host) { !isFree(payIn.formLease) }
         XCTAssertFalse(isFree(payIn.formLease), "the sheet's form draws the flow")
 
-        presentation.isSheetPresented = false
+        closing.close()
         renderUntil(in: host) { isFree(payIn.formLease) }
 
         XCTAssertTrue(isFree(payIn.formLease), "the flow is free as the sheet starts closing, before its form leaves")
@@ -551,10 +552,12 @@ private final class SheetPresentation: ObservableObject {
     @Published var isSheetPresented = false
 }
 
-/// The sheet's own content, kept on screen whatever its binding says, as it is while the sheet closes.
+/// The sheet's own content, kept on screen as it is while the sheet closes, told it is closing by `closing` as the
+/// presenting view tells it.
 private struct SheetBody: View {
     let payIn: PayabliPayIn
     @ObservedObject var presentation: SheetPresentation
+    let closing: PayInSheetClosing
 
     var body: some View {
         PayabliPayInSheetContent(
@@ -569,7 +572,8 @@ private struct SheetBody: View {
             style: nil,
             onCompleted: { _ in },
             onFailed: { _ in },
-            onMethodChanged: { _ in }
+            onMethodChanged: { _ in },
+            closing: closing
         )
     }
 }

@@ -110,6 +110,8 @@ final class PayabliPayInViewModel: ObservableObject {
     @Published private(set) var isInert = false
     /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
     @Published var isExpirationPickerPresented = false
+    /// Whether the form's sheet started closing since the form last appeared.
+    @Published private(set) var isClosed = false
     private lazy var seat = makeSeat()
     /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
     private lazy var seatFlow = component
@@ -657,6 +659,7 @@ extension PayabliPayInViewModel {
 
     /// Takes the flow when the form appears and reports it presented, or skips the form when another draws the flow.
     func appeared() {
+        isClosed = false
         seat.appear()
         showSeat()
     }
@@ -685,6 +688,7 @@ extension PayabliPayInViewModel {
     /// Gives the flow back as the form's sheet starts closing, before the form leaves, and keeps what it draws until it
     /// does.
     func closing() {
+        isClosed = true
         seat.leave()
     }
 

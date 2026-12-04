@@ -27,7 +27,7 @@ public struct PayabliPayInForm: View {
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
     @Environment(\.payabliPayInStyle) var environmentStyle
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
-    @Environment(\.payInFormIsClosing) var isClosing
+    @Environment(\.payInSheetClosing) var sheetClosing
 
     let payIn: PayabliPayIn
     let operation: PayabliPayInOperation
@@ -157,7 +157,7 @@ public struct PayabliPayInForm: View {
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
         // submitted, and an edit after the request left would mark a value it never saw. A closing sheet takes no input.
-        .disabled(viewModel.isSubmitting || viewModel.isInert || isClosing)
+        .disabled(viewModel.isSubmitting || viewModel.isInert || viewModel.isClosed)
         .sheet(isPresented: $viewModel.isExpirationPickerPresented) {
             expirationWheelSheet
         }
@@ -165,14 +165,13 @@ public struct PayabliPayInForm: View {
             syncViewModel()
             viewModel.normalizeSelectedMethodForAvailableMethods()
             viewModel.appeared()
+            let model = viewModel
+            sheetClosing?.whenClosing { [weak model] in
+                model?.closing()
+            }
         }
         .onDisappear {
             viewModel.disappeared()
-        }
-        .onChange(of: isClosing) { closing in
-            if closing {
-                viewModel.closing()
-            }
         }
         .onChange(of: viewModel.isInert) { _ in
             tellMethodIfMoved()
