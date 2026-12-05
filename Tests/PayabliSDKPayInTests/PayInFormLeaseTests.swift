@@ -230,45 +230,14 @@ final class PayInFormLeaseTests: XCTestCase {
         seat.appear()
         seat.leave()
 
-        XCTAssertFalse(seat.takeToSubmit(), "a form whose sheet started closing sends nothing")
+        XCTAssertFalse(seat.maySubmit, "a form whose sheet started closing sends nothing")
         XCTAssertTrue(lease.isFree)
 
         seat.appear()
-        XCTAssertTrue(seat.takeToSubmit())
+        XCTAssertTrue(seat.maySubmit)
     }
 
-    func testACompletedFormBesideAnotherKeepsWhatItsMethodHidesUntilItsNextSubmissionTakesTheFlow() async {
-        let payIn = flow(MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody))
-        let callbacks = LeaseCallbacks()
-        let completed = PayabliPayInViewModel(
-            component: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount], defaultMethod: .bankAccount)
-        )
-        fillBank(completed)
-        let completedForm = form(completed, callbacks)
-        let completedHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: completedForm))
-        renderUntil(in: completedHost) { payIn.formLease.isHeld(by: completed) }
-        completedForm.submitForOutcome()
-        await waitUntil { callbacks.successes == 1 }
-        let next = bankForm(on: payIn)
-        let nextHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(next, LeaseCallbacks())))
-        renderUntil(in: nextHost) { payIn.formLease.isHeld(by: next) }
-
-        fillBank(completed)
-        completed.selectedMethod = .card
-
-        XCTAssertEqual(completed.routingNumber, "123456780", "a completed form beside another form drawing the flow drops nothing")
-
-        nextHost.rootView = Shown(isShown: false, form: form(next, LeaseCallbacks()))
-        renderUntil(in: nextHost) { payIn.formLease.isFree }
-        XCTAssertTrue(completed.takeFlowToSubmit())
-
-        XCTAssertEqual(completed.routingNumber, "", "its next submission takes the flow and drops what the card has no box for")
-        XCTAssertEqual(completed.accountNumber, "")
-    }
-
-    func testAFormAppearingAfterASuccessDrawsTheFlowWhileTheCompletedFormIsOnScreen() async {
+    func testAFormAppearingAfterASuccessDrawsNothing() async {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
@@ -280,16 +249,36 @@ final class PayInFormLeaseTests: XCTestCase {
 
         completedForm.submitForOutcome()
         await waitUntil { callbacks.successes == 1 }
-        XCTAssertEqual(callbacks.successes, 1)
-        XCTAssertFalse(payIn.formLease.isHeld(by: completed), "a success gives the flow back")
+        XCTAssertTrue(payIn.formLease.isHeld(by: completed), "a success frees nothing")
 
         let next = bankForm(on: payIn)
         let nextHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(next, LeaseCallbacks())))
-        renderUntil(in: nextHost) { payIn.formLease.isHeld(by: next) }
+        renderUntil(in: nextHost) { next.isInert }
 
-        XCTAssertTrue(payIn.formLease.isHeld(by: next), "a form appearing after a success draws the flow")
-        XCTAssertFalse(next.isInert)
-        XCTAssertEqual(found.times, 0)
+        XCTAssertTrue(next.isInert, "a form appearing after a success is a second form")
+        XCTAssertEqual(found.times, 1)
+        XCTAssertTrue(payIn.formLease.isHeld(by: completed))
+        withExtendedLifetime(completedHost) {}
+    }
+
+    func testAFormShownFromOnCompletedDrawsNothing() async {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody))
+        let found = FoundCount()
+        payIn.formLease.secondFormFound = { found.times += 1 }
+        let callbacks = LeaseCallbacks()
+        let completed = bankForm(on: payIn)
+        let next = bankForm(on: payIn)
+        callbacks.onSuccess = { next.appeared() }
+        let completedForm = form(completed, callbacks)
+        let completedHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: completedForm))
+        renderUntil(in: completedHost) { payIn.formLease.isHeld(by: completed) }
+
+        completedForm.submitForOutcome()
+        await waitUntil { callbacks.successes == 1 }
+
+        XCTAssertTrue(next.isInert, "a form the host shows from onCompleted is a second form")
+        XCTAssertEqual(found.times, 1)
+        XCTAssertTrue(payIn.formLease.isHeld(by: completed))
         withExtendedLifetime(completedHost) {}
     }
 
@@ -316,7 +305,7 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(found.times, 1)
     }
 
-    func testACompletedFormAloneOnScreenSubmitsAgainAsANewPayment() async {
+    func testTheFirstFormKeepsTheFlowAndSendsTheNextPayment() async {
         let transport = MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody)
         let payIn = flow(transport)
         payIn.formLease.secondFormFound = { XCTFail("one form, no second") }
@@ -327,7 +316,7 @@ final class PayInFormLeaseTests: XCTestCase {
         renderUntil(in: host) { payIn.formLease.isHeld(by: only) }
         onlyForm.submitForOutcome()
         await waitUntil { callbacks.successes == 1 }
-        XCTAssertFalse(payIn.formLease.isHeld(by: only))
+        XCTAssertTrue(payIn.formLease.isHeld(by: only), "the form keeps the flow after a success")
 
         fillBank(only)
         onlyForm.submitForOutcome()
@@ -340,43 +329,6 @@ final class PayInFormLeaseTests: XCTestCase {
         let keys = Set(sent.compactMap { $0.headers[payabliIdempotencyKeyHeader] })
         XCTAssertEqual(keys.count, 2, "a new payment under a new key, not a resend")
         XCTAssertFalse(only.isInert)
-    }
-
-    func testACompletedFormWhoseFlowAnotherFormTookSendsNothing() async {
-        let transport = MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody)
-        let payIn = flow(transport)
-        let found = FoundCount()
-        payIn.formLease.secondFormFound = { found.times += 1 }
-        let callbacks = LeaseCallbacks()
-        let completed = bankForm(on: payIn)
-        let completedForm = form(completed, callbacks)
-        let completedHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: completedForm))
-        renderUntil(in: completedHost) { payIn.formLease.isHeld(by: completed) }
-        completedForm.submitForOutcome()
-        await waitUntil { callbacks.successes == 1 }
-        let next = bankForm(on: payIn)
-        let nextHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(next, LeaseCallbacks())))
-        renderUntil(in: nextHost) { payIn.formLease.isHeld(by: next) }
-
-        fillBank(completed)
-        completedForm.submitForOutcome()
-        await waitUntil(timeout: 0.5) { callbacks.successes + callbacks.failures > 1 }
-
-        XCTAssertEqual(callbacks.successes, 1, "the completed form sends nothing once another form took the flow")
-        XCTAssertEqual(callbacks.failures, 0)
-        let sent = await transport.requests
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertTrue(completed.isInert, "it is skipped")
-        XCTAssertTrue(payIn.formLease.isHeld(by: next))
-
-        nextHost.rootView = Shown(isShown: false, form: form(next, LeaseCallbacks()))
-        renderUntil(in: nextHost) { !payIn.formLease.isHeld(by: next) }
-        completedForm.submitForOutcome()
-        await waitUntil(timeout: 0.5) { callbacks.successes > 1 }
-
-        XCTAssertTrue(completed.isInert, "skipped for good, also once the other form has left")
-        XCTAssertEqual(callbacks.successes, 1)
-        XCTAssertEqual(found.times, 0, "taking the flow back at a tap is not a second form appearing")
     }
 
     func testTheSheetsFormGivesTheFlowBackAsTheSheetStartsClosing() {
@@ -487,7 +439,10 @@ final class PayInFormLeaseTests: XCTestCase {
     private func form(_ viewModel: PayabliPayInViewModel, _ callbacks: LeaseCallbacks) -> PayabliPayInForm {
         PayabliPayInForm(
             viewModel: viewModel,
-            onCompleted: { _ in callbacks.successes += 1 },
+            onCompleted: { _ in
+                callbacks.successes += 1
+                callbacks.onSuccess()
+            },
             onFailed: { _ in callbacks.failures += 1 },
             onMethodChanged: { callbacks.methods.append($0) }
         )
@@ -583,6 +538,7 @@ private final class LeaseCallbacks {
     var methods: [PayabliPayInMethodType] = []
     var successes = 0
     var failures = 0
+    var onSuccess: @MainActor () -> Void = {}
 
     var isEmpty: Bool {
         methods.isEmpty && successes == 0 && failures == 0

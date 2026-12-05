@@ -2,16 +2,16 @@ import Foundation
 
 /// One form's place at the lease of its flow: off screen, drawing it, or skipped.
 ///
-/// Skipped when another form draws the flow as it appears, until it leaves. A success gives the flow back while the
-/// form stays drawn; its next submission takes it back, or skips the form when another form has taken it.
+/// The form holds the flow from its appearance until it leaves; a success does not free it. A form that appears while
+/// another draws the flow is skipped until it leaves.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
-    /// Whether another form had the flow when this one appeared or submitted, so it draws nothing until it leaves.
+    /// Whether another form had the flow when this one appeared, so it draws nothing until it leaves.
     private(set) var isSkipped = false
     /// Whether the form left the screen, or its sheet started closing, since it last appeared: a tap after it left sends nothing.
     private var hasLeft = false
-    /// Called when the form takes the flow as it appears or is handed one, not when it takes it back to submit.
+    /// Called when the form takes the flow as it appears or is handed one.
     var tookFlow: @MainActor () -> Void = {}
 
     private unowned let form: AnyObject
@@ -31,11 +31,6 @@ final class PayInFormSeat {
         lease.isHeld(by: form)
     }
 
-    /// Whether the form may drop the values its method has no box for: it holds the flow, or no form does.
-    var mayDropHiddenValues: Bool {
-        holdsFlow || lease.isFree
-    }
-
     /// The form came on screen: it takes the flow when it is free, and is skipped otherwise.
     func appear() {
         isShown = true
@@ -43,23 +38,9 @@ final class PayInFormSeat {
         takeOrSkip()
     }
 
-    /// The form's submission succeeded: it gives the flow back and stays drawn.
-    func complete() {
-        lease.release(from: form)
-    }
-
-    /// The form is about to submit: it takes the flow back when it gave it up on a success and the flow is free, and is
-    /// skipped when another form has taken it.
-    ///
-    /// - Returns: whether the form may send; never once it has left.
-    func takeToSubmit() -> Bool {
-        guard !hasLeft else { return false }
-        guard isShown, !isSkipped, !holdsFlow else { return !isSkipped }
-        if lease.take(for: form) {
-            return true
-        }
-        isSkipped = true
-        return false
+    /// Whether the form may send: it is on screen and holds the flow.
+    var maySubmit: Bool {
+        !hasLeft && isShown && !isSkipped && holdsFlow
     }
 
     /// The form left the screen: it gives the flow back, is no longer skipped, and a tap sends nothing until it appears again.

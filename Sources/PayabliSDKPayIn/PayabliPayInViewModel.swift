@@ -21,14 +21,14 @@ final class PayabliPayInViewModel: ObservableObject {
         }
     }
 
-    /// Puts `method` on screen and drops what the previous method had marked, and what it had typed unless another
-    /// form draws the flow; a completed form then drops it at its next submission.
+    /// Puts `method` on screen and drops what the previous method had marked, and what it had typed while the form
+    /// holds the flow.
     ///
     /// - Parameter method: the method to draw.
     private func show(_ method: PayabliPayInMethodType) {
         let previous = methodOnScreen
         methodOnScreen = method
-        if method != previous, seat.mayDropHiddenValues {
+        if method != previous, seat.holdsFlow {
             dropValuesLeftBehind(by: previous)
         }
         dropMarksOffScreen()
@@ -361,10 +361,6 @@ final class PayabliPayInViewModel: ObservableObject {
         do {
             let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
             clearTypedValues()
-            // A form handed another flow while this ran gave the submitted one back already.
-            if component === submittedFlow {
-                seat.complete()
-            }
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401
@@ -673,13 +669,11 @@ extension PayabliPayInViewModel {
         return methodOnScreen
     }
 
-    /// Takes the flow back for a submission after a success gave it up, or skips the form when another form took it.
-    /// A form that may send drops what the method on screen has no box for.
+    /// Whether the form may send; one that may drops what the method on screen has no box for first.
     ///
     /// - Returns: whether the form may send.
-    func takeFlowToSubmit() -> Bool {
-        let maySend = seat.takeToSubmit()
-        showSeat()
+    func readyToSubmit() -> Bool {
+        let maySend = seat.maySubmit
         if maySend {
             dropValuesHiddenByMethod()
         }

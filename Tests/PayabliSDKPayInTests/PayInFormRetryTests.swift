@@ -76,6 +76,7 @@ final class PayInFormRetryTests: XCTestCase {
             operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: payment)),
             configuration: configuration
         )
+        viewModel.appeared()
         fillCard(viewModel)
         var failures: [any PayabliError] = []
         var completions = 0

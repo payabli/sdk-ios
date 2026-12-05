@@ -310,7 +310,7 @@ public struct PayabliPayInForm: View {
         // The tap sends the operation the form holds now, whatever the last change check concluded.
         syncViewModel()
         // After the sync, which can hand the form a flow another form draws.
-        guard viewModel.takeFlowToSubmit() else { return }
+        guard viewModel.readyToSubmit() else { return }
         Task {
             guard !viewModel.isInert else { return }
             do {

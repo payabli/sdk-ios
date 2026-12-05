@@ -395,6 +395,7 @@ final class PayabliPayInFormCallbackTests: XCTestCase {
                 defaultMethod: .bankAccount
             )
         )
+        viewModel.appeared()
         viewModel.accountHolder = "Jane Doe"
         viewModel.routingNumber = "123456780"
         viewModel.accountNumber = "1111111111111"
