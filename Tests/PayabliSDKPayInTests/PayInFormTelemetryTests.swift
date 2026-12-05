@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
+import PayabliSDKTestUtils
 import XCTest
 
 /// What the drawn form reports: that it appeared, that the payer submitted it, and each field the service refused,
@@ -11,7 +12,7 @@ final class PayInFormTelemetryTests: XCTestCase {
         PayInKeyStore.process.forgetHeld()
     }
 
-    private let recorder = FormEventRecorder()
+    private let recorder = InMemoryTelemetryTransport()
     private var telemetry: TelemetryClient?
 
     func testAppearingReportsOnePresentedWithItsStepAndTypingReportsNoSecond() async throws {
@@ -65,7 +66,7 @@ final class PayInFormTelemetryTests: XCTestCase {
         let held = HeldRefusalTransport(body: Self.refusal(naming: ["paymentDetails.totalAmount"]))
         for testCase in submissionEndings(held: held) {
             PayInKeyStore.process.forgetHeld()
-            let recorder = FormEventRecorder()
+            let recorder = InMemoryTelemetryTransport()
             let viewModel = PayabliPayInViewModel(
                 component: flow(testCase.transport, recorder: recorder),
                 operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
@@ -143,7 +144,7 @@ final class PayInFormTelemetryTests: XCTestCase {
 
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        let values = await recorder.events.flatMap(\.properties.values)
+        let values = await recorder.batches.joined().flatMap(\.properties.values)
         XCTAssertFalse(values.isEmpty)
         let held = [viewModel.cardNumber, viewModel.cardholderName, viewModel.cardZip]
         XCTAssertNotEqual(viewModel.cardNumber, Self.cardNumber, "the form holds the number formatted")
@@ -272,12 +273,12 @@ final class PayInFormTelemetryTests: XCTestCase {
     private static let holderName = "Jane Doe"
     private static let postalCode = "33139"
 
-    private func flow(_ transport: any PayabliTransport, recorder: FormEventRecorder? = nil) -> PayabliPayIn {
+    private func flow(_ transport: any PayabliTransport, recorder: InMemoryTelemetryTransport? = nil) -> PayabliPayIn {
         let telemetry = TelemetryClient(
             configuration: .init(entry: "entry", environment: "sandbox"),
             transport: recorder ?? self.recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            lifecycle: NoBackgrounding(),
+            lifecycle: ManualAppLifecycle(),
             deviceId: { nil },
             queued: []
         )
@@ -306,10 +307,10 @@ final class PayInFormTelemetryTests: XCTestCase {
     }
 
     /// The events of one name the form reported, in the order they were made.
-    private func events(named name: String, from recorder: FormEventRecorder? = nil) async throws -> [TelemetryEvent] {
+    private func events(named name: String, from recorder: InMemoryTelemetryTransport? = nil) async throws -> [TelemetryEvent] {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        return await (recorder ?? self.recorder).events.filter { $0.event == name }.sorted { $0.timestamp < $1.timestamp }
+        return await (recorder ?? self.recorder).batches.joined().filter { $0.event == name }.sorted { $0.timestamp < $1.timestamp }
     }
 
     private static func refusal(naming parameters: [String]) -> String {
@@ -332,16 +333,6 @@ private struct SubmissionEnding {
     var edit: (PayabliPayInViewModel) -> Void = { _ in }
     var submit: ((PayabliPayInViewModel) async -> Void)?
     let reported: [String]
-}
-
-/// Records every event the client sends.
-private actor FormEventRecorder: TelemetryTransport {
-    private(set) var events: [TelemetryEvent] = []
-
-    func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
-        events += batch
-        return .delivered
-    }
 }
 
 /// Notes when the first request arrived, and answers every request as lost.
@@ -368,13 +359,6 @@ private final class ArrivalClockTransport: PayabliTransport, @unchecked Sendable
     ) async throws -> PayabliV2Envelope<T> {
         _ = try await perform(request)
         throw URLError(.timedOut)
-    }
-}
-
-/// An app that never leaves the foreground.
-private struct NoBackgrounding: AppLifecycle {
-    func backgroundings() -> AsyncStream<BackgroundWindow> {
-        AsyncStream { _ in }
     }
 }
 

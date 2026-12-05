@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
+import PayabliSDKTestUtils
 import SwiftUI
 import XCTest
 
@@ -12,7 +13,7 @@ final class PayInFormLeaseTests: XCTestCase {
         PayInKeyStore.process.forgetHeld()
     }
 
-    private let recorder = LeaseEventRecorder()
+    private let recorder = InMemoryTelemetryTransport()
     private var telemetry: TelemetryClient?
 
     func testASecondFormOverADrawnFlowDrawsNothingCallsNothingAndReportsNothing() async throws {
@@ -435,7 +436,7 @@ final class PayInFormLeaseTests: XCTestCase {
             configuration: .init(entry: "entry", environment: "sandbox"),
             transport: recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            lifecycle: NoBackgrounding(),
+            lifecycle: ManualAppLifecycle(),
             deviceId: { nil },
             queued: []
         )
@@ -478,7 +479,7 @@ final class PayInFormLeaseTests: XCTestCase {
     private func events(named name: String) async throws -> [TelemetryEvent] {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        return await recorder.events.filter { $0.event == name }
+        return await recorder.batches.joined().filter { $0.event == name }
     }
 
     /// The height the hosted view takes, without the window's safe area.
@@ -587,22 +588,5 @@ private struct Navigation: View {
         NavigationStack {
             root.navigationDestination(isPresented: $route.isPushed) { pushed }
         }
-    }
-}
-
-/// Records every event the client sends.
-private actor LeaseEventRecorder: TelemetryTransport {
-    private(set) var events: [TelemetryEvent] = []
-
-    func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
-        events += batch
-        return .delivered
-    }
-}
-
-/// An app that never leaves the foreground.
-private struct NoBackgrounding: AppLifecycle {
-    func backgroundings() -> AsyncStream<BackgroundWindow> {
-        AsyncStream { _ in }
     }
 }
