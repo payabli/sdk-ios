@@ -210,6 +210,34 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertFalse(payIn.formLease.isHeld(by: pushed), "it stays skipped once the root has left")
     }
 
+    func testASkippedFormCoveredByAPushedScreenStaysSkippedWhenShownAgainWithTheFirstGone() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = FoundCount()
+        payIn.formLease.secondFormFound = { found.times += 1 }
+        let callbacks = LeaseCallbacks()
+        let first = cardForm(on: payIn)
+        let skipped = cardForm(on: payIn)
+        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
+        renderUntil(in: firstHost) { payIn.formLease.isHeld(by: first) }
+        let covering = Covering(root: form(skipped, callbacks))
+        let host = PayInUIKitHostingSupport.host(covering)
+        renderUntil(in: host) { skipped.isInert }
+
+        covering.route.isPushed = true
+        renderUntil(in: host, timeout: 3) { screens(in: host) == 2 }
+        firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
+        renderUntil(in: firstHost) { !payIn.formLease.isHeld(by: first) }
+        covering.route.isPushed = false
+        renderUntil(in: host, timeout: 3) { screens(in: host) == 1 }
+        renderUntil(in: host, timeout: 0.5) { payIn.formLease.isHeld(by: skipped) }
+
+        XCTAssertEqual(screens(in: host), 1, "the covering screen was popped")
+
+        XCTAssertFalse(payIn.formLease.isHeld(by: skipped), "shown again with the flow free, it is the same form")
+        XCTAssertTrue(skipped.isInert)
+        XCTAssertEqual(found.times, 1)
+    }
+
     func testAHolderGoneWithoutLeavingFreesTheFlowForTheNextForm() throws {
         let lease = PayInFormLease()
         lease.secondFormFound = { XCTFail("a holder that is gone leaves no second form") }
@@ -506,6 +534,14 @@ final class PayInFormLeaseTests: XCTestCase {
     }
 
     /// The height the hosted view takes, without the window's safe area.
+    /// The screens on the navigation stack the host draws, or 0 when it draws none.
+    private func screens(in host: UIViewController) -> Int {
+        if let navigation = host as? UINavigationController {
+            return navigation.viewControllers.count
+        }
+        return host.children.lazy.map { self.screens(in: $0) }.first { $0 > 0 } ?? 0
+    }
+
     private func drawnHeight(in host: UIHostingController<some View>) -> CGFloat {
         let insets = host.view.safeAreaInsets
         return host.sizeThatFits(in: CGSize(width: 390, height: 2000)).height - insets.top - insets.bottom
@@ -599,6 +635,18 @@ private final class Holder {}
 /// Whether the second screen is pushed.
 private final class Route: ObservableObject {
     @Published var isPushed = false
+}
+
+/// A form on a root screen, and a screen with no form pushed over it.
+private struct Covering: View {
+    let root: PayabliPayInForm
+    @ObservedObject var route = Route()
+
+    var body: some View {
+        NavigationStack {
+            root.navigationDestination(isPresented: $route.isPushed) { Text("Covering") }
+        }
+    }
 }
 
 /// A form on a root screen and another pushed over it.
