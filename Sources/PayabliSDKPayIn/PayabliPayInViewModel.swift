@@ -21,13 +21,14 @@ final class PayabliPayInViewModel: ObservableObject {
         }
     }
 
-    /// Puts `method` on screen and drops what the previous method had typed and marked.
+    /// Puts `method` on screen and drops what the previous method had marked, and what it had typed while the form
+    /// holds the flow.
     ///
     /// - Parameter method: the method to draw.
     private func show(_ method: PayabliPayInMethodType) {
         let previous = methodOnScreen
         methodOnScreen = method
-        if method != previous {
+        if method != previous, seat.holdsFlow {
             dropValuesLeftBehind(by: previous)
         }
         dropMarksOffScreen()
@@ -104,6 +105,17 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
+    /// While the form is skipped because another drew its flow when it appeared or submitted: it draws nothing, takes
+    /// no input and submits nothing.
+    @Published private(set) var isInert = false
+    /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
+    @Published var isExpirationPickerPresented = false
+    /// Whether the form's sheet started closing since the form last appeared.
+    @Published private(set) var isClosed = false
+    private lazy var seat = makeSeat()
+    /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
+    private lazy var seatFlow = component
+    private var methodToldToHost: PayabliPayInMethodType
 
     private(set) var component: PayabliPayIn
     private(set) var operation: PayabliPayInOperation
@@ -131,9 +143,11 @@ final class PayabliPayInViewModel: ObservableObject {
             operation: operation,
             configuredMethods: configuration.allowedMethods
         )
-        self.methodOnScreen = availableMethods.contains(configuration.defaultMethod)
+        let opening = availableMethods.contains(configuration.defaultMethod)
             ? configuration.defaultMethod
             : availableMethods[0]
+        methodOnScreen = opening
+        methodToldToHost = opening
     }
 
     func update(
@@ -148,8 +162,14 @@ final class PayabliPayInViewModel: ObservableObject {
             configuration: configuration,
             labels: labels
         )
+        let previousStep = self.operation.kind.step
         // The operation is what a submission sends, so it is taken even when nothing drawn changes.
         self.operation = operation
+        if component !== self.component {
+            moveLease(to: component)
+        } else if operation.kind.step != previousStep, holdsLease {
+            component.formReports.presented(step: operation.kind.step)
+        }
         guard nextSignature != lifecycleSignature else { return }
 
         objectWillChange.send()
@@ -315,6 +335,7 @@ final class PayabliPayInViewModel: ObservableObject {
             keepFailure(for: error, operation: operation.kind)
             throw error
         }
+        component.formReports.submitted(step: operation.kind.step)
         isSubmitting = true
         // The operation and method sent, which a configuration given while it runs does not change.
         let operation = self.operation
@@ -330,6 +351,7 @@ final class PayabliPayInViewModel: ObservableObject {
         do {
             try validateRequiredFields()
         } catch {
+            component.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
             component.reportFormRefusal(error, method: method, operation: operation.kind)
             keepFailure(for: error, operation: operation.kind)
             throw error
@@ -338,7 +360,10 @@ final class PayabliPayInViewModel: ObservableObject {
         let sendMark = PayabliSendMark()
         do {
             let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
-            clearSensitiveFields()
+            // What the payer entered for a flow the form was handed since belongs to that flow's payment.
+            if component === submittedFlow {
+                clearTypedValues()
+            }
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401
@@ -347,6 +372,8 @@ final class PayabliPayInViewModel: ObservableObject {
                 clearSensitiveFieldsAfterFailure()
             }
             // After the clear, because its edits take a mark off.
+            // Reported to the flow that was sent, even when the form has been handed another since.
+            submittedFlow.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
             if component === submittedFlow {
                 rejectedFields = PayabliPayInRejectedFields.fields(in: error).intersection(fields(for: method))
                 keepFailure(for: error, operation: operation.kind)
@@ -580,16 +607,22 @@ final class PayabliPayInViewModel: ObservableObject {
         cardExpiration = String(format: "%02d%@%02d", month, configuration.formatting.expirationSeparator, year % 100)
     }
 
-    private func clearSensitiveFields() {
-        cardNumberStorage = ""
-        cardExpiration = ""
-        cardExpirationMonth = nil
-        cardExpirationYear = nil
-        cardCvvStorage = ""
-        achRoutingStorage = ""
-        achAccountStorage = ""
+    /// Clears every value the payer typed or picked: a success ends the payment they were entered for.
+    private func clearTypedValues() {
+        clearSensitiveFieldsAfterFailure()
+        cardholderNameStorage = ""
+        cardZipStorage = ""
+        achHolderStorage = ""
+        firstName = ""
+        lastName = ""
+        customerNumber = ""
+        billingEmail = ""
+        billingZipStorage = ""
+        accountType = .checking
+        accountHolderType = .personal
     }
 
+    /// Clears the card and bank numbers and keeps the rest, which the payer retries the same payment with.
     private func clearSensitiveFieldsAfterFailure() {
         cardNumberStorage = ""
         cardExpiration = ""
@@ -599,7 +632,9 @@ final class PayabliPayInViewModel: ObservableObject {
         achRoutingStorage = ""
         achAccountStorage = ""
     }
+}
 
+extension PayabliPayInViewModel {
     private static func passesLuhn(_ digits: String) -> Bool {
         var sum = 0
         var shouldDouble = false
@@ -615,5 +650,81 @@ final class PayabliPayInViewModel: ObservableObject {
             shouldDouble.toggle()
         }
         return sum % 10 == 0
+    }
+}
+
+extension PayabliPayInViewModel {
+    private var holdsLease: Bool {
+        seat.holdsFlow
+    }
+
+    /// Takes the flow when the form appears and reports it presented, or skips the form when another draws the flow.
+    func appeared() {
+        isClosed = false
+        seat.appear()
+        showSeat()
+    }
+
+    /// The method to tell the host: the drawn one when it differs from the one the host was last told.
+    ///
+    /// - Returns: the method to report, or nil when the host already has it or the form is skipped.
+    func methodToTell() -> PayabliPayInMethodType? {
+        guard !isInert, methodOnScreen != methodToldToHost else { return nil }
+        methodToldToHost = methodOnScreen
+        return methodOnScreen
+    }
+
+    /// Whether the form may send; one that may drops what the method on screen has no box for first.
+    ///
+    /// - Returns: whether the form may send.
+    func readyToSubmit() -> Bool {
+        let maySend = seat.maySubmit
+        if maySend {
+            dropValuesHiddenByMethod()
+        }
+        return maySend
+    }
+
+    /// Gives the flow back as the form's sheet starts closing, before the form leaves, and keeps what it draws until it
+    /// does.
+    func closing() {
+        isClosed = true
+        seat.leave()
+    }
+
+    /// Gives the flow back when the form leaves.
+    func disappeared() {
+        seat.leave()
+        showSeat()
+    }
+
+    /// Gives the old flow back and, on screen, takes the new one or is skipped.
+    ///
+    /// - Parameter flow: the flow the form is handed.
+    private func moveLease(to flow: PayabliPayIn) {
+        seatFlow = flow
+        seat.move(to: flow.formLease)
+        showSeat()
+    }
+
+    /// The seat's state for the form to draw: inert while it is skipped, with its expiry wheel closed.
+    private func showSeat() {
+        let inert = seat.isSkipped
+        if isInert != inert {
+            isInert = inert
+        }
+        if inert, isExpirationPickerPresented {
+            isExpirationPickerPresented = false
+        }
+    }
+
+    /// The form's place at its flow's lease, reporting the flow presented when the form takes it as it appears or is
+    /// handed it.
+    private func makeSeat() -> PayInFormSeat {
+        let seat = PayInFormSeat(form: self, lease: component.formLease)
+        seat.tookFlow = { [unowned self] in
+            seatFlow.formReports.presented(step: operation.kind.step)
+        }
+        return seat
     }
 }

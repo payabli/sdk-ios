@@ -60,12 +60,15 @@ struct PaymentCaptureQAView: View {
                                 DebugPrefillButton()
                             #endif
 
-                            PaymentFormHost(
-                                flow: paymentFlow,
-                                form: PayInForms.capture,
-                                onCompleted: handlePaymentCaptured,
-                                onFailed: handleError
-                            )
+                            // A flow is drawn by one form at a time.
+                            if !isPaymentCaptureSheetPresented {
+                                PaymentFormHost(
+                                    flow: paymentFlow,
+                                    form: PayInForms.capture,
+                                    onCompleted: handlePaymentCaptured,
+                                    onFailed: handleError
+                                )
+                            }
 
                             // The step that failed shows why. A failed form
                             // blocks the result row, which is the only other

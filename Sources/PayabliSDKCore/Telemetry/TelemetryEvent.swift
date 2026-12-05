@@ -66,6 +66,7 @@ package enum TelemetryEventName {
 
     // Form
     package static let formPresented = "form.presented"
+    package static let formSubmitted = "form.submitted"
     package static let formValidationError = "form.validationError"
 
     // TTP lifecycle

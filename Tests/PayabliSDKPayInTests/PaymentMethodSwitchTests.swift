@@ -106,7 +106,7 @@ final class PaymentMethodSwitchTests: XCTestCase {
         cardFieldOrder: [PayabliPayInField] = PayabliPayInFormConfiguration.defaultCardFieldOrder,
         bankFieldOrder: [PayabliPayInField] = PayabliPayInFormConfiguration.defaultBankFieldOrder
     ) -> PayabliPayInViewModel {
-        PayabliPayInViewModel(
+        let viewModel = PayabliPayInViewModel(
             component: flowOnSession(),
             operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
@@ -116,6 +116,8 @@ final class PaymentMethodSwitchTests: XCTestCase {
                 bankFieldOrder: bankFieldOrder
             )
         )
+        viewModel.appeared()
+        return viewModel
     }
 
     private func typeCard(into viewModel: PayabliPayInViewModel) {

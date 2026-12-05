@@ -23,11 +23,11 @@ public enum PayabliPayInFormSuccess {
 // swiftlint:disable:next type_body_length
 public struct PayabliPayInForm: View {
     @StateObject var viewModel: PayabliPayInViewModel
-    @State var isExpirationPickerPresented = false
     @FocusState var focusedField: PayabliPayInField?
     @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
     @Environment(\.payabliPayInStyle) var environmentStyle
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.payInSheetClosing) var sheetClosing
 
     let payIn: PayabliPayIn
     let operation: PayabliPayInOperation
@@ -39,6 +39,15 @@ public struct PayabliPayInForm: View {
     let onMethodChanged: (PayabliPayInMethodType) -> Void
 
     /// Creates the form, bound to one operation of a component.
+    ///
+    /// A success empties every value the payer typed and puts the account type and holder type picks back to checking
+    /// and personal; a form drawn on the component afterwards opens the same way. A submission that fails after it was
+    /// sent empties only the card and bank numbers.
+    ///
+    /// One form draws a component at a time and keeps it until it leaves the screen, after a success too. A form that
+    /// appears while another draws the same component draws and sends nothing while it is in the host's UI, covered by
+    /// another screen or not; a debug build stops there. A form the host removes and shows again is a new form. A form
+    /// in `payabliPayInSheet` leaves as the sheet starts closing.
     ///
     /// - Parameters:
     ///   - payIn: the component the form submits through.
@@ -146,16 +155,32 @@ public struct PayabliPayInForm: View {
             transaction.animation = nil
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Drawn as nothing while skipped, keeping its identity so it still appears and leaves.
+        .frame(height: viewModel.isInert ? 0 : nil)
+        .clipped()
+        .opacity(viewModel.isInert ? 0 : 1)
+        .accessibilityHidden(viewModel.isInert)
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
-        // submitted, and an edit after the request left would mark a value it never saw.
-        .disabled(viewModel.isSubmitting)
-        .sheet(isPresented: $isExpirationPickerPresented) {
+        // submitted, and an edit after the request left would mark a value it never saw. A closing sheet takes no input.
+        .disabled(viewModel.isSubmitting || viewModel.isInert || viewModel.isClosed)
+        .sheet(isPresented: $viewModel.isExpirationPickerPresented) {
             expirationWheelSheet
         }
         .onAppear {
             syncViewModel()
             viewModel.normalizeSelectedMethodForAvailableMethods()
+            viewModel.appeared()
+            let model = viewModel
+            sheetClosing?.whenClosing { [weak model] in
+                model?.closing()
+            }
+        }
+        .onDisappear {
+            viewModel.disappeared()
+        }
+        .onChange(of: viewModel.isInert) { _ in
+            tellMethodIfMoved()
         }
         .onChange(of: PayInFormInputs(
             component: payIn,
@@ -173,8 +198,8 @@ public struct PayabliPayInForm: View {
         .onChange(of: viewModel.availableMethods) { _ in
             viewModel.normalizeSelectedMethodForAvailableMethods()
         }
-        .onChange(of: viewModel.selectedMethod) { method in
-            onMethodChanged(method)
+        .onChange(of: viewModel.selectedMethod) { _ in
+            tellMethodIfMoved()
         }
         .onChange(of: viewModel.failureMessage) { message in
             announceFailureMessage(message)
@@ -290,7 +315,11 @@ public struct PayabliPayInForm: View {
     func submitForOutcome() {
         // The tap sends the operation the form holds now, whatever the last change check concluded.
         syncViewModel()
+        // After the sync, which can hand the form a flow another form draws.
+        guard viewModel.readyToSubmit() else { return }
         Task {
+            // Again as the task starts: the form may have left, or been skipped, since the tap.
+            guard viewModel.readyToSubmit() else { return }
             do {
                 let result = try await viewModel.submit()
                 onCompleted(PayabliPayInFormSuccess(result))
@@ -662,7 +691,7 @@ public struct PayabliPayInForm: View {
             Button {
                 focusedField = nil
                 viewModel.ensureExpirationSelection()
-                isExpirationPickerPresented = true
+                viewModel.isExpirationPickerPresented = true
             } label: {
                 HStack(spacing: 10) {
                     Text(viewModel.hasSelectedExpiration ? viewModel.expirationDisplayText : placeholder)
@@ -701,7 +730,7 @@ public struct PayabliPayInForm: View {
                     .foregroundStyle(.primary)
                 Spacer()
                 Button("Done") {
-                    isExpirationPickerPresented = false
+                    viewModel.isExpirationPickerPresented = false
                 }
                 .font(.body.weight(.semibold))
                 .accessibilityIdentifier(PayabliPayInAccessibility.expirationDoneIdentifier)
@@ -1164,6 +1193,12 @@ extension PayabliPayInForm {
             notification: .announcement,
             argument: "\(labels.label(for: field)): \(message)"
         )
+    }
+
+    private func tellMethodIfMoved() {
+        if let method = viewModel.methodToTell() {
+            onMethodChanged(method)
+        }
     }
 
     func syncViewModel() {

@@ -54,3 +54,14 @@ extension PayabliPayInOperation {
         ])
     }
 }
+
+extension PayabliPayInOperation.Kind {
+    /// The `step` the form's reports carry for this operation.
+    var step: String {
+        switch self {
+        case .capture: "capture"
+        case .authorize: "authorize"
+        case .storePaymentMethod: "store_method"
+        }
+    }
+}

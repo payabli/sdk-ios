@@ -75,7 +75,7 @@ public extension View {
         onFailed: @escaping (any PayabliError) -> Void,
         onMethodChanged: @escaping (PayabliPayInMethodType) -> Void
     ) -> some View {
-        sheet(isPresented: isPresented) {
+        modifier(PayInSheetPresenter(isPresented: isPresented) { closing in
             PayabliPayInSheetContent(
                 isPresented: isPresented,
                 payIn: payIn,
@@ -86,9 +86,51 @@ public extension View {
                 style: style,
                 onCompleted: onCompleted,
                 onFailed: onFailed,
-                onMethodChanged: onMethodChanged
+                onMethodChanged: onMethodChanged,
+                closing: closing
             )
-        }
+        })
+    }
+}
+
+/// Presents the sheet and tells its form when the sheet starts closing.
+///
+/// Read here, on the presenting side: once a sheet starts closing, SwiftUI no longer updates its content, so a value
+/// passed down into it arrives only after the sheet is gone.
+private struct PayInSheetPresenter<SheetContent: View>: ViewModifier {
+    let isPresented: Binding<Bool>
+    let sheetContent: (PayInSheetClosing) -> SheetContent
+    @State private var closing = PayInSheetClosing()
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: isPresented) {
+                sheetContent(closing)
+            }
+            .onChange(of: isPresented.wrappedValue) { presented in
+                if !presented {
+                    closing.close()
+                }
+            }
+    }
+}
+
+/// The word from the presenting view that the sheet started closing, to the form the sheet draws.
+final class PayInSheetClosing {
+    private var onClose: (@MainActor () -> Void)?
+
+    /// Sets what runs when the sheet starts closing, in place of what was set before.
+    ///
+    /// - Parameter action: what runs.
+    @MainActor
+    func whenClosing(_ action: @escaping @MainActor () -> Void) {
+        onClose = action
+    }
+
+    /// Runs what was set, once the sheet starts closing.
+    @MainActor
+    func close() {
+        onClose?()
     }
 }
 
@@ -107,6 +149,7 @@ struct PayabliPayInSheetContent: View {
     let onCompleted: (PayabliPayInFormSuccess) -> Void
     let onFailed: (any PayabliError) -> Void
     let onMethodChanged: (PayabliPayInMethodType) -> Void
+    let closing: PayInSheetClosing
 
     init(
         isPresented: Binding<Bool>,
@@ -118,9 +161,11 @@ struct PayabliPayInSheetContent: View {
         style: PayabliPayInFormStyle?,
         onCompleted: @escaping (PayabliPayInFormSuccess) -> Void,
         onFailed: @escaping (any PayabliError) -> Void,
-        onMethodChanged: @escaping (PayabliPayInMethodType) -> Void
+        onMethodChanged: @escaping (PayabliPayInMethodType) -> Void,
+        closing: PayInSheetClosing = PayInSheetClosing()
     ) {
         _isPresented = isPresented
+        self.closing = closing
         _selectedDetent = State(initialValue: Self.initialDetent(for: sheetConfiguration))
         _payIn = ObservedObject(wrappedValue: payIn)
         self.operation = operation
@@ -158,6 +203,7 @@ struct PayabliPayInSheetContent: View {
                         transaction.animation = nil
                         transaction.disablesAnimations = true
                     }
+                    .environment(\.payInSheetClosing, closing)
                 }
                 .padding(sheetConfiguration.contentInsets)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -417,5 +463,17 @@ extension PayabliPayInSheetDismissButton {
         case .hidden:
             return ""
         }
+    }
+}
+
+private struct PayInSheetClosingKey: EnvironmentKey {
+    static let defaultValue: PayInSheetClosing? = nil
+}
+
+extension EnvironmentValues {
+    /// Where the sheet holding the form says it started closing, nil outside the SDK's sheet.
+    var payInSheetClosing: PayInSheetClosing? {
+        get { self[PayInSheetClosingKey.self] }
+        set { self[PayInSheetClosingKey.self] = newValue }
     }
 }

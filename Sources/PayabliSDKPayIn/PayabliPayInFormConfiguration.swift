@@ -440,3 +440,15 @@ public struct PayabliPayInFormConfiguration: Sendable {
         .billingPostalCode
     ]
 }
+
+extension PayabliPayInField {
+    /// The field's name in a report: its case name in snake_case.
+    var telemetryName: String {
+        rawValue.reduce(into: "") { name, character in
+            if character.isUppercase {
+                name += "_"
+            }
+            name += character.lowercased()
+        }
+    }
+}
