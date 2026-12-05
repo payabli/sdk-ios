@@ -312,7 +312,8 @@ public struct PayabliPayInForm: View {
         // After the sync, which can hand the form a flow another form draws.
         guard viewModel.readyToSubmit() else { return }
         Task {
-            guard !viewModel.isInert else { return }
+            // Again as the task starts: the form may have left, or been skipped, since the tap.
+            guard viewModel.readyToSubmit() else { return }
             do {
                 let result = try await viewModel.submit()
                 onCompleted(PayabliPayInFormSuccess(result))

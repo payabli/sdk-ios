@@ -282,6 +282,25 @@ final class PayInFormLeaseTests: XCTestCase {
         withExtendedLifetime(completedHost) {}
     }
 
+    func testATapQueuedJustBeforeTheFormLeavesSendsNothing() async {
+        let transport = MockPaymentCaptureTransport(responseBody: Self.approvedCaptureBody)
+        let payIn = flow(transport)
+        let callbacks = LeaseCallbacks()
+        let leaving = bankForm(on: payIn)
+        let leavingForm = form(leaving, callbacks)
+        let host = PayInUIKitHostingSupport.host(Shown(isShown: true, form: leavingForm))
+        renderUntil(in: host) { payIn.formLease.isHeld(by: leaving) }
+
+        leavingForm.submitForOutcome()
+        leaving.closing()
+        await waitUntil(timeout: 0.5) { !callbacks.isEmpty }
+
+        let sent = await transport.requests
+        XCTAssertEqual(sent.count, 0, "a submission that starts after the form left sends nothing")
+        XCTAssertTrue(callbacks.isEmpty)
+        withExtendedLifetime(host) {}
+    }
+
     func testAFormAppearingAfterAFailedSubmissionIsSkipped() async {
         let payIn = flow(MockPaymentCaptureTransport(statusCode: 402, responseBody: Self.declineBody))
         let found = FoundCount()
