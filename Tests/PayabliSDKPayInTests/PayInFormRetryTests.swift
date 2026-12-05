@@ -116,6 +116,26 @@ final class PayInFormRetryTests: XCTestCase {
         XCTAssertNil(viewModel.failureMessage)
     }
 
+    func testASuccessPutsTheAccountTypeAndHolderTypePicksBack() async throws {
+        transport.script = [.approved]
+        let viewModel = PayabliPayInViewModel(
+            component: flow,
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.bankAccount], defaultMethod: .bankAccount)
+        )
+        viewModel.accountHolder = "Jane Doe"
+        viewModel.routingNumber = "123456780"
+        viewModel.accountNumber = "1111111111111"
+        viewModel.accountType = .savings
+        viewModel.accountHolderType = .business
+
+        _ = try await viewModel.submit()
+
+        XCTAssertEqual(typedValues(viewModel), [:])
+        XCTAssertEqual(viewModel.accountType, .checking, "the next payer's account is not sent as the last payer's type")
+        XCTAssertEqual(viewModel.accountHolderType, .personal)
+    }
+
     func testADeclineKeepsTheCustomerFieldsAndDropsTheCardNumbers() async {
         transport.script = [.declined]
         let viewModel = cardViewModel()

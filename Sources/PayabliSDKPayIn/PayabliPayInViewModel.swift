@@ -604,7 +604,7 @@ final class PayabliPayInViewModel: ObservableObject {
         cardExpiration = String(format: "%02d%@%02d", month, configuration.formatting.expirationSeparator, year % 100)
     }
 
-    /// Clears every value the payer typed: a success ends the payment they were typed for.
+    /// Clears every value the payer typed or picked: a success ends the payment they were entered for.
     private func clearTypedValues() {
         clearSensitiveFieldsAfterFailure()
         cardholderNameStorage = ""
@@ -615,6 +615,8 @@ final class PayabliPayInViewModel: ObservableObject {
         customerNumber = ""
         billingEmail = ""
         billingZipStorage = ""
+        accountType = .checking
+        accountHolderType = .personal
     }
 
     /// Clears the card and bank numbers and keeps the rest, which the payer retries the same payment with.

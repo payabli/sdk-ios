@@ -40,12 +40,14 @@ public struct PayabliPayInForm: View {
 
     /// Creates the form, bound to one operation of a component.
     ///
-    /// A success empties every value the payer typed, and a form drawn on the component afterwards opens empty. A
-    /// submission that fails after it was sent empties only the card and bank numbers.
+    /// A success empties every value the payer typed and puts the account type and holder type picks back to checking
+    /// and personal; a form drawn on the component afterwards opens the same way. A submission that fails after it was
+    /// sent empties only the card and bank numbers.
     ///
     /// One form draws a component at a time and keeps it until it leaves the screen, after a success too. A form that
-    /// appears while another draws the same component draws and sends nothing until it leaves and appears again; a
-    /// debug build stops there. A form in `payabliPayInSheet` leaves as the sheet starts closing.
+    /// appears while another draws the same component draws and sends nothing while it is in the host's UI, covered by
+    /// another screen or not; a debug build stops there. A form the host removes and shows again is a new form. A form
+    /// in `payabliPayInSheet` leaves as the sheet starts closing.
     ///
     /// - Parameters:
     ///   - payIn: the component the form submits through.

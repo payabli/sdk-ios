@@ -62,7 +62,7 @@ final class PayInFormLeaseTests: XCTestCase {
         withExtendedLifetime(holder) {}
     }
 
-    func testASkippedFormStaysSkippedAfterTheFirstLeavesUntilItAppearsAgain() async throws {
+    func testASkippedFormStaysSkippedAfterTheFirstLeavesAndWhenItIsCoveredAndShownAgain() async throws {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
@@ -86,13 +86,14 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(presented.count, 1, "a skipped form reports nothing")
 
         secondHost.rootView = Shown(isShown: false, form: form(second, callbacks))
-        renderUntil(in: secondHost) { !second.isInert }
+        renderUntil(in: secondHost, timeout: 0.5) { !second.isInert }
         secondHost.rootView = Shown(isShown: true, form: form(second, callbacks))
-        renderUntil(in: secondHost) { payIn.formLease.isHeld(by: second) }
+        renderUntil(in: secondHost, timeout: 0.5) { payIn.formLease.isHeld(by: second) }
 
-        XCTAssertTrue(payIn.formLease.isHeld(by: second), "appearing again with the flow free draws it")
-        XCTAssertFalse(second.isInert)
-        XCTAssertEqual(found.times, 1)
+        XCTAssertFalse(payIn.formLease.isHeld(by: second), "the same form shown again with the flow free stays skipped")
+        XCTAssertTrue(second.isInert)
+        XCTAssertEqual(drawnHeight(in: secondHost), 0)
+        XCTAssertEqual(found.times, 1, "found once, when it first appeared")
     }
 
     func testASkippedFormAppearingAgainWithoutLeavingStaysSkipped() {
@@ -111,6 +112,28 @@ final class PayInFormLeaseTests: XCTestCase {
 
         XCTAssertTrue(seat.isSkipped, "a second appear without leaving is not a new appearance")
         XCTAssertFalse(seat.holdsFlow)
+        XCTAssertEqual(found.times, 1)
+        withExtendedLifetime(holder) {}
+    }
+
+    func testASkippedFormThatLeavesAndAppearsWithTheFlowFreeStaysSkipped() {
+        let lease = PayInFormLease()
+        let found = FoundCount()
+        lease.secondFormFound = { found.times += 1 }
+        let holder = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let skipped = Holder()
+        let seat = PayInFormSeat(form: skipped, lease: lease)
+        seat.appear()
+        XCTAssertTrue(seat.isSkipped)
+
+        seat.leave()
+        lease.release(from: holder)
+        seat.appear()
+
+        XCTAssertTrue(seat.isSkipped, "covered and shown again is the same form")
+        XCTAssertFalse(seat.holdsFlow)
+        XCTAssertFalse(seat.maySubmit)
         XCTAssertEqual(found.times, 1)
         withExtendedLifetime(holder) {}
     }
