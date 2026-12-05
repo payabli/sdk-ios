@@ -1716,6 +1716,13 @@ RELEASE_SESSION_SYMBOLS = [
 ]
 
 # One line per seam, in the demangled form, and the name the check must report for it.
+# Field names as the branch's Release object stores them: the session's device identity, and nothing of the wiring.
+RELEASE_FIELD_RECORDS = ["deviceIdentity", "deviceIdentity"]
+
+# The wiring's members, as a Release object whose wiring stores them names them (measured on a Release build of
+# the Debug wiring).
+STORED_WIRING_FIELDS = ["urlSession", "telemetryTransport", "makeSession"]
+
 RELEASE_SEAMS = {
     "urlSession": "T PayabliSDKCore.PayabliSession.init(config: PayabliSDKCore.PayabliConfig, urlSession: "
                   "__C.NSURLSession) -> PayabliSDKCore.PayabliSession",
@@ -1739,7 +1746,7 @@ def run_seam_check(tmp: Path, symbols: list[str] | None, *, failing: str = "",
 
     - Parameter tmp: an empty directory the run may write into.
     - Parameter symbols: the object's symbol lines, or `None` for no object at all.
-    - Parameter failing: a tool (`nm` or `grep`) that exits with an error instead of running.
+    - Parameter failing: a tool (`nm`, `strings` or `grep`) that exits with an error instead of running.
     - Parameter args: the arguments to pass, the products directory when not given.
     - Returns: the exit status, standard output and standard error.
     """
@@ -1749,7 +1756,7 @@ def run_seam_check(tmp: Path, symbols: list[str] | None, *, failing: str = "",
         directory.mkdir(parents=True)
     if symbols is not None:
         (products / "PayabliSDKCore.o").write_text("\n".join(symbols) + "\n", encoding="utf-8")
-    stubs = {"nm": 'cat "$1"\n', "xcrun": '[ "$1" = swift-demangle ] && cat\n'}
+    stubs = {"nm": 'cat "$1"\n', "xcrun": '[ "$1" = swift-demangle ] && cat\n', "strings": 'cat "$2"\n'}
     if failing:
         stubs[failing] = "exit 2\n"
     for name, body in stubs.items():
@@ -1764,8 +1771,8 @@ def run_seam_check(tmp: Path, symbols: list[str] | None, *, failing: str = "",
 def test_seam_check() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        code, out, err = run_seam_check(root, RELEASE_SESSION_SYMBOLS)
-        check("W28 the seam check passes the branch's Release session symbols",
+        code, out, err = run_seam_check(root, [*RELEASE_SESSION_SYMBOLS, *RELEASE_FIELD_RECORDS])
+        check("W28 the seam check passes the branch's Release session symbols and field records",
               code == 0 and "no test seam" in out, (code, out, err))
 
         missed = {}
@@ -1792,6 +1799,21 @@ def test_seam_check() -> None:
         check("W28f the seam check fails with no object, and with no argument as a usage error",
               no_object[0] == 1 and "no Release core object" in no_object[2]
               and no_argument[0] == 2 and "usage" in no_argument[2], (no_object, no_argument))
+
+        missed = {}
+        for name in STORED_WIRING_FIELDS:
+            code, out, err = run_seam_check(root, [*RELEASE_SESSION_SYMBOLS, *RELEASE_FIELD_RECORDS, name])
+            if code != 1 or "stores test replacements" not in err or name not in err or "no test seam" in out:
+                missed[name] = (code, err[-200:])
+        check("W28g the seam check fails on each stored wiring member and names it", not missed, missed)
+
+        code, out, err = run_seam_check(root, RELEASE_SESSION_SYMBOLS)
+        check("W28h the seam check fails on an object with no field records",
+              code == 1 and "no field records" in err, (code, out, err))
+
+        code, out, err = run_seam_check(root, [*RELEASE_SESSION_SYMBOLS, *RELEASE_FIELD_RECORDS], failing="strings")
+        check("W28i the seam check fails when the field records cannot be read",
+              code != 0 and "no test seam" not in out, (code, out, err))
 
 
 # --------------------------------------------------------------------------------------------------

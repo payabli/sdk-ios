@@ -42,4 +42,23 @@ elif [ "$status" -ne 1 ]; then
     exit 1
 fi
 
+# A wiring that can hold a test's value stores its members, and each stored member keeps a field record after the
+# optimizer removes every accessor. The session stores a device identity, so an object without that record carries
+# no field records to read.
+fields="$(strings -a "$object")"
+if ! grep -qx 'deviceIdentity' <<<"$fields"; then
+    echo "error: $object carries no field records, so a stored wiring member cannot be seen" >&2
+    exit 1
+fi
+stored_status=0
+stored="$(grep -xE 'urlSession|telemetryTransport|makeSession' <<<"$fields")" || stored_status=$?
+if [ "$stored_status" -eq 0 ]; then
+    echo "error: the Release core module stores test replacements:" >&2
+    printf '%s\n' "$stored" | sort -u >&2
+    exit 1
+elif [ "$stored_status" -ne 1 ]; then
+    echo "error: the field record search failed (grep exit $stored_status)" >&2
+    exit 1
+fi
+
 echo "no test seam in $object"

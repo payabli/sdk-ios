@@ -626,6 +626,19 @@ MUTATIONS = [
         SEAM_CHECK, '"$session_symbols" -lt 10', '"$session_symbols" -lt 0', "W28c", "workflows",
     ),
     Mutation(
+        "the seam check stops looking for a stored session builder",
+        SEAM_CHECK, "'urlSession|telemetryTransport|makeSession'", "'urlSession|telemetryTransport'", "W28g",
+        "workflows",
+    ),
+    Mutation(
+        "the seam check stops reporting the stored members it finds",
+        SEAM_CHECK, 'if [ "$stored_status" -eq 0 ]; then', 'if false; then', "W28g", "workflows",
+    ),
+    Mutation(
+        "the seam check reads an object with no field records as clean",
+        SEAM_CHECK, "if ! grep -qx 'deviceIdentity' <<<\"$fields\"; then", "if false; then", "W28h", "workflows",
+    ),
+    Mutation(
         "the seam check reads a failed search as clean",
         SEAM_CHECK, 'elif [ "$status" -ne 1 ]; then', 'elif false; then', "W28e", "workflows",
     ),
