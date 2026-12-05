@@ -5,7 +5,7 @@ import SwiftUI
 import XCTest
 
 /// A flow is drawn by one form at a time: a form that appears while another draws the flow is skipped at once, draws
-/// nothing and stays skipped until it leaves the screen.
+/// nothing and stays skipped while it is in the host's UI.
 @MainActor
 final class PayInFormLeaseTests: XCTestCase {
     override func setUp() {
@@ -62,7 +62,7 @@ final class PayInFormLeaseTests: XCTestCase {
         withExtendedLifetime(holder) {}
     }
 
-    func testASkippedFormStaysSkippedAfterTheFirstLeavesAndWhenItIsCoveredAndShownAgain() async throws {
+    func testASkippedFormStaysSkippedAfterTheFirstLeaves() async throws {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = FoundCount()
         payIn.formLease.secondFormFound = { found.times += 1 }
@@ -84,16 +84,28 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(drawnHeight(in: secondHost), 0)
         let presented = try await events(named: "form.presented")
         XCTAssertEqual(presented.count, 1, "a skipped form reports nothing")
+    }
 
-        secondHost.rootView = Shown(isShown: false, form: form(second, callbacks))
-        renderUntil(in: secondHost, timeout: 0.5) { !second.isInert }
-        secondHost.rootView = Shown(isShown: true, form: form(second, callbacks))
-        renderUntil(in: secondHost, timeout: 0.5) { payIn.formLease.isHeld(by: second) }
+    func testAFormTheHostRemovesAndShowsAgainIsANewFormAndDecidesAgain() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = FoundCount()
+        payIn.formLease.secondFormFound = { found.times += 1 }
+        let callbacks = LeaseCallbacks()
+        let first = cardForm(on: payIn)
+        let firstHost = PayInUIKitHostingSupport.host(Shown(isShown: true, form: form(first, callbacks)))
+        renderUntil(in: firstHost) { payIn.formLease.isHeld(by: first) }
+        let host = PayInUIKitHostingSupport.host(Shown(isShown: true, form: publicForm(on: payIn)))
+        renderUntil(in: host) { found.times == 1 }
+        XCTAssertEqual(drawnHeight(in: host), 0)
 
-        XCTAssertFalse(payIn.formLease.isHeld(by: second), "the same form shown again with the flow free stays skipped")
-        XCTAssertTrue(second.isInert)
-        XCTAssertEqual(drawnHeight(in: secondHost), 0)
-        XCTAssertEqual(found.times, 1, "found once, when it first appeared")
+        host.rootView = Shown(isShown: false, form: publicForm(on: payIn))
+        firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
+        renderUntil(in: firstHost) { !payIn.formLease.isHeld(by: first) }
+        host.rootView = Shown(isShown: true, form: publicForm(on: payIn))
+        renderUntil(in: host) { drawnHeight(in: host) > 0 }
+
+        XCTAssertGreaterThan(drawnHeight(in: host), 0, "removed and shown again, it draws the free flow")
+        XCTAssertEqual(found.times, 1)
     }
 
     func testASkippedFormAppearingAgainWithoutLeavingStaysSkipped() {
@@ -504,6 +516,20 @@ final class PayInFormLeaseTests: XCTestCase {
                 paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
             )),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
+        )
+    }
+
+    /// A card form built the way a host builds one, owning its own state.
+    private func publicForm(on payIn: PayabliPayIn) -> PayabliPayInForm {
+        PayabliPayInForm(
+            payIn: payIn,
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
+            )),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
     }
 

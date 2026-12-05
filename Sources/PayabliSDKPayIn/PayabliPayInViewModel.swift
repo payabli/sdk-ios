@@ -360,7 +360,10 @@ final class PayabliPayInViewModel: ObservableObject {
         let sendMark = PayabliSendMark()
         do {
             let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
-            clearTypedValues()
+            // What the payer entered for a flow the form was handed since belongs to that flow's payment.
+            if component === submittedFlow {
+                clearTypedValues()
+            }
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401

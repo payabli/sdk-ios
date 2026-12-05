@@ -3,7 +3,7 @@ import Foundation
 /// One form's place at the lease of its flow: off screen, drawing it, or skipped.
 ///
 /// The form holds the flow from its appearance until it leaves; a success does not free it. A form that appears while
-/// another draws the flow is skipped for as long as the seat lives: covered and shown again, it is the same form.
+/// another draws the flow is skipped on that flow until it is handed another: covered and shown again, it is the same form.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
@@ -43,7 +43,7 @@ final class PayInFormSeat {
         !hasLeft && isShown && !isSkipped && holdsFlow
     }
 
-    /// The form left the screen: it gives the flow back, stays skipped if it was, and a tap sends nothing until it appears again.
+    /// The form left the screen: it gives the flow back, stays skipped if it was, and a tap sends nothing while it is off screen.
     func leave() {
         isShown = false
         hasLeft = true

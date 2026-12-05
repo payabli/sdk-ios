@@ -136,6 +136,42 @@ final class PayInFormRetryTests: XCTestCase {
         XCTAssertEqual(viewModel.accountHolderType, .personal)
     }
 
+    func testASuccessLandingAfterTheFormIsHandedAnotherFlowLeavesWhatThePayerEnteredForIt() async throws {
+        let held = HeldApprovalTransport()
+        let first = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: held)
+        let viewModel = PayabliPayInViewModel(
+            component: first,
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount], defaultMethod: .card)
+        )
+        fillCard(viewModel)
+        let submission = Task { try await viewModel.submit() }
+        await held.waitForRequest()
+
+        viewModel.update(
+            component: flow,
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+        fillCustomer(viewModel)
+        viewModel.accountType = .savings
+        viewModel.accountHolderType = .business
+        await held.release()
+        _ = try await submission.value
+
+        XCTAssertEqual(typedValues(viewModel), [
+            "accountHolder": "Jane Doe",
+            "firstName": "Jane",
+            "lastName": "Doe",
+            "customerNumber": "C-100",
+            "billingEmail": "jane@example.com",
+            "billingZip": "54321"
+        ], "the success ends the first flow's payment, not the one entered for the flow on screen")
+        XCTAssertEqual(viewModel.accountType, .savings)
+        XCTAssertEqual(viewModel.accountHolderType, .business)
+    }
+
     func testADeclineKeepsTheCustomerFieldsAndDropsTheCardNumbers() async {
         transport.script = [.declined]
         let viewModel = cardViewModel()
@@ -198,5 +234,38 @@ final class PayInFormRetryTests: XCTestCase {
         viewModel.cardExpiration = "12/30"
         viewModel.cardCvv = "123"
         viewModel.cardZip = "12345"
+    }
+}
+
+/// Holds the first call's approval until released, so a test can act while a submission is in flight.
+private actor HeldApprovalTransport: PayabliTransport {
+    private var requested = false
+    private var requestWaiter: CheckedContinuation<Void, Never>?
+    private var responseWaiter: CheckedContinuation<Void, Never>?
+
+    func waitForRequest() async {
+        guard !requested else { return }
+        await withCheckedContinuation { requestWaiter = $0 }
+    }
+
+    func release() {
+        responseWaiter?.resume()
+        responseWaiter = nil
+    }
+
+    func perform(_: PayabliRequest) async throws -> PayabliResponse {
+        requested = true
+        requestWaiter?.resume()
+        requestWaiter = nil
+        await withCheckedContinuation { responseWaiter = $0 }
+        let approved = #"{"code":"A0000","reason":"Approved","responseData":{"authCode":"1","referenceId":"trans-1"}}"#
+        return PayabliResponse(statusCode: 200, headers: [:], body: Data(approved.utf8))
+    }
+
+    func performV2<T: Decodable & Sendable>(
+        _: PayabliRequest,
+        decoding _: T.Type
+    ) async throws -> PayabliV2Envelope<T> {
+        throw URLError(.notConnectedToInternet)
     }
 }
