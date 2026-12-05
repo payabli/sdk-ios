@@ -144,7 +144,12 @@ final class TokenFailureReportingTests: XCTestCase {
         weak var released: PayabliAuth?
         do {
             let config = try PayabliConfig(entryPoint: "test_entry", environment: .sandbox, tokenProvider: { "token" })
-            let session = PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+            let session = PayabliSession(
+                config: config,
+                wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+                sink: SdkStateSink(),
+                predecessor: nil
+            )
             released = session.auth
         }
         XCTAssertNil(released, "the holder outlived its session")
@@ -240,7 +245,12 @@ final class TokenFailureReportingTests: XCTestCase {
 
     func testASessionsHolderReportsUnderTheSessionsOwnIdentifier() async throws {
         let config = try PayabliConfig(entryPoint: "test_entry", environment: .sandbox, tokenProvider: { throw HostBrokerDown() })
-        let session = PayabliSession(config: config, urlSession: StubURLProtocol.makeSession(), telemetryTransport: transport)
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: transport),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         TelemetryRecorders.install(session.telemetry)
 
         await assertThrows { _ = try await session.auth.currentAccessToken() }

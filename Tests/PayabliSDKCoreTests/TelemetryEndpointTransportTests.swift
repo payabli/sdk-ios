@@ -218,7 +218,12 @@ final class TelemetryEndpointTransportTests: XCTestCase {
     /// A session built the way a host's is, so its batches take the production route.
     private func makeSession(tokenProvider: @escaping PayabliTokenRefresh) throws -> PayabliSession {
         let config = try PayabliConfig(entryPoint: "entry", environment: .sandbox, tokenProvider: tokenProvider)
-        return PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        return PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
     }
 
     /// Sends one batch against a stub answering one status, and returns what the send said about it.

@@ -153,7 +153,12 @@ final class HeldPaymentCloseTests: XCTestCase {
     func testEveryTerminalInTheProcessSharesOneStoreOfHeldPayments() throws {
         let config = try PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "token" })
         let terminal = PayabliTTP(
-            session: PayabliSession(config: config, urlSession: StubURLProtocol.makeSession()),
+            session: PayabliSession(
+                config: config,
+                wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+                sink: SdkStateSink(),
+                predecessor: nil
+            ),
             provider: MockTapToPayProvider(),
             attestation: MockDeviceAttestationService()
         )

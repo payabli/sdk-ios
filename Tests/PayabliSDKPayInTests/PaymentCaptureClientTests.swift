@@ -276,7 +276,12 @@ final class PayInPaymentFlowClientTests: XCTestCase {
                 )
             }
         )
-        let component = PayabliPayIn(session: PayabliSession(config: config, telemetryTransport: DiscardingTelemetryTransport()))
+        let component = PayabliPayIn(session: PayabliSession(
+            config: config,
+            wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        ))
 
         do {
             _ = try await component.capture(cardRequest())

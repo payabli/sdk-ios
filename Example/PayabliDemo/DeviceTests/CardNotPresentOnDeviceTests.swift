@@ -95,7 +95,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
             environment: named.environment,
 
             tokenProvider: { try await Secrets.fetchPaymentMethodAccessToken() }
-        ))
+        ), wiring: .production, sink: SdkStateSink(), predecessor: nil)
     }
 
     /// The request the app's capture screen builds, with this run's card in it.

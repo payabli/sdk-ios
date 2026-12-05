@@ -24,7 +24,12 @@ final class TapToPayOnDeviceTests: XCTestCase {
     /// On a session of its own for the named environment, which may not be the one the host app
     /// installed at launch.
     private func makeTTP() throws -> PayabliTTP {
-        let session = PayabliSession(config: try LiveEnvironment.config(for: named))
+        let session = PayabliSession(
+            config: try LiveEnvironment.config(for: named),
+            wiring: .production,
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         return PayabliTTP(
             session: session,
             provider: FiservCardReader(),
@@ -40,7 +45,12 @@ final class TapToPayOnDeviceTests: XCTestCase {
     }
 
     private func attestation() throws -> AppAttestService {
-        let session = PayabliSession(config: try LiveEnvironment.config(for: named))
+        let session = PayabliSession(
+            config: try LiveEnvironment.config(for: named),
+            wiring: .production,
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         return AppAttestService(
             transport: session.transport,
             attestor: RealAppAttestor(),

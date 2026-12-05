@@ -13,7 +13,7 @@ final class PayabliTTPSessionInitTests: XCTestCase {
 
             tokenProvider: { "shared-token" }
         )
-        let session = PayabliSession(config: config)
+        let session = PayabliSession(config: config, wiring: .production, sink: SdkStateSink(), predecessor: nil)
 
         let ttp1 = PayabliTTP(
             session: session,

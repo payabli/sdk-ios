@@ -250,7 +250,12 @@ final class SendsOnHeldCredentialOnlyTests: XCTestCase {
 
     private func makeSession(tokenProvider: @escaping PayabliTokenRefresh) throws -> PayabliSession {
         let config = try PayabliConfig(entryPoint: "entry", environment: .sandbox, tokenProvider: tokenProvider)
-        return PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        return PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
     }
 
     private func makeChannel(transport: InMemoryTelemetryTransport) -> TelemetryClient {

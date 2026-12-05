@@ -202,7 +202,7 @@ final class PayInFlowHandleTests: XCTestCase {
                     environment: .sandbox,
 
                     tokenProvider: { "test-token" }
-                ))
+                ), wiring: .production, sink: SdkStateSink(), predecessor: nil)
             )
         )
     }

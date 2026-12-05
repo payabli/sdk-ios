@@ -99,7 +99,12 @@ final class DeviceRouteMismatchLandingTests: XCTestCase {
         storage: SecureStorage = InMemorySecureStorage()
     ) throws -> (PayabliTTP, AppAttestService) {
         let config = try PayabliConfig(entryPoint: "myEntry", environment: .sandbox, tokenProvider: { "seed" })
-        let session = PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         let attestation = AppAttestService(
             transport: session.transport,
             attestor: MockAppAttestor(),

@@ -159,7 +159,12 @@ final class PinnedCredentialTests: XCTestCase {
                 return call == 1 ? testToken : try await tokenProvider()
             }
         )
-        return PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        return PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
     }
 }
 

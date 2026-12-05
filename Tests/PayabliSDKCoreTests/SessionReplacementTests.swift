@@ -209,8 +209,7 @@ final class SessionReplacementTests: XCTestCase {
     ) throws -> PayabliSession {
         try PayabliSession.install(
             config: PayabliConfig(entryPoint: entryPoint, environment: .sandbox, tokenProvider: tokenProvider),
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: telemetryTransport
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: telemetryTransport)
         )
     }
 

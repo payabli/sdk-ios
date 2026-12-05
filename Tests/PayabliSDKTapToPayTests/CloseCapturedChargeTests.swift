@@ -198,14 +198,10 @@ final class CloseCapturedChargeTests: XCTestCase {
         }
         let firstTokens = TokenRequests()
         let replacementTokens = TokenRequests()
-        let first = try PayabliSession.install(
-            config: PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: {
-                await firstTokens.record()
-                return UUID().uuidString
-            }),
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: InMemoryTelemetryTransport()
-        )
+        let first = try PayabliSession.install(config: PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: {
+            await firstTokens.record()
+            return UUID().uuidString
+        }), wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: InMemoryTelemetryTransport()))
         let retired = PayabliTTP(
             session: first,
             provider: MockTapToPayProvider(),
@@ -214,14 +210,10 @@ final class CloseCapturedChargeTests: XCTestCase {
             heldPayments: HeldPayments()
         )
         _ = try? await first.transport.perform(PayabliRequest(method: .get, path: "/api/v2/ping"))
-        _ = try PayabliSession.install(
-            config: PayabliConfig(entryPoint: "e", environment: .production, tokenProvider: {
-                await replacementTokens.record()
-                return "replacement"
-            }),
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: InMemoryTelemetryTransport()
-        )
+        _ = try PayabliSession.install(config: PayabliConfig(entryPoint: "e", environment: .production, tokenProvider: {
+            await replacementTokens.record()
+            return "replacement"
+        }), wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: InMemoryTelemetryTransport()))
         XCTAssertFalse(retired.isLive())
         let firstAsks = firstTokens.value
         let stateBefore = retired.sessionState

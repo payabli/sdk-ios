@@ -8,8 +8,7 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
     override func setUp() {
         super.setUp()
         PayInKeyStore.process.forgetHeld()
-        // A refusal reports at once, and a report would otherwise ask the host's token handler and reach the network.
-        PayabliSession.resetForTesting(telemetryTransport: DiscardingTelemetryTransport())
+        PayabliSession.resetForTesting()
     }
 
     override func tearDown() {
@@ -18,7 +17,7 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
     }
 
     func testConfigureWithTheInstalledConfigurationKeepsTheInstalledSession() async throws {
-        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
         let component = PayabliPayIn(session: installed)
 
         component.configure(config: try makeConfig(entryPoint: "demo"))
@@ -28,7 +27,7 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
 
     func testConfigureWithADifferentConfigurationRefusesTheNextSubmission() async throws {
         continueAfterFailure = false
-        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
         let component = PayabliPayIn(session: installed)
 
         component.configure(config: try makeConfig(entryPoint: "other"))
@@ -49,7 +48,7 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
     }
 
     func testObjectiveCFacadeRunsOnTheInstalledSession() async throws {
-        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let installed = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
 
         let bridged = try PayabliPayInObjC.create()
 
@@ -70,14 +69,17 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
         )
 
         let bridged = try PayabliPayInObjC.create()
-        let fromSwift = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let fromSwift = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
 
         XCTAssertTrue(bridged.component.session === fromSwift)
     }
 
     func testObjectiveCEntryPointRefusesADifferentConfiguration() async throws {
         // Installed with a test transport, because the refusal reports at once.
-        _ = try PayabliSession.install(config: makeConfig(entryPoint: "demo"), telemetryTransport: DiscardingTelemetryTransport())
+        _ = try PayabliSession.install(
+            config: makeConfig(entryPoint: "demo"),
+            wiring: SessionWiring(telemetryTransport: DiscardingTelemetryTransport())
+        )
 
         do {
             try await PayabliSessionObjC.initialize(
@@ -107,17 +109,12 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
 
     func testAnOperationInFlightWhenItsSessionIsReplacedIsNotCountedUnderTheNewOne() async throws {
         let events = InMemoryTelemetryTransport()
-        PayabliSession.resetForTesting(telemetryTransport: events)
         let minting = ProviderGate()
-        let first = try PayabliSession.install(
-            config: PayabliConfig(
-                entryPoint: "first",
-                environment: .sandbox,
-                tokenProvider: { try await minting.held() }
-            ),
-            urlSession: RefusingURLProtocol.makeSession(),
-            telemetryTransport: events
-        )
+        let first = try PayabliSession.install(config: PayabliConfig(
+            entryPoint: "first",
+            environment: .sandbox,
+            tokenProvider: { try await minting.held() }
+        ), wiring: SessionWiring(urlSession: RefusingURLProtocol.makeSession(), telemetryTransport: events))
         let component = PayabliPayIn(session: first)
         let capture = Task {
             try await component.capture(PayabliPayInRequest(
@@ -129,7 +126,10 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
         // A session is replaced only once its credential is finished.
         first.machine.finish()
 
-        let second = try await PayabliSession.initialize(config: makeConfig(entryPoint: "second"))
+        let second = try await PayabliSession.initialize(
+            config: makeConfig(entryPoint: "second"),
+            wiring: SessionWiring(telemetryTransport: events)
+        )
         component.configure(config: try makeConfig(entryPoint: "second"))
         await minting.open()
         _ = try? await capture.value
@@ -143,10 +143,10 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
     }
 
     func testConfigureAfterItsSessionWasReplacedRefusesTheNextSubmission() async throws {
-        let first = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let first = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
         let component = PayabliPayIn(session: first)
         first.machine.finish()
-        let second = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"))
+        let second = try await PayabliSession.initialize(config: makeConfig(entryPoint: "demo"), wiring: quiet)
 
         component.configure(config: try makeConfig(entryPoint: "demo"))
 
@@ -162,6 +162,9 @@ final class PayabliPayInInstalledSessionTests: XCTestCase {
             XCTAssertEqual((error as? PayabliGenericError)?.type, .invalidConfiguration)
         }
     }
+
+    /// A refusal reports at once, and a report would otherwise ask the host's token handler and reach the network.
+    private let quiet = SessionWiring(telemetryTransport: DiscardingTelemetryTransport())
 
     /// What an Objective-C caller reads: the domain, the catalog number as the code, and the wire name.
     private func assertCatalogError(

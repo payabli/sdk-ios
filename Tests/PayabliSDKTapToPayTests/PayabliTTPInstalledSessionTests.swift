@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKTapToPay
+import PayabliSDKTestUtils
 import XCTest
 
 @available(iOS 16.7, *)
