@@ -146,7 +146,8 @@ final class PayInFormRetryTests: XCTestCase {
         )
         fillCard(viewModel)
         let submission = Task { try await viewModel.submit() }
-        await held.waitForRequest()
+        let sent = await held.waitForRequest()
+        XCTAssertTrue(sent, "the submission reached the transport")
 
         viewModel.update(
             component: flow,
@@ -182,7 +183,8 @@ final class PayInFormRetryTests: XCTestCase {
         )
         fillCard(viewModel)
         let submission = Task { try await viewModel.submit() }
-        await held.waitForRequest()
+        let sent = await held.waitForRequest()
+        XCTAssertTrue(sent, "the submission reached the transport")
 
         viewModel.update(
             component: flow,
@@ -194,11 +196,30 @@ final class PayInFormRetryTests: XCTestCase {
         viewModel.cardCvv = "456"
         let entered = (viewModel.cardNumber, viewModel.cardCvv)
         await held.release()
-        _ = await PayInFixture.failure { _ = try await submission.value }
+        let failure = await PayInFixture.failure { _ = try await submission.value }
 
+        XCTAssertEqual((failure as? any PayabliError)?.type, .paymentDeclined)
         XCTAssertFalse(entered.0.isEmpty)
         XCTAssertEqual(viewModel.cardNumber, entered.0, "the decline is the first flow's; nothing has happened to this payment")
         XCTAssertEqual(viewModel.cardCvv, entered.1)
+    }
+
+    func testAFailureLandingOnTheFlowItWasSentFromEmptiesTheNumbers() async {
+        let held = HeldResponseTransport(body: HeldResponseTransport.declined)
+        let viewModel = PayabliPayInViewModel(
+            component: PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: held),
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
+        )
+        fillCard(viewModel)
+        let submission = Task { try await viewModel.submit() }
+        let sent = await held.waitForRequest()
+        XCTAssertTrue(sent, "the submission reached the transport")
+        await held.release()
+        _ = await PayInFixture.failure { _ = try await submission.value }
+
+        XCTAssertEqual(viewModel.cardNumber, "", "the service may have acted on the numbers sent")
+        XCTAssertEqual(viewModel.cardCvv, "")
     }
 
     func testADeclineKeepsTheCustomerFieldsAndDropsTheCardNumbers() async {
@@ -266,26 +287,31 @@ final class PayInFormRetryTests: XCTestCase {
     }
 }
 
-/// Holds the first call's response until released, so a test can act while a submission is in flight.
+/// Holds each call's response until released, so a test can act while a submission is in flight.
 private actor HeldResponseTransport: PayabliTransport {
     static let approved = #"{"code":"A0000","reason":"Approved","responseData":{"authCode":"1","referenceId":"trans-1"}}"#
     static let declined = #"{"code":"D0001","reason":"Declined","explanation":"Declined by the issuer."}"#
 
     private let body: String
     private var requested = false
-    private var requestWaiter: CheckedContinuation<Void, Never>?
     private var responseWaiter: CheckedContinuation<Void, Never>?
 
-    /// Creates a transport answering the first call with `body` once released.
+    /// Creates a transport answering each call with `body` once released.
     ///
     /// - Parameter body: the service's answer, sent with a 200.
     init(body: String) {
         self.body = body
     }
 
-    func waitForRequest() async {
-        guard !requested else { return }
-        await withCheckedContinuation { requestWaiter = $0 }
+    /// Waits until a call arrives, for at most five seconds.
+    ///
+    /// - Returns: whether a call arrived in time.
+    func waitForRequest() async -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while !requested, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return requested
     }
 
     func release() {
@@ -296,8 +322,6 @@ private actor HeldResponseTransport: PayabliTransport {
     func perform(_: PayabliRequest) async throws -> PayabliResponse {
         requested = true
         PayabliSendMark.current?.set()
-        requestWaiter?.resume()
-        requestWaiter = nil
         await withCheckedContinuation { responseWaiter = $0 }
         return PayabliResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
     }
