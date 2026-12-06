@@ -137,7 +137,7 @@ final class PayInFormRetryTests: XCTestCase {
     }
 
     func testASuccessLandingAfterTheFormIsHandedAnotherFlowLeavesWhatThePayerEnteredForIt() async throws {
-        let held = HeldApprovalTransport()
+        let held = HeldResponseTransport(body: HeldResponseTransport.approved)
         let first = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: held)
         let viewModel = PayabliPayInViewModel(
             component: first,
@@ -170,6 +170,35 @@ final class PayInFormRetryTests: XCTestCase {
         ], "the success ends the first flow's payment, not the one entered for the flow on screen")
         XCTAssertEqual(viewModel.accountType, .savings)
         XCTAssertEqual(viewModel.accountHolderType, .business)
+    }
+
+    func testAFailureLandingAfterTheFormIsHandedAnotherFlowLeavesWhatThePayerEnteredForIt() async {
+        let held = HeldResponseTransport(body: HeldResponseTransport.declined)
+        let first = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: held)
+        let viewModel = PayabliPayInViewModel(
+            component: first,
+            operation: .capture(PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34))),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
+        )
+        fillCard(viewModel)
+        let submission = Task { try await viewModel.submit() }
+        await held.waitForRequest()
+
+        viewModel.update(
+            component: flow,
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+        viewModel.cardNumber = "5555555555554444"
+        viewModel.cardCvv = "456"
+        let entered = (viewModel.cardNumber, viewModel.cardCvv)
+        await held.release()
+        _ = await PayInFixture.failure { _ = try await submission.value }
+
+        XCTAssertFalse(entered.0.isEmpty)
+        XCTAssertEqual(viewModel.cardNumber, entered.0, "the decline is the first flow's; nothing has happened to this payment")
+        XCTAssertEqual(viewModel.cardCvv, entered.1)
     }
 
     func testADeclineKeepsTheCustomerFieldsAndDropsTheCardNumbers() async {
@@ -237,11 +266,22 @@ final class PayInFormRetryTests: XCTestCase {
     }
 }
 
-/// Holds the first call's approval until released, so a test can act while a submission is in flight.
-private actor HeldApprovalTransport: PayabliTransport {
+/// Holds the first call's response until released, so a test can act while a submission is in flight.
+private actor HeldResponseTransport: PayabliTransport {
+    static let approved = #"{"code":"A0000","reason":"Approved","responseData":{"authCode":"1","referenceId":"trans-1"}}"#
+    static let declined = #"{"code":"D0001","reason":"Declined","explanation":"Declined by the issuer."}"#
+
+    private let body: String
     private var requested = false
     private var requestWaiter: CheckedContinuation<Void, Never>?
     private var responseWaiter: CheckedContinuation<Void, Never>?
+
+    /// Creates a transport answering the first call with `body` once released.
+    ///
+    /// - Parameter body: the service's answer, sent with a 200.
+    init(body: String) {
+        self.body = body
+    }
 
     func waitForRequest() async {
         guard !requested else { return }
@@ -255,11 +295,11 @@ private actor HeldApprovalTransport: PayabliTransport {
 
     func perform(_: PayabliRequest) async throws -> PayabliResponse {
         requested = true
+        PayabliSendMark.current?.set()
         requestWaiter?.resume()
         requestWaiter = nil
         await withCheckedContinuation { responseWaiter = $0 }
-        let approved = #"{"code":"A0000","reason":"Approved","responseData":{"authCode":"1","referenceId":"trans-1"}}"#
-        return PayabliResponse(statusCode: 200, headers: [:], body: Data(approved.utf8))
+        return PayabliResponse(statusCode: 200, headers: [:], body: Data(body.utf8))
     }
 
     func performV2<T: Decodable & Sendable>(

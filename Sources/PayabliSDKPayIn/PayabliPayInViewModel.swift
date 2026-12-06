@@ -367,8 +367,9 @@ final class PayabliPayInViewModel: ObservableObject {
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401
-            // that is not resent left nothing the service acted on, so the payer's entry stays.
-            if sendMark.mayHaveLeft {
+            // that is not resent left nothing the service acted on, so the payer's entry stays. What the payer entered
+            // for a flow the form was handed since was never sent.
+            if sendMark.mayHaveLeft, component === submittedFlow {
                 clearSensitiveFieldsAfterFailure()
             }
             // After the clear, because its edits take a mark off.
