@@ -17,9 +17,10 @@ end to end against sandbox.
 - **Log** — each change of session-state case from the moment the screen
   first opens, by the SDK's case name (`attestingDevice`, `fetchingConfig`,
   `ready`), and each failed enable, activation, charge or close, newest
-  first and capped at 100 lines. A change of payload alone, such as the
-  reader's progress, a charge's activity or a failure's reason, adds no
-  line.
+  first and capped at 100 lines. An enable that leaves the device waiting
+  for an activation code shows as `pendingActivation`, not as a failure. A
+  change of payload alone, such as the reader's progress, a charge's
+  activity or a failure's reason, adds no line.
 - **Session badge** — the navigation bar shows where the reader has got to,
   color-coded, as `TapToPaySessionStatus`: the SDK's states in this app's
   own words.

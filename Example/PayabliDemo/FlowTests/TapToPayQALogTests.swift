@@ -94,6 +94,17 @@ final class TapToPayQALogTests: XCTestCase {
         XCTAssertEqual(recorder.entries.map(\.label), ["enable failed · code=3002", "attestingDevice"])
     }
 
+    @MainActor
+    func testClearingTheScreensLogEmptiesIt() {
+        let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.idle)
+        let recorder = TapToPayQALogRecorder(states: states)
+        states.send(.attestingDevice)
+
+        recorder.clear()
+
+        XCTAssertTrue(recorder.entries.isEmpty)
+    }
+
     /// The Log names the SDK's cases, and the status chip keeps its own short words.
     func testTheChipKeepsItsShortWords() {
         let words: [(PayabliTTPSessionState, String)] = [
