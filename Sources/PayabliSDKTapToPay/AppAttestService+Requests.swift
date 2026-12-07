@@ -90,7 +90,7 @@ extension AppAttestService {
             throw error
         } catch {
             let failure = error as NSError
-            logger.error("[\(route.rawValue)] payload decode failed: \(failure.domain) \(failure.code)")
+            logger.error("[\(route)] payload decode failed: \(safe: failure.domain) \(failure.code)")
             throw undecodable(reason: "Failed to decode \(route.rawValue) response", statusCode: response.statusCode)
         }
     }
@@ -133,7 +133,7 @@ extension AppAttestService {
     private func read(_ response: PayabliResponse, on route: DeviceRoute) throws {
         let status = try? JSONDecoder().decode(PayabliEnvelope.Status.self, from: response.body)
         guard status?.isSuccess != true else { return }
-        logger.error("[\(route.rawValue)] acknowledgement unreadable")
+        logger.error("[\(route)] acknowledgement unreadable")
         throw undecodable(reason: "Failed to decode \(route.rawValue) response", statusCode: response.statusCode)
     }
 

@@ -17,7 +17,8 @@ extension PayabliTTP {
         telemetry: any TelemetryTransport = InMemoryTelemetryTransport(),
         isLive: @escaping @Sendable () -> Bool = { true },
         chargeKeys: ChargeKeyStore = ChargeKeyStore(),
-        heldPayments: HeldPayments = HeldPayments()
+        heldPayments: HeldPayments = HeldPayments(),
+        logger: PayabliLogger = PayabliLogger(category: .taptopay)
     ) {
         let payabliSession = PayabliSession(
             config: config,
@@ -33,7 +34,8 @@ extension PayabliTTP {
             retryPolicy: retryPolicy,
             isLive: isLive,
             chargeKeys: chargeKeys,
-            heldPayments: heldPayments
+            heldPayments: heldPayments,
+            logger: logger
         )
     }
 }

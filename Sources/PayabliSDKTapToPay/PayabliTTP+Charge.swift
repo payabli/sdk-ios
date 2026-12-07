@@ -126,12 +126,7 @@ extension PayabliTTP {
             orderDescription: cleanedOrderDescription
         )
 
-        logChargeStart(
-            paymentDetails: paymentDetails,
-            customer: customer,
-            invoice: invoice,
-            orderDescription: cleanedOrderDescription
-        )
+        logChargeStart(paymentDetails: paymentDetails, customer: customer)
 
         let deviceId = try chargingDeviceId(for: charge)
         // After the checks, so a charge that never reaches the wire holds no key.
@@ -631,25 +626,15 @@ extension PayabliTTP {
     ///
     /// - Parameter paymentDetails: the amounts and currency the summary line logs.
     /// - Parameter customer: the customer whose set fields the second line names.
-    /// - Parameter invoice: the invoice whose number the summary line carries.
-    /// - Parameter orderDescription: the description, trimmed, with a blank one already dropped.
-    private func logChargeStart(
-        paymentDetails: PayabliTTPPaymentDetails,
-        customer: PayabliTTPCustomerData,
-        invoice: PayabliTTPInvoiceData,
-        orderDescription: String?
-    ) {
-        // Charge metadata. The single-argument overload renders the whole string
-        // `.public`, so only fields that carry no subject belong in it.
+    private func logChargeStart(paymentDetails: PayabliTTPPaymentDetails, customer: PayabliTTPCustomerData) {
+        // The invoice number and order description are the merchant's own text, so the line names neither.
         logger.info(
             "[charge] → amount=\(paymentDetails.amount) serviceFee=\(paymentDetails.serviceFee) " +
-                "currency=\(paymentDetails.currency.asSent.code) " +
-                "invoice={invoiceNumber=\(invoice.invoiceNumber ?? "<nil>")} " +
-                "orderDescription=\(orderDescription ?? "<nil>")"
+                "currency=\(safe: paymentDetails.currency.asSent.code)"
         )
 
         guard !customer.isEmpty else { return }
-        logger.info("[charge] customer \(customer.redactedFieldSummary)")
+        logger.info("[charge] customer \(safe: customer.redactedFieldSummary)")
     }
 }
 

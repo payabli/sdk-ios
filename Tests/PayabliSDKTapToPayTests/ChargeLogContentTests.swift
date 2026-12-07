@@ -1,0 +1,96 @@
+import Foundation
+@testable import PayabliSDKCore
+@testable import PayabliSDKTapToPay
+import PayabliSDKTestUtils
+import XCTest
+
+/// The order description, invoice number and order id are the merchant's own text. A charge's records name the amount,
+/// the currency and Payabli's transaction id, and none of those. Each case anchors on the record it expects first.
+@available(iOS 16.7, *)
+@MainActor
+final class ChargeLogContentTests: XCTestCase {
+    private static let orderDescription = "SENTINEL-ORDER-QZXW"
+    private static let invoiceNumber = "SENTINEL-INVOICE-QJVK"
+    private static let merchantOrderId = "SENTINEL-ORDERID-QPLM"
+    private static let firstName = "SENTINEL-NAME-QRTY"
+    private static let paymentTransId = "TXN-LOG-CONTENT"
+
+    override func tearDown() {
+        StubURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    func testAChargeLogsItsAmountAndNoneOfTheMerchantsText() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+
+        _ = try await ttp.charge(
+            paymentDetails: PayabliTTPPaymentDetails(amount: 12.5, currency: .usd),
+            customer: PayabliTTPCustomerData(firstName: Self.firstName),
+            invoice: PayabliTTPInvoiceData(invoiceNumber: Self.invoiceNumber),
+            orderDescription: Self.orderDescription
+        )
+
+        assertLineLogged("[charge] → amount=12.5 serviceFee=0 currency=USD", in: sink)
+        assertLineLogged("[charge] customer firstName=[REDACTED]", in: sink)
+        assertNoneLogged([Self.orderDescription, Self.invoiceNumber, Self.firstName], in: sink)
+    }
+
+    func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() {
+        let request = CardReadRequest(
+            amount: 12.5,
+            merchantTransactionId: Self.paymentTransId,
+            merchantOrderId: Self.merchantOrderId,
+            merchantInvoiceNumber: Self.invoiceNumber
+        )
+
+        let line = FiservCardReader.chargeLine(for: request, currency: "USD").rendered
+
+        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=TXN-LOG-CONTENT")
+        for value in [Self.merchantOrderId, Self.invoiceNumber] {
+            XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
+        }
+    }
+
+    // MARK: - Fixture
+
+    private func makeReadyTTP(logging sink: LogLineSink) async throws -> PayabliTTP {
+        StubURLProtocol.handler = Self.stubHandler
+        let provider = MockTapToPayProvider()
+        provider.readingResult = .success(CardReadResult(provider: "mock", encryptedPayload: Data(), outcome: .approved))
+        let ttp = PayabliTTP(
+            config: try PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "seed_token" }),
+            provider: provider,
+            attestation: MockDeviceAttestationService(),
+            retryPolicy: RetryPolicy(maxAttempts: 1, baseDelay: 0, maxDelay: 0, multiplier: 1, maxJitter: 0),
+            session: StubURLProtocol.makeSession(),
+            logger: sink.logger
+        )
+        try await ttp.initialize()
+        XCTAssertEqual(ttp.sessionState, .ready, "the fixture itself is broken if this fails")
+        return ttp
+    }
+
+    private static let stubHandler: StubURLProtocol.Handler = { request in
+        let path = request.url?.path ?? ""
+        let body: [String: Any] = if path.contains("/MoneyIn/") {
+            ["code": "A01", "data": ["paymentTransId": ChargeLogContentTests.paymentTransId]]
+        } else {
+            [
+                "responseCode": 1,
+                "isSuccess": true,
+                "responseData": [
+                    "credentials": ["secretKey": "s", "apiKey": "a", "merchantId": "m", "terminalId": "t"]
+                ]
+            ]
+        }
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        return (response, data)
+    }
+}

@@ -135,6 +135,16 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         self.logger = logger
     }
 
+    /// The record a charge opens with. The order id and invoice number are the merchant's own text, so it names neither.
+    ///
+    /// - Parameter request: the charge being sent to the processor.
+    /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
+    /// - Returns: the amount as charged, the currency and the Payabli transaction id.
+    static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
+        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(safe: currency ?? "?") " +
+            "merchantTxId=\(safe: request.merchantTransactionId)"
+    }
+
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.
     ///
     /// - Parameter credentials: the credentials the adapter holds for the next `prepareReader()` run.
@@ -172,7 +182,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func configure(credentials raw: [String: String]) throws {
         let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0]).isEmpty }
         guard missing.isEmpty else {
-            logger.warning("[fiserv.configure] required credentials blank: \(missing.joined(separator: ", "))")
+            logger.warning("[fiserv.configure] required credentials blank: \(safe: missing.joined(separator: ", "))")
             throw PayabliTTPError.readerCredentialsUnusable
         }
         guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw["environment"]).lowercased()) else {
@@ -187,7 +197,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         let missingOptional = Self.optionalCredentialKeys.filter { raw[$0]?.isEmpty != false }
         if !missingOptional.isEmpty {
             logger.warning(
-                "[fiserv.configure] optional credentials missing, using defaults: \(missingOptional.joined(separator: ", "))"
+                "[fiserv.configure] optional credentials missing, using defaults: \(safe: missingOptional.joined(separator: ", "))"
             )
         }
 
@@ -338,17 +348,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 createToken: false
             )
 
-            logger.info(
-                "[fiserv.charges] → amount=\(amount) " +
-                    "currency=\(credentials?.currencyCode ?? "?") " +
-                    "merchantTxId=\(request.merchantTransactionId) " +
-                    "merchantOrderId=\(request.merchantOrderId ?? "<nil>") " +
-                    "invoice=\(request.merchantInvoiceNumber ?? "<nil>")"
-            )
-            // The atomic card-reader API has no slot for customer data; it ships
-            // at /initiate only. A single-argument message renders `.public`, so
-            // the line above carries the invoice number and nothing naming the
-            // customer.
+            logger.info(Self.chargeLine(for: request, currency: credentials?.currencyCode))
 
             let started = Date()
             let response: Models.CommerceHubResponse
@@ -371,7 +371,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             // card's expiry, so the log gets the shape of the response.
             logger.info(
                 "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(result.cardNetwork ?? "<nil>") state=\(result.providerState ?? "<nil>")"
+                    "cardNetwork=\(safe: result.cardNetwork ?? "<nil>") state=\(safe: result.providerState ?? "<nil>")"
             )
             return result
         #else
