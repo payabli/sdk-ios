@@ -14,9 +14,9 @@ end to end against sandbox.
   from the last charge, via `try await ttp.closeCapturedCharge(paymentTransId:)`.
 - **Activate device** — pending-device activation with an out-of-band
   code via `ttp.activateDevice(activationCode:)`.
-- **Log** — every session state the terminal moves through, by the SDK's
-  case name (`attestingDevice`, `fetchingConfig`, `ready`), and each failed
-  step, newest first and capped at 100 lines.
+- **Log** — each session-state change while the screen is open, by the
+  SDK's case name (`attestingDevice`, `fetchingConfig`, `ready`), and each
+  failed step, newest first and capped at 100 lines.
 - **Session badge** — the navigation bar shows where the reader has got to,
   color-coded, as `TapToPaySessionStatus`: the SDK's states in this app's
   own words.
