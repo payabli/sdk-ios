@@ -362,7 +362,7 @@ struct PaymentTapToPayQAView: View {
             }
 
             if log.entries.isEmpty {
-                Text("No state changes yet")
+                Text("Nothing logged yet")
                     .font(.footnote)
                     .foregroundColor(.payabliOnSurfaceVariant)
             } else {

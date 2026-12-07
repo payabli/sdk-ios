@@ -40,6 +40,18 @@ final class TapToPayQALogTests: XCTestCase {
         XCTAssertEqual(log.entries.map(\.label), ["initializingReader", "attestingDevice"])
     }
 
+    /// A change of payload alone is not a change of state for the Log.
+    func testAChangeOfPayloadAloneAddsNoLine() {
+        var log = TapToPayQALog()
+
+        log.record(.charging(activity: .opening))
+        log.record(.charging(activity: .waitingForCard))
+        log.record(.failed(reason: .serviceUnavailable))
+        log.record(.failed(reason: .deviceIneligible))
+
+        XCTAssertEqual(log.entries.map(\.label), ["failed", "charging"])
+    }
+
     @MainActor
     func testTheStateTheSessionIsAlreadyInAddsNoLine() {
         let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.ready)
@@ -80,6 +92,20 @@ final class TapToPayQALogTests: XCTestCase {
         recorder.add("enable failed · code=3002")
 
         XCTAssertEqual(recorder.entries.map(\.label), ["enable failed · code=3002", "attestingDevice"])
+    }
+
+    /// The Log names the SDK's cases, and the status chip keeps its own short words.
+    func testTheChipKeepsItsShortWords() {
+        let words: [(PayabliTTPSessionState, String)] = [
+            (.attestingDevice, "attesting"),
+            (.fetchingConfig, "config"),
+            (.initializingReader(percent: 40), "reader"),
+            (.reinitializing, "reinit"),
+            (.pendingActivation(activationId: "act-123"), "pending")
+        ]
+        for (state, word) in words {
+            XCTAssertEqual(TapToPaySessionStatus(state).label, word, word)
+        }
     }
 
     func testAProgressUpdateAfterClearAddsNoLine() {
