@@ -19,12 +19,12 @@ final class TapToPayQALogTests: XCTestCase {
             (.charging(activity: .waitingForCard), "charging")
         ]
         for (state, name) in names {
-            XCTAssertEqual(TapToPayQALog.caseName(of: state), name, "\(name)")
+            XCTAssertEqual(TapToPaySessionStatus.caseName(of: state), name, "\(name)")
         }
     }
 
     func testAPendingActivationNameCarriesNoId() {
-        let name = TapToPayQALog.caseName(of: .pendingActivation(activationId: "act-123"))
+        let name = TapToPaySessionStatus.caseName(of: .pendingActivation(activationId: "act-123"))
 
         XCTAssertFalse(name.contains("act-123"))
     }

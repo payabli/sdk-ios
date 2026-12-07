@@ -26,7 +26,7 @@ final class TapToPayTerminal: ObservableObject {
     init(_ terminal: PayabliTTP) {
         self.terminal = terminal
         status = TapToPaySessionStatus(terminal.sessionState)
-        stateName = TapToPayQALog.caseName(of: terminal.sessionState)
+        stateName = TapToPaySessionStatus.caseName(of: terminal.sessionState)
         // This object holds the subscriptions, so they hold it weakly.
         terminal.$sessionState
             .map(TapToPaySessionStatus.init)
@@ -37,7 +37,7 @@ final class TapToPayTerminal: ObservableObject {
             .store(in: &forwarding)
 
         terminal.$sessionState
-            .map(TapToPayQALog.caseName(of:))
+            .map(TapToPaySessionStatus.caseName(of:))
             .removeDuplicates()
             .sink { [weak self] name in
                 self?.stateName = name
