@@ -136,7 +136,7 @@ final class ActionLineTests: XCTestCase {
         ])
     }
 
-    func testAFailedStepRecordsItsCatalogCodeInTheStateLog() {
+    func testAFailedStepRecordsItsCatalogCodeInTheLog() {
         XCTAssertEqual(
             ActionLine.failureEvent(step: "activation", error: Thrown(type: .activationCodeIncorrect)),
             "activation failed · code=3024"
