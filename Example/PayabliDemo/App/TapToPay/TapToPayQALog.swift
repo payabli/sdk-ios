@@ -1,8 +1,8 @@
 import Foundation
 
 /// The Tap to Pay screen's log, newest line first and at most ``limit`` lines long.
-struct TapToPayQALog: Equatable {
-    struct Entry: Identifiable, Equatable {
+struct TapToPayQALog {
+    struct Entry: Identifiable {
         let id = UUID()
         let label: String
     }
