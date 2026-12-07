@@ -85,7 +85,7 @@ struct PaymentTapToPayQAView: View {
 
             DeviceCheckStepRow(index: 1)
 
-            StepRow(index: 2, step: enableRowStep) {
+            StepRow(index: 2, step: steps.enableWithTokenCheck) {
                 VStack(alignment: .leading, spacing: 6) {
                     Button { runTokenCheck() } label: {
                         Label("Check token endpoint", systemImage: "key.horizontal")
@@ -176,12 +176,6 @@ struct PaymentTapToPayQAView: View {
                 }
             }
         }
-    }
-
-    /// Step 2 holds the token check, so it carries the token step's status until that check is finished.
-    private var enableRowStep: FlowStep {
-        guard !steps.token.status.isFinished else { return steps.enable }
-        return FlowStep(title: steps.enable.title, detail: steps.enable.detail, status: steps.token.status)
     }
 
     private func recoveryDetail(_ recovery: TapToPayRecovery) -> String {
