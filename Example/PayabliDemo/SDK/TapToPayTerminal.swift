@@ -11,11 +11,9 @@ final class TapToPayTerminal: ObservableObject {
     /// on the way out.
     @Published private(set) var status: TapToPaySessionStatus
 
-    /// The SDK's session states: the current one when a subscriber attaches, then each
-    /// one the SDK publishes.
-    ///
-    /// A publisher rather than a published property: the SDK can publish two states
-    /// before the screen next renders, and a property would show only the second.
+    /// The SDK's session states: the current one when a subscriber attaches, then each one
+    /// published. A publisher, because the SDK can publish two states before the screen next
+    /// renders, and a property would show only the second.
     let sessionStates: AnyPublisher<PayabliTTPSessionState, Never>
 
     /// How far the reader has got configuring, from 0 to 100, or `nil` when it

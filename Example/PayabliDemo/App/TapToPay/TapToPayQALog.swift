@@ -45,12 +45,9 @@ struct TapToPayQALog {
     }
 }
 
-/// The screen's ``TapToPayQALog``, fed by the SDK's session states.
-///
-/// The first state `states` delivers is the one the session is already in, as a
-/// `@Published` property delivers it, and adds no line; each later one is recorded.
-/// Every value is taken as it is published, so two states published before the
-/// screen next renders each get their line.
+/// The screen's ``TapToPayQALog``, fed each session state as it is published, so two states
+/// published before the screen next renders each get a line. The first state `states`
+/// delivers is the one the session is already in, and adds no line.
 @MainActor
 final class TapToPayQALogRecorder: ObservableObject {
     @Published private(set) var log = TapToPayQALog()
