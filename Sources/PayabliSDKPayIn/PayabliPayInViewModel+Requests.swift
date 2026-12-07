@@ -192,6 +192,12 @@ extension PayabliPayInViewModel {
         dropValues(for: Set(fields(of: previous)).subtracting(fields(of: selectedMethod)))
     }
 
+    /// Drops what the payer typed in a box the method on screen does not have.
+    func dropValuesHiddenByMethod() {
+        let methodFields = Set(fields(of: .card)).union(fields(of: .bankAccount))
+        dropValues(for: methodFields.subtracting(fields(of: selectedMethod)))
+    }
+
     private func fields(of method: PayabliPayInMethodType) -> [PayabliPayInField] {
         switch method {
         case .card:

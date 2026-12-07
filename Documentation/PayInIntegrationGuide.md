@@ -167,6 +167,13 @@ Button("Add Payment Method") {
 )
 ```
 
+One form draws a component at a time. The form that appears first keeps it until it leaves the screen, after a
+success too, and takes the next payment itself. A second form that appears on the same component while the first is
+on screen draws nothing and sends nothing while it is in your UI, covered by another screen or not, and a debug
+build stops with an assertion. A form you remove and show again is a new form. A form shown from `onCompleted` on the
+same component is such a second form. To show two forms at once, give each its own `PayabliPayIn`. The sheet's form
+leaves as the sheet starts closing, so an inline form the host shows in the same update draws the component.
+
 Direct stored card:
 
 ```swift

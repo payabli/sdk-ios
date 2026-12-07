@@ -260,7 +260,7 @@ final class PayInUnexpectedFailureTests: XCTestCase {
     {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        let events = await recorder.batches.flatMap { $0 }
+        let events = await recorder.batches.flatMap { $0 }.filter { !$0.event.hasPrefix("form.") }
         XCTAssertEqual(events.count, 1, "\(events.map(\.event))", file: file, line: line)
         return try XCTUnwrap(events.first, file: file, line: line)
     }

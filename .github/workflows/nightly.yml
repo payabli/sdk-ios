@@ -198,10 +198,11 @@ jobs:
             exit 1
           fi
 
-      # The one DeviceTests class that needs no token server or paypoint: it counts the background tasks the
-      # app's own UIApplication opens, which the package's test host cannot. A filter matching nothing, and a run
-      # that only skipped, both exit 0, so the step fails unless a test ran and none skipped.
-      - name: Test telemetry's background tasks
+      # The DeviceTests classes that need no token server or paypoint, only the app as their host: one counts the
+      # background tasks the app's own UIApplication opens, the other closes the SDK's sheet in the app's window,
+      # where it animates; the package's test host can do neither. A filter matching nothing, and a run that only
+      # skipped, both exit 0, so the step fails unless a test ran and none skipped.
+      - name: Test the app-hosted classes
         id: background
         continue-on-error: true
         timeout-minutes: 20
@@ -213,6 +214,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -clonedSourcePackagesDirPath .build/checkouts \
             -only-testing:PayabliDemoDeviceTests/TelemetryBackgroundOnDeviceTests \
+            -only-testing:PayabliDemoDeviceTests/PayInSheetCloseOnDeviceTests \
             -resultBundlePath BackgroundTasks.xcresult \
             -quiet \
             CODE_SIGNING_ALLOWED=NO

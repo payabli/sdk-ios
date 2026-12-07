@@ -58,4 +58,11 @@ final class TelemetryCatalogTests: XCTestCase {
             ["dropped": "37"]
         )
     }
+
+    func testASubmittedFormKeepsItsStepAndNothingElse() {
+        XCTAssertEqual(
+            TelemetryCatalog.scrub("form.submitted", ["step": "capture", "field": "card_number"]),
+            ["step": "capture"]
+        )
+    }
 }
