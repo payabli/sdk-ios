@@ -53,7 +53,7 @@ struct PaymentTapToPayQAView: View {
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
             .sheet(isPresented: $isActivationPresented, onDismiss: clearActivationSheet) { activationSheet }
-            .onChange(of: terminal.stateName) { name in log.add(name) }
+            .onReceive(terminal.sessionStateChanges) { state in log.record(state) }
             .onChange(of: terminal.status) { _ in actOnPendingActivation(.sessionChanged) }
             // A session that reached pending activation during another operation is acted on once that ends.
             .onChange(of: isWorking) { _ in actOnPendingActivation(.operationEnded) }

@@ -29,6 +29,37 @@ final class TapToPayQALogTests: XCTestCase {
         XCTAssertFalse(name.contains("act-123"))
     }
 
+    func testAStateChangeAddsOneLineNamedByItsCase() {
+        var log = TapToPayQALog()
+
+        log.record(.attestingDevice)
+        log.record(.initializingReader(percent: 10))
+        log.record(.initializingReader(percent: 40))
+
+        XCTAssertEqual(log.entries.map(\.label), ["initializingReader", "attestingDevice"])
+    }
+
+    /// The repair publishes these three without a render between them.
+    func testStatesRecordedBackToBackEachAddALine() {
+        var log = TapToPayQALog()
+
+        log.record(.sessionExpired)
+        log.record(.reinitializing)
+        log.record(.fetchingConfig)
+
+        XCTAssertEqual(log.entries.map(\.label), ["fetchingConfig", "reinitializing", "sessionExpired"])
+    }
+
+    func testAProgressUpdateAfterClearAddsNoLine() {
+        var log = TapToPayQALog()
+        log.record(.initializingReader(percent: 10))
+
+        log.clear()
+        log.record(.initializingReader(percent: 40))
+
+        XCTAssertTrue(log.entries.isEmpty)
+    }
+
     func testTheNewestLineComesFirst() {
         var log = TapToPayQALog()
 

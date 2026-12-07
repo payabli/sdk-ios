@@ -4,15 +4,20 @@ import os
 import PayabliSDKTapToPay
 
 /// A screen's grip on the card reader. A screen drives the terminal through these calls and reads its
-/// state as ``TapToPaySessionStatus``.
+/// state as ``TapToPaySessionStatus``, and the SDK's own states only through ``sessionStateChanges``.
 @MainActor
 final class TapToPayTerminal: ObservableObject {
     /// Where the reader has got to. Republished from the SDK's own state, mapped
     /// on the way out.
     @Published private(set) var status: TapToPaySessionStatus
 
-    /// The SDK's own name for the session state's case, without its payload.
-    @Published private(set) var stateName: String
+    /// Each session state the SDK publishes after a subscriber attaches, one value per
+    /// change; the state current at that moment is not sent. For the screen's Log, which
+    /// names the SDK's own cases.
+    ///
+    /// A publisher rather than a published property: the SDK can publish two states
+    /// before the screen next renders, and a property would show only the second.
+    let sessionStateChanges: AnyPublisher<PayabliTTPSessionState, Never>
 
     /// How far the reader has got configuring, from 0 to 100, or `nil` when it
     /// has not reported.
@@ -26,21 +31,13 @@ final class TapToPayTerminal: ObservableObject {
     init(_ terminal: PayabliTTP) {
         self.terminal = terminal
         status = TapToPaySessionStatus(terminal.sessionState)
-        stateName = TapToPaySessionStatus.caseName(of: terminal.sessionState)
+        sessionStateChanges = terminal.$sessionState.dropFirst().eraseToAnyPublisher()
         // This object holds the subscriptions, so they hold it weakly.
         terminal.$sessionState
             .map(TapToPaySessionStatus.init)
             .removeDuplicates()
             .sink { [weak self] status in
                 self?.status = status
-            }
-            .store(in: &forwarding)
-
-        terminal.$sessionState
-            .map(TapToPaySessionStatus.caseName(of:))
-            .removeDuplicates()
-            .sink { [weak self] name in
-                self?.stateName = name
             }
             .store(in: &forwarding)
 
