@@ -1,3 +1,4 @@
+import Combine
 import PayabliSDKTapToPay
 import XCTest
 
@@ -39,15 +40,46 @@ final class TapToPayQALogTests: XCTestCase {
         XCTAssertEqual(log.entries.map(\.label), ["initializingReader", "attestingDevice"])
     }
 
-    /// The repair publishes these three without a render between them.
-    func testStatesRecordedBackToBackEachAddALine() {
-        var log = TapToPayQALog()
+    @MainActor
+    func testTheStateTheSessionIsAlreadyInAddsNoLine() {
+        let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.ready)
 
-        log.record(.sessionExpired)
-        log.record(.reinitializing)
-        log.record(.fetchingConfig)
+        let recorder = TapToPayQALogRecorder(states: states)
 
-        XCTAssertEqual(log.entries.map(\.label), ["fetchingConfig", "reinitializing", "sessionExpired"])
+        XCTAssertTrue(recorder.entries.isEmpty)
+    }
+
+    /// The repair publishes `reinitializing` and `fetchingConfig` without a render between them.
+    @MainActor
+    func testEachStatePublishedBackToBackAddsALine() {
+        let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.sessionExpired)
+        let recorder = TapToPayQALogRecorder(states: states)
+
+        states.send(.reinitializing)
+        states.send(.fetchingConfig)
+
+        XCTAssertEqual(recorder.entries.map(\.label), ["fetchingConfig", "reinitializing"])
+    }
+
+    @MainActor
+    func testProgressOfTheStateTheSessionIsAlreadyInAddsNoLine() {
+        let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.initializingReader(percent: 10))
+        let recorder = TapToPayQALogRecorder(states: states)
+
+        states.send(.initializingReader(percent: 40))
+
+        XCTAssertTrue(recorder.entries.isEmpty)
+    }
+
+    @MainActor
+    func testAStepsLineAndAStateShareTheLog() {
+        let states = CurrentValueSubject<PayabliTTPSessionState, Never>(.idle)
+        let recorder = TapToPayQALogRecorder(states: states)
+
+        states.send(.attestingDevice)
+        recorder.add("enable failed · code=3002")
+
+        XCTAssertEqual(recorder.entries.map(\.label), ["enable failed · code=3002", "attestingDevice"])
     }
 
     func testAProgressUpdateAfterClearAddsNoLine() {

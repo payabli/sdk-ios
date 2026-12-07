@@ -19,7 +19,7 @@ struct PaymentTapToPayQAView: View {
     @State private var activationPlan = PendingActivationPlan()
     @State private var chargeMessage = ""
     @State private var closeTransId = ""
-    @State private var log = TapToPayQALog()
+    @StateObject private var log: TapToPayQALogRecorder
     @State private var isActivationPresented = false
     @State private var isActivationHelpPresented = false
     @State private var activationOutcome = TapToPayActivationOutcome.none
@@ -32,6 +32,11 @@ struct PaymentTapToPayQAView: View {
     private enum Field: Hashable {
         case amount
         case activationCode
+    }
+
+    init(terminal: TapToPayTerminal) {
+        self.terminal = terminal
+        _log = StateObject(wrappedValue: TapToPayQALogRecorder(states: terminal.sessionStates))
     }
 
     var body: some View {
@@ -53,7 +58,6 @@ struct PaymentTapToPayQAView: View {
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
             .sheet(isPresented: $isActivationPresented, onDismiss: clearActivationSheet) { activationSheet }
-            .onReceive(terminal.sessionStateChanges) { state in log.record(state) }
             .onChange(of: terminal.status) { _ in actOnPendingActivation(.sessionChanged) }
             // A session that reached pending activation during another operation is acted on once that ends.
             .onChange(of: isWorking) { _ in actOnPendingActivation(.operationEnded) }
