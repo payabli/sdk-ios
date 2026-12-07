@@ -165,6 +165,7 @@ extension TapToPaySessionStatus {
         case .failed: "failed"
         case .pendingTerms: "pendingTerms"
         case .charging: "charging"
+        @unknown default: "state(\(state.code.rawValue))"
         }
     }
 }
