@@ -12,6 +12,11 @@
     XCTAssertEqual(error.code, PayabliErrorTypeCodeContactlessDisabled);
 }
 
+- (void)testAMerchantCredentialsRefusalIsComparedAgainstItsNamedCase {
+    NSError *error = [NSError errorWithDomain:@"com.payabli.ttp" code:3038 userInfo:nil];
+    XCTAssertEqual(error.code, PayabliErrorTypeCodeMerchantCredentialsRefused);
+}
+
 - (void)testAHostSwitchesOnNamedCases {
     NSString *remedy;
     switch ((PayabliErrorTypeCode)1002) {

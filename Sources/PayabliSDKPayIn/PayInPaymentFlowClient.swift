@@ -354,7 +354,8 @@ final class PayInPaymentFlowClient: Sendable {
              .readerUnavailable, .readerSessionExpired, .paymentNotOpened, .cardDeclined, .activationCodeMalformed,
              .activationCodeIncorrect, .activationCodeExpired, .activationAttemptsExhausted, .activationCodeNotIssued,
              .deviceNotPending, .terminalNotReady, .tooManyOpenCharges, .deviceIdentityUnavailable,
-             .paymentNotTaken, .transactionNotFound, .retryNotSamePayment, .paymentReferenceOpen, .contactlessDisabled:
+             .paymentNotTaken, .transactionNotFound, .retryNotSamePayment, .paymentReferenceOpen, .contactlessDisabled,
+             .merchantCredentialsRefused:
             return false
         }
     }

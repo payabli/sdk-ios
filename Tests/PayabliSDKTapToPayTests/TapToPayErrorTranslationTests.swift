@@ -190,7 +190,8 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         ]
         let notProducedYet: Set<PayabliErrorType> = [
             .deviceServicesOutdated, // a Google Play cause, which this platform never raises
-            .contactlessDisabled // an iPhone has no switch for its contactless radio
+            .contactlessDisabled, // an iPhone has no switch for its contactless radio
+            .merchantCredentialsRefused // declared ahead of the charge that raises it
         ]
         let produced = fromTheTable.union(fromActivation).union(raisedDirectly)
         for type in PayabliErrorType.allCases where (3001 ... 3999).contains(type.number) {

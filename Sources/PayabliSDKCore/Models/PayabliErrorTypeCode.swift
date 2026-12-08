@@ -64,4 +64,5 @@ import Foundation
     case chargeNotFinished = 3034
     case paymentNotTaken = 3035
     case contactlessDisabled = 3036
+    case merchantCredentialsRefused = 3038
 }
