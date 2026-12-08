@@ -26,6 +26,8 @@ enum NoRecordRefusal {
 
     private static let codes: [String: NoRecordRefusal] = ["E9070": .notFound, "E9071": .merchantRefused]
 
+    /// Reads a close's refusal by its code, and fails for any code that is not a no-record one.
+    ///
     /// - Parameter error: what a close failed with.
     init?(_ error: Error) {
         guard let code = (error as? any PayabliError)?.rawCode, let refusal = Self.codes[code] else { return nil }
