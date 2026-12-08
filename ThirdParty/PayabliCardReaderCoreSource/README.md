@@ -55,6 +55,11 @@ GitHub metadata — not needed for our use case.
 | Tag | `1.0.8` |
 | Vendored at | (see `git log` for `ThirdParty/PayabliCardReaderCoreSource/`) |
 
+Upstream declares iOS 18.0 from 1.0.8, up from 16.7 at 1.0.7. This SDK runs the
+reader from iOS 16.7. The package builds at its own floor, so the compiler refuses any
+call to API newer than 16.7 that has no `@available` guard. Fiserv has not confirmed
+1.0.8 on iOS 16.7 through 17.x.
+
 ## Refreshing from upstream
 
 **A refresh is a merge, never an overwrite.** These copies carry changes of our
