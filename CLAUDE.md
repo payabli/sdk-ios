@@ -134,7 +134,10 @@ channel, so an app that never accepts card-present never links the certified car
   and never invalidates it, which keeps every session allocated until the app
   exits. The fourth is the `pathMonitor.cancel()` in
   `FiservTTPCardReader.finalize()`: upstream starts a network monitor with each
-  reader and never stops it, and a started monitor outlives its reader. Read
+  reader and never stops it, and a started monitor outlives its reader. The
+  fifth is the same `pathMonitor.cancel()` in a `deinit` on
+  `FiservTTPCardReader`, because nothing calls `finalize()` when a host drops
+  its facade. Read
   `ThirdParty/PayabliCardReaderCoreSource/README.md` first: a refresh from
   upstream is a merge, never an overwrite, and treating it as one drops these
   silently.

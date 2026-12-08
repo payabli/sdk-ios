@@ -178,6 +178,12 @@ package class FiservTTPCardReader {
         }
         self.pathMonitor.start(queue: self.pathMonitorQueue)
     }
+
+    deinit {
+        // A started monitor outlives its owner until it is cancelled, and
+        // `finalize()` is not called on every path that drops a reader.
+        self.pathMonitor.cancel()
+    }
     
     // MARK: - Transaction Serialization
     //

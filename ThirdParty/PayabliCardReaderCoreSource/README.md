@@ -75,6 +75,8 @@ that session, and a session that is never invalidated stays allocated until the 
 `FiservTTPCardReader.finalize()` keeps the `pathMonitor.cancel()` call before it
 finalizes the reader. Upstream 1.0.8 starts that network monitor when the reader is
 created and never stops it, and a started monitor stays alive after its reader is released.
+`FiservTTPCardReader` also keeps the `deinit` that makes the same call, because a reader
+can be released without `finalize()`, as when a host drops its facade.
 
 `Scripts/refresh_vendored_ttp.sh`, which earlier versions of this file
 described, does not exist. It was specified as an `rsync` of the 5 files, which
