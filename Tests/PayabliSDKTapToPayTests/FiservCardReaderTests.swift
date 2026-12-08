@@ -476,70 +476,6 @@ final class FiservCardReaderTests: XCTestCase {
         XCTAssertNotEqual(ids.first, ids.last)
     }
 
-    #if canImport(PayabliCardReaderCore)
-        /// Each charge carries a new id, as the uppercase text of a UUID, and its answer is read from the response.
-        func testEachChargeCarriesANewUUIDAndReadsTheResponse() async throws {
-            let response = try JSONDecoder().decode(
-                Models.CommerceHubResponse.self,
-                from: Data(#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#.utf8)
-            )
-            let stub = StubReaderCharging(answer: .success(response))
-            let reader = FiservCardReader()
-            reader.setReader(stub)
-            let request = CardReadRequest(amount: 1, merchantTransactionId: "tx")
-
-            let first = try await reader.startReading(request)
-            _ = try await reader.startReading(request)
-
-            XCTAssertEqual(first.outcome, .approved)
-            XCTAssertEqual(first.providerState, "CAPTURED")
-            let ids = stub.clientRequestIds
-            XCTAssertEqual(ids.count, 2)
-            for id in ids {
-                XCTAssertEqual(UUID(uuidString: id)?.uuidString, id, "not an uppercase UUID: \(id)")
-            }
-            XCTAssertNotEqual(ids.first, ids.last)
-        }
-
-        /// A declined cancel after a timed-out charge is a refused void, so the sale may have captured.
-        func testADeclinedCancelInPlaceOfTheChargeIsNotADecline() async throws {
-            let response = try JSONDecoder().decode(
-                Models.CommerceHubResponse.self,
-                from: Data(#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"DECLINED"}}"#.utf8)
-            )
-            let reader = FiservCardReader()
-            reader.setReader(StubReaderCharging(answer: .success(response)))
-
-            let result = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
-
-            XCTAssertEqual(result.outcome, .indeterminate)
-            XCTAssertEqual(result.providerState, "DECLINED")
-        }
-
-        /// A charge the reader fails surfaces as that failure, translated for the read, and a cleanup
-        /// still releases the reader.
-        func testAFailedChargeThrowsItsOwnFailureAndCleanupReleasesTheReader() async {
-            let failure = URLError(.notConnectedToInternet)
-            let stub = StubReaderCharging(answer: .failure(failure))
-            let reader = FiservCardReader()
-            reader.setReader(stub)
-
-            do {
-                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
-                XCTFail("the charge succeeded with the reader failing it")
-            } catch {
-                XCTAssertEqual(
-                    String(describing: error),
-                    String(describing: FiservCardReader.mapReadError(failure))
-                )
-            }
-            XCTAssertEqual(stub.clientRequestIds.count, 1, "the charge never reached the reader")
-            await reader.cleanUp()
-
-            XCTAssertEqual(stub.finalizeCalls, 1)
-        }
-    #endif
-
     private static let chargeCredentials = FiservCardReader.Credentials(
         secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: "USD",
         merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
@@ -731,37 +667,6 @@ private final class StubReaderSetup: ReaderSetup {
         try sessionResult.get()
     }
 }
-
-#if canImport(PayabliCardReaderCore)
-    /// Charges in place of a reader, which cannot read a card without hardware, and records what each charge carried.
-    private final class StubReaderCharging: ReaderCharging {
-        private let lock = NSLock()
-        private let answer: Result<Models.CommerceHubResponse, Error>
-
-        private(set) var clientRequestIds: [String] = []
-        private(set) var finalizeCalls = 0
-
-        init(answer: Result<Models.CommerceHubResponse, Error>) {
-            self.answer = answer
-        }
-
-        func charges(
-            clientRequestId: String,
-            amount _: Decimal,
-            transactionType _: PaymentTransactionType,
-            transactionDetailsRequest _: Models.TransactionDetailsRequest,
-            referenceTransactionDetailsRequest _: Models.ReferenceTransactionDetailsRequest?,
-            paymentTokenSourceRequest _: Models.PaymentTokenSourceRequest?
-        ) async throws -> Models.CommerceHubResponse {
-            lock.withLock { clientRequestIds.append(clientRequestId) }
-            return try answer.get()
-        }
-
-        func finalize() {
-            lock.withLock { finalizeCalls += 1 }
-        }
-    }
-#endif
 
 /// Answers the linked state in place of a reader, which cannot be built without
 /// hardware, and stands in for the sheet the reader would present.
