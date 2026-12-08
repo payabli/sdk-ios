@@ -8,7 +8,10 @@ import XCTest
 final class PayInSheetCloseOnDeviceTests: XCTestCase {
     func testAnInlineFormShownAsTheHostClosesTheSheetDrawsTheFlowWhileTheSheetCloses() throws {
         let payIn = try PayabliPayIn(session: PayabliSession(
-            config: PayabliConfig(entryPoint: "devicetests", environment: .sandbox, tokenProvider: { "t" })
+            config: PayabliConfig(entryPoint: "devicetests", environment: .sandbox, tokenProvider: { "t" }),
+            wiring: .production,
+            sink: SdkStateSink(),
+            predecessor: nil
         ))
         var secondForms = 0
         payIn.formLease.secondFormFound = { secondForms += 1 }
