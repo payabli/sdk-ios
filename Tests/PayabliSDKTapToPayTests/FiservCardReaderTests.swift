@@ -456,6 +456,70 @@ final class FiservCardReaderTests: XCTestCase {
         return reader
     }
 
+    /// Each session token request carries a new id, as the uppercase text of a UUID.
+    func testEachPrepareRequestsTheTokenWithANewUUID() async throws {
+        let stub = StubReaderSetup(linked: true)
+        let reader = preparedReader(stub)
+
+        try await reader.prepareReader { _ in }
+        reader.setCredentials(Self.chargeCredentials)
+        try await reader.prepareReader { _ in }
+
+        let ids = stub.tokenRequestIds
+        XCTAssertEqual(ids.count, 2)
+        for id in ids {
+            XCTAssertEqual(UUID(uuidString: id)?.uuidString, id, "not an uppercase UUID: \(id)")
+        }
+        XCTAssertNotEqual(ids.first, ids.last)
+    }
+
+    #if canImport(PayabliCardReaderCore)
+        /// Each charge carries a new id, as the uppercase text of a UUID, and its answer is read from the response.
+        func testEachChargeCarriesANewUUIDAndReadsTheResponse() async throws {
+            let response = try JSONDecoder().decode(
+                Models.CommerceHubResponse.self,
+                from: Data(#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#.utf8)
+            )
+            let stub = StubReaderCharging(answer: .success(response))
+            let reader = FiservCardReader()
+            reader.setReader(stub)
+            let request = CardReadRequest(amount: 1, merchantTransactionId: "tx")
+
+            let first = try await reader.startReading(request)
+            _ = try await reader.startReading(request)
+
+            XCTAssertEqual(first.outcome, .approved)
+            XCTAssertEqual(first.providerState, "CAPTURED")
+            let ids = stub.clientRequestIds
+            XCTAssertEqual(ids.count, 2)
+            for id in ids {
+                XCTAssertEqual(UUID(uuidString: id)?.uuidString, id, "not an uppercase UUID: \(id)")
+            }
+            XCTAssertNotEqual(ids.first, ids.last)
+        }
+
+        /// A charge the reader fails is the read's failure, and the reader is still released by a cleanup.
+        func testAFailedChargeThrowsAndCleanupReleasesTheReader() async {
+            let stub = StubReaderCharging(answer: .failure(URLError(.notConnectedToInternet)))
+            let reader = FiservCardReader()
+            reader.setReader(stub)
+
+            do {
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+                XCTFail("the charge succeeded with the reader failing it")
+            } catch {}
+            await reader.cleanUp()
+
+            XCTAssertEqual(stub.finalizeCalls, 1)
+        }
+    #endif
+
+    private static let chargeCredentials = FiservCardReader.Credentials(
+        secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: "USD",
+        merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+        merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+    )
+
     /// The terms case: the platform refuses to open a session and the merchant is not linked.
     ///
     /// The reader has to survive it. It holds the session token presenting the sheet needs, so
@@ -598,6 +662,7 @@ private final class StubReaderSetup: ReaderSetup {
 
     private(set) var initializeSessionCalls = 0
     private(set) var linkAccountCalls = 0
+    private(set) var tokenRequestIds: [String] = []
 
     /// Raised while the session is being opened, which is when a real reader
     /// reports its configuration progress.
@@ -613,7 +678,8 @@ private final class StubReaderSetup: ReaderSetup {
         self.sessionResult = sessionResult
     }
 
-    func requestSessionToken() async throws {
+    func requestSessionToken(clientRequestId: String) async throws {
+        lock.withLock { tokenRequestIds.append(clientRequestId) }
         try tokenResult.get()
     }
 
@@ -639,6 +705,37 @@ private final class StubReaderSetup: ReaderSetup {
         try sessionResult.get()
     }
 }
+
+#if canImport(PayabliCardReaderCore)
+    /// Charges in place of a reader, which cannot read a card without hardware, and records what each charge carried.
+    private final class StubReaderCharging: ReaderCharging {
+        private let lock = NSLock()
+        private let answer: Result<Models.CommerceHubResponse, Error>
+
+        private(set) var clientRequestIds: [String] = []
+        private(set) var finalizeCalls = 0
+
+        init(answer: Result<Models.CommerceHubResponse, Error>) {
+            self.answer = answer
+        }
+
+        func charges(
+            clientRequestId: String,
+            amount _: Decimal,
+            transactionType _: PaymentTransactionType,
+            transactionDetailsRequest _: Models.TransactionDetailsRequest,
+            referenceTransactionDetailsRequest _: Models.ReferenceTransactionDetailsRequest?,
+            paymentTokenSourceRequest _: Models.PaymentTokenSourceRequest?
+        ) async throws -> Models.CommerceHubResponse {
+            lock.withLock { clientRequestIds.append(clientRequestId) }
+            return try answer.get()
+        }
+
+        func finalize() {
+            lock.withLock { finalizeCalls += 1 }
+        }
+    }
+#endif
 
 /// Answers the linked state in place of a reader, which cannot be built without
 /// hardware, and stands in for the sheet the reader would present.

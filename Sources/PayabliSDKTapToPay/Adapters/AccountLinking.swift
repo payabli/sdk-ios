@@ -34,10 +34,12 @@ protocol AccountLinking: AnyObject {
 /// and widening that seam would make every terms test answer setup calls it never makes.
 ///
 /// A test supplies its own, because `isAccountLinked()` reaches `PaymentCardReader` and a
-/// simulator has none. The session token is not the wall: `requestSessionToken()` is an ordinary
-/// `URLSession` call and answers a stub.
+/// simulator has none.
 protocol ReaderSetup: AccountLinking {
-    func requestSessionToken() async throws
+    /// Requests the session token the reader's later processor calls carry.
+    ///
+    /// - Parameter clientRequestId: the id the token request carries and its signature covers.
+    func requestSessionToken(clientRequestId: String) async throws
 
     /// Opens the reader session, reporting what the reader does while it runs.
     ///
@@ -54,10 +56,6 @@ protocol ReaderSetup: AccountLinking {
 
     @available(iOS 16.7, *)
     extension FiservTTPCardReader: ReaderSetup {
-        func requestSessionToken() async throws {
-            try await requestSessionToken(clientRequestId: UUID().uuidString)
-        }
-
         /// The fourth speaks the platform's event vocabulary, so it is converted
         /// here. This is the boundary the rest of the SDK is kept behind.
         ///
