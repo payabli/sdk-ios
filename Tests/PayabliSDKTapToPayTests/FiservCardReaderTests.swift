@@ -45,9 +45,12 @@ final class FiservCardReaderTests: XCTestCase {
         /// What `startReading` returns for a response the reader handed back, declined or neither included.
         func testTheReadResultCarriesTheGatewaysOutcomeAndState() throws {
             let cases: [(String, CardReadOutcome, String?)] = [
-                (#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#, .approved, "CAPTURED"),
-                (#"{"gatewayResponse":{"transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
-                (#"{"gatewayResponse":{"transactionState":"WAITING"}}"#, .indeterminate, "WAITING"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#, .approved, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"charge","transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"WAITING"}}"#, .indeterminate, "WAITING"),
+                (#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#, .indeterminate, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"VOID","transactionState":"DECLINED"}}"#, .indeterminate, "DECLINED"),
                 (#"{"source":{"brand":"VISA"}}"#, .indeterminate, nil),
                 (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"DECLINED"}}"#, .indeterminate, "DECLINED"),
                 (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"CAPTURED"}}"#, .indeterminate, "CAPTURED"),

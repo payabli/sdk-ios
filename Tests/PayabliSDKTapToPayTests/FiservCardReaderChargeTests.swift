@@ -10,7 +10,7 @@ import XCTest
         func testEachChargeCarriesANewUUIDAndReadsTheResponse() async throws {
             let response = try JSONDecoder().decode(
                 Models.CommerceHubResponse.self,
-                from: Data(#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#.utf8)
+                from: Data(#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#.utf8)
             )
             let stub = StubReaderCharging(answer: .success(response))
             let reader = FiservCardReader()
