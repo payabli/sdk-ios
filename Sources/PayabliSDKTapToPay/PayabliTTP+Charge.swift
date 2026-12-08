@@ -7,7 +7,51 @@ import PayabliSDKCore
 /// sees the failure reason without re-reading logs.
 private enum TTPUpdateOutcome {
     case succeeded
-    case failed(reason: String, retryAfter: TimeInterval?, processorHasNoRecord: Bool, httpStatus: Int?, rawCode: String?)
+    case failed(
+        reason: String,
+        retryAfter: TimeInterval?,
+        noRecord: NoRecordRefusal?,
+        httpStatus: Int?,
+        rawCode: String?,
+        detail: String?
+    )
+}
+
+/// A close refused because the processor holds no record of the payment, read from the code alone.
+enum NoRecordRefusal {
+    /// The processor has no record of the payment.
+    case notFound
+    /// The processor refused the merchant's account.
+    case merchantRefused
+
+    private static let codes: [String: NoRecordRefusal] = ["E9070": .notFound, "E9071": .merchantRefused]
+
+    /// - Parameter error: what a close failed with.
+    init?(_ error: Error) {
+        guard let code = (error as? any PayabliError)?.rawCode, let refusal = Self.codes[code] else { return nil }
+        self = refusal
+    }
+
+    /// The failure a charge reports when this refusal closes its failed read: the card was not charged.
+    ///
+    /// - Parameter paymentTransId: the payment the close was for.
+    /// - Parameter httpStatus: the close's status.
+    /// - Parameter rawCode: the code the close was refused with.
+    /// - Parameter detail: the service's words on the refusal.
+    /// - Returns: the payment not taken, or the merchant's account refused.
+    func failure(paymentTransId: String, httpStatus: Int?, rawCode: String?, detail: String?) -> PayabliTTPError {
+        switch self {
+        case .notFound:
+            .paymentNotTaken(paymentTransId: paymentTransId, httpStatus: httpStatus, rawCode: rawCode, detail: detail)
+        case .merchantRefused:
+            .merchantCredentialsRefused(
+                paymentTransId: paymentTransId,
+                httpStatus: httpStatus,
+                rawCode: rawCode,
+                detail: detail
+            )
+        }
+    }
 }
 
 @available(iOS 16.7, *)
@@ -250,7 +294,7 @@ extension PayabliTTP {
             // A close that lands keeps the key: the tap's answer is unknown. The processor holding no record of the
             // payment says nothing was captured, and so does a read that never reached a card, whatever the close
             // answers.
-            if case .failed(_, _, processorHasNoRecord: true, _, _) = close {
+            if case .failed(_, _, noRecord: .some, _, _, _) = close {
                 settleFresh(reservation)
                 if touchedNoCard {
                     logger.info("[charge] the close found no record of a payment whose read never reached a card")
@@ -269,10 +313,10 @@ extension PayabliTTP {
             // The no-record close says this charge took nothing, so it replaces the read's failure — but only
             // where this run minted the key: a resent key names an earlier charge, which it cannot settle. A read
             // that never reached a card keeps its 3017, which already says nothing was taken.
-            if case let .failed(_, _, processorHasNoRecord: true, httpStatus, rawCode) = close, !reservation.reused,
+            if case let .failed(_, _, noRecord?, httpStatus, rawCode, detail) = close, !reservation.reused,
                !touchedNoCard
             {
-                throw PayabliTTPError.paymentNotTaken(paymentTransId: paymentTransId, httpStatus: httpStatus, rawCode: rawCode)
+                throw noRecord.failure(paymentTransId: paymentTransId, httpStatus: httpStatus, rawCode: rawCode, detail: detail)
             }
             throw failure
         }
@@ -335,15 +379,6 @@ extension PayabliTTP {
         return true
     }
 
-    private static let processorHasNoRecord = "Unable to locate the transaction with the payment processor"
-
-    /// - Parameter error: what a close failed with.
-    /// - Returns: whether it is the service's refusal saying the processor holds no record of the payment.
-    static func saysTheProcessorHasNoRecord(_ error: Error) -> Bool {
-        guard let refusal = error as? any PayabliError, refusal.type == .validation else { return false }
-        return refusal.detail == processorHasNoRecord
-    }
-
     /// Step 3 — the update, sent whatever the processor answered, with the payment held until it lands. Only an
     /// approval is a payment, and a refusal stays a refusal even when the update then fails.
     ///
@@ -387,7 +422,7 @@ extension PayabliTTP {
             return TransactionResult(paymentTransId: paymentTransId)
         case .succeeded:
             throw PayabliTTPError.outcomeUnknown(paymentTransId: paymentTransId, processorState: readResult.providerState)
-        case let .failed(reason, retryAfter, _, httpStatus, rawCode):
+        case let .failed(reason, retryAfter, _, httpStatus, rawCode, _):
             throw PayabliTTPError.updateFailed(
                 reason: reason,
                 paymentTransId: paymentTransId,
@@ -596,33 +631,34 @@ extension PayabliTTP {
                 self.reports.closeSucceeded(.charge, after: clock.now - start)
                 return .succeeded
             } catch {
-                let processorHasNoRecord = Self.saysTheProcessorHasNoRecord(error)
+                let noRecord = NoRecordRefusal(error)
                 self.reports.closeFailed(
                     error,
                     origin: .charge,
-                    capture: capture(processorHasNoRecord),
-                    processorHasNoRecord: processorHasNoRecord,
+                    capture: capture(noRecord != nil),
+                    processorHasNoRecord: noRecord != nil,
                     type: .paymentNotClosed,
                     after: clock.now - start
                 )
-                return Self.outcome(of: error, processorHasNoRecord: processorHasNoRecord)
+                return Self.outcome(of: error, noRecord: noRecord)
             }
         }.value
     }
 
     /// - Parameter error: what a close failed with.
-    /// - Parameter processorHasNoRecord: whether the refusal says the processor holds no record of the payment.
+    /// - Parameter noRecord: the refusal saying the processor holds no record of the payment, if it is one.
     /// - Returns: the close's failure, with its reason, wait and answer.
-    private static func outcome(of error: Error, processorHasNoRecord: Bool) -> TTPUpdateOutcome {
+    private static func outcome(of error: Error, noRecord: NoRecordRefusal?) -> TTPUpdateOutcome {
         // The caller still gets this surface's vocabulary, so the outcome reads the same whatever
         // layer underneath produced the failure.
         let answer = TapToPayErrorTranslation.answer(of: error)
         return .failed(
             reason: error.localizedDescription,
             retryAfter: (error as? PayabliRetryAfter)?.retryAfter,
-            processorHasNoRecord: processorHasNoRecord,
+            noRecord: noRecord,
             httpStatus: answer.httpStatus,
-            rawCode: answer.rawCode
+            rawCode: answer.rawCode,
+            detail: (error as? any PayabliError)?.detail
         )
     }
 

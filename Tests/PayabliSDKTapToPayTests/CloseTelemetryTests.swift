@@ -11,7 +11,6 @@ final class CloseTelemetryTests: XCTestCase {
     private static let wire = CloseWire()
     private static let opened = "TXN-OPENED"
     private static let sale = PayabliTTPPaymentDetails(amount: 1, currency: .usd)
-    private static let processorHasNoRecord = "Unable to locate the transaction with the payment processor"
     private static let failedKeys: Set<String> = [
         "outcome", "code", "duration_ms", "error_number", "failure_type", "origin", "capture", "http_status", "reason"
     ]
@@ -90,7 +89,7 @@ final class CloseTelemetryTests: XCTestCase {
 
     func testAFailedReadsCloseTheProcessorHasNoRecordOfReportsTheReasonAndNothingCharged() async throws {
         let (terminal, transport) = try await makeReadyTerminal(readFailure: PayabliTTPError.nfcFailed(reason: "tap failed"))
-        Self.wire.script(updates: [400], detail: Self.processorHasNoRecord)
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
 
@@ -102,10 +101,23 @@ final class CloseTelemetryTests: XCTestCase {
         XCTAssertEqual(failed.properties["http_status"], "400")
     }
 
+    func testAFailedReadsCloseRefusedForTheMerchantReportsTheSameReasonAndNothingCharged() async throws {
+        let (terminal, transport) = try await makeReadyTerminal(readFailure: PayabliTTPError.nfcFailed(reason: "tap failed"))
+        Self.wire.script(updates: [400], refusal: "E9071", detail: "Reworded for E9071")
+
+        let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
+
+        let failed = try await oneFailure(terminal, transport)
+        XCTAssertEqual(told?.type, .merchantCredentialsRefused, "the fixture itself is broken if this fails")
+        XCTAssertEqual(failed.properties["reason"], "processor_no_record")
+        XCTAssertEqual(failed.properties["code"], "E9071")
+        XCTAssertEqual(failed.properties["capture"], "not_charged")
+    }
+
     func testARetryResendingItsKeyWhoseCloseTheProcessorHasNoRecordOfReportsItUnknown() async throws {
         let (terminal, transport) = try await makeReadyTerminal(readFailure: PayabliTTPError.nfcFailed(reason: "tap failed"))
         _ = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
-        Self.wire.script(updates: [400], detail: Self.processorHasNoRecord)
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale, attempt: .retry) }
 

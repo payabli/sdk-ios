@@ -134,7 +134,7 @@ enum TapToPayErrorTranslation {
     ///
     /// - Parameter error: the failure whose catalog entry is chosen.
     /// - Returns: the catalog type a host receives the failure as.
-    static func catalogType(of error: PayabliTTPError) -> PayabliErrorType {
+    static func catalogType(of error: PayabliTTPError) -> PayabliErrorType { // swiftlint:disable:this function_body_length
         switch error {
         case .notInitialized:
             return .sessionNotInitialized
@@ -194,6 +194,8 @@ enum TapToPayErrorTranslation {
             return type
         case .paymentNotTaken:
             return .paymentNotTaken
+        case .merchantCredentialsRefused:
+            return .merchantCredentialsRefused
         }
     }
 
@@ -249,9 +251,12 @@ enum TapToPayErrorTranslation {
              let .nfcFailed(reason, _),
              let .updateFailed(reason, _, _, _, _, _):
             reason
+        case let .paymentNotTaken(_, _, _, detail),
+             let .merchantCredentialsRefused(_, _, _, detail):
+            detail
         case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .tokenExpired,
              .termsNotAccepted, .readerOSVersionNotSupported, .readerHardwareUnsupported,
-             .cardPresentNotEnabled, .activationCodeMalformed, .cardDeclined, .outcomeUnknown, .paymentNotTaken,
+             .cardPresentNotEnabled, .activationCodeMalformed, .cardDeclined, .outcomeUnknown,
              .readerCredentialsUnusable, .readerSessionExpired, .openingOutcomeUnknown:
             nil
         }
