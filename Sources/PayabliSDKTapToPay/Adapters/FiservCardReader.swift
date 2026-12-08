@@ -482,16 +482,22 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
+        /// Reads the reader's answer to a charge. A cancel's answer, which the reader returns after the charge
+        /// timed out, names no outcome for the charge whatever its state: a declined cancel is a refused void.
+        ///
+        /// - Parameter response: the reader's answer, the charge's or its cancel's.
+        /// - Returns: the read result, with the response forwarded as it came.
         static func readResult(from response: Models.CommerceHubResponse) throws -> CardReadResult {
             let responseJSON = try encode(response)
             let state = response.gatewayResponse?.transactionState
+            let isCancel = response.gatewayResponse?.transactionType?.uppercased() == "CANCEL"
             return CardReadResult(
                 provider: providerId,
                 encryptedPayload: Data(),
                 cardNetwork: extractCardNetwork(from: responseJSON),
                 providerMetadata: [:],
                 providerResponseJSON: responseJSON,
-                outcome: outcome(ofGatewayState: state),
+                outcome: isCancel ? .indeterminate : outcome(ofGatewayState: state),
                 providerState: state
             )
         }

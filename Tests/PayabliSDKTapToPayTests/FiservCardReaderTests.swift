@@ -48,7 +48,10 @@ final class FiservCardReaderTests: XCTestCase {
                 (#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#, .approved, "CAPTURED"),
                 (#"{"gatewayResponse":{"transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
                 (#"{"gatewayResponse":{"transactionState":"WAITING"}}"#, .indeterminate, "WAITING"),
-                (#"{"source":{"brand":"VISA"}}"#, .indeterminate, nil)
+                (#"{"source":{"brand":"VISA"}}"#, .indeterminate, nil),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"DECLINED"}}"#, .indeterminate, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"CAPTURED"}}"#, .indeterminate, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"VOIDED"}}"#, .indeterminate, "VOIDED")
             ]
             for (json, outcome, state) in cases {
                 let response = try JSONDecoder().decode(Models.CommerceHubResponse.self, from: Data(json.utf8))
@@ -496,6 +499,21 @@ final class FiservCardReaderTests: XCTestCase {
                 XCTAssertEqual(UUID(uuidString: id)?.uuidString, id, "not an uppercase UUID: \(id)")
             }
             XCTAssertNotEqual(ids.first, ids.last)
+        }
+
+        /// A declined cancel after a timed-out charge is a refused void, so the sale may have captured.
+        func testADeclinedCancelInPlaceOfTheChargeIsNotADecline() async throws {
+            let response = try JSONDecoder().decode(
+                Models.CommerceHubResponse.self,
+                from: Data(#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"DECLINED"}}"#.utf8)
+            )
+            let reader = FiservCardReader()
+            reader.setReader(StubReaderCharging(answer: .success(response)))
+
+            let result = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+
+            XCTAssertEqual(result.outcome, .indeterminate)
+            XCTAssertEqual(result.providerState, "DECLINED")
         }
 
         /// A charge the reader fails surfaces as that failure, translated for the read, and a cleanup
