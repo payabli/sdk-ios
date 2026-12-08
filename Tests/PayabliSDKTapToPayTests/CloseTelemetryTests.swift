@@ -235,6 +235,29 @@ final class CloseTelemetryTests: XCTestCase {
         XCTAssertEqual(failed.properties["code"], "E9001")
     }
 
+    func testARetrysCloseRefusedWithANoRecordCodeReportsTheReasonAndTheCode() async throws {
+        let cases: [(refusal: String?, detail: String, reason: String?)] = [
+            ("E9070", "Reworded for E9070", "processor_no_record"),
+            ("E9071", "Reworded for E9071", "processor_no_record"),
+            (nil, "Unable to locate the transaction with the payment processor", nil)
+        ]
+        for scripted in cases {
+            let (terminal, transport) = try await makeReadyTerminal()
+            Self.wire.script(updates: [400], refusal: scripted.refusal, detail: scripted.detail)
+
+            _ = await Self.failure { try await terminal.closeCapturedCharge(paymentTransId: "TXN-EARLIER") }
+
+            let failed = try await oneFailure(terminal, transport)
+            let label = scripted.refusal ?? "no code"
+            XCTAssertEqual(failed.properties["origin"], "retry", label)
+            XCTAssertEqual(failed.properties["http_status"], "400", label)
+            XCTAssertEqual(failed.properties["reason"], scripted.reason, label)
+            if let code = scripted.refusal {
+                XCTAssertEqual(failed.properties["code"], code)
+            }
+        }
+    }
+
     func testAFailedCloseCarriesOnlyItsDeclaredKeysAndNoText() async throws {
         let (terminal, transport) = try await makeReadyTerminal()
         Self.wire.script(updates: [500], refusal: "SENTINEL")
