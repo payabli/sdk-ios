@@ -32,7 +32,7 @@ protocol AccountLinking: AnyObject {
 /// so a terms test answers no setup calls. A test supplies its own, because `isAccountLinked()` reaches
 /// `PaymentCardReader` and a simulator has none.
 protocol ReaderSetup: AccountLinking {
-    /// Requests the session token the reader's later processor calls carry.
+    /// Requests the session token the platform card reader takes to link the account and open its session.
     ///
     /// - Parameter clientRequestId: the id the token request carries and its signature covers.
     func requestSessionToken(clientRequestId: String) async throws
