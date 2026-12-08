@@ -67,6 +67,9 @@ declaration that calls platform API newer than the package floor keeps its
 `FiservTTPServices.sendRequest` keeps the `finishTasksAndInvalidate()` call that
 follows the `URLSession` it builds for each request. Upstream 1.0.8 never invalidates
 that session, and a session that is never invalidated stays allocated until the app exits.
+`FiservTTPCardReader.finalize()` keeps the `pathMonitor.cancel()` call before it
+finalizes the reader. Upstream 1.0.8 starts that network monitor when the reader is
+created and never stops it, and a started monitor stays alive after its reader is released.
 
 `Scripts/refresh_vendored_ttp.sh`, which earlier versions of this file
 described, does not exist. It was specified as an `rsync` of the 5 files, which

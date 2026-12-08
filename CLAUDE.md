@@ -132,7 +132,9 @@ channel, so an app that never accepts card-present never links the certified car
   third is the `finishTasksAndInvalidate()` that follows each request's
   `URLSession` in `FiservTTPServices`: upstream 1.0.8 builds one per request
   and never invalidates it, which keeps every session allocated until the app
-  exits. Read
+  exits. The fourth is the `pathMonitor.cancel()` in
+  `FiservTTPCardReader.finalize()`: upstream starts a network monitor with each
+  reader and never stops it, and a started monitor outlives its reader. Read
   `ThirdParty/PayabliCardReaderCoreSource/README.md` first: a refresh from
   upstream is a merge, never an overwrite, and treating it as one drops these
   silently.

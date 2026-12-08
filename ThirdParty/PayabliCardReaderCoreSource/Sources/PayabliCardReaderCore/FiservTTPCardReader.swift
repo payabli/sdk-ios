@@ -236,6 +236,7 @@ package class FiservTTPCardReader {
     ///
     /// - Important: Never call `finalize()`, this will potentially require an app restart and is provided here for completeness
     package func finalize() {
+        self.pathMonitor.cancel()
         self.fiservTTPReader.finalize()
     }
     
