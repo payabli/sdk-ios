@@ -28,13 +28,9 @@ protocol AccountLinking: AnyObject {
     func linkAccount() async throws
 }
 
-/// The rest of what `prepareReader()` drives, on the same reader instance.
-///
-/// Separate from `AccountLinking` because the terms surface asks only the two questions above,
-/// and widening that seam would make every terms test answer setup calls it never makes.
-///
-/// A test supplies its own, because `isAccountLinked()` reaches `PaymentCardReader` and a
-/// simulator has none.
+/// The rest of what `prepareReader()` drives, on the same reader instance. Kept apart from `AccountLinking`
+/// so a terms test answers no setup calls. A test supplies its own, because `isAccountLinked()` reaches
+/// `PaymentCardReader` and a simulator has none.
 protocol ReaderSetup: AccountLinking {
     /// Requests the session token the reader's later processor calls carry.
     ///
