@@ -345,6 +345,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             let response: Models.CommerceHubResponse
             do {
                 response = try await reader.charges(
+                    clientRequestId: UUID().uuidString,
                     amount: amount,
                     transactionType: .sale,
                     transactionDetailsRequest: details

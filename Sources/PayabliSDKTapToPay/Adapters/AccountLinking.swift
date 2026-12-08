@@ -54,6 +54,10 @@ protocol ReaderSetup: AccountLinking {
 
     @available(iOS 16.7, *)
     extension FiservTTPCardReader: ReaderSetup {
+        func requestSessionToken() async throws {
+            try await requestSessionToken(clientRequestId: UUID().uuidString)
+        }
+
         /// The fourth speaks the platform's event vocabulary, so it is converted
         /// here. This is the boundary the rest of the SDK is kept behind.
         ///

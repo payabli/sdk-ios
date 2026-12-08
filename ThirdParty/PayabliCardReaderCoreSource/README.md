@@ -51,8 +51,8 @@ GitHub metadata — not needed for our use case.
 | Field | Value |
 |---|---|
 | Repo | `github.com/Fiserv/TTPPackage` |
-| Commit | `047dd91` (merge of PR #18 / COM-21492) |
-| Tag | `1.0.7` |
+| Commit | `0253776` (COM-40513) |
+| Tag | `1.0.8` |
 | Vendored at | (see `git log` for `ThirdParty/PayabliCardReaderCoreSource/`) |
 
 ## Refreshing from upstream
