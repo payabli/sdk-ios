@@ -498,16 +498,24 @@ final class FiservCardReaderTests: XCTestCase {
             XCTAssertNotEqual(ids.first, ids.last)
         }
 
-        /// A charge the reader fails is the read's failure, and the reader is still released by a cleanup.
-        func testAFailedChargeThrowsAndCleanupReleasesTheReader() async {
-            let stub = StubReaderCharging(answer: .failure(URLError(.notConnectedToInternet)))
+        /// A charge the reader fails surfaces as that failure, translated for the read, and a cleanup
+        /// still releases the reader.
+        func testAFailedChargeThrowsItsOwnFailureAndCleanupReleasesTheReader() async {
+            let failure = URLError(.notConnectedToInternet)
+            let stub = StubReaderCharging(answer: .failure(failure))
             let reader = FiservCardReader()
             reader.setReader(stub)
 
             do {
                 _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
                 XCTFail("the charge succeeded with the reader failing it")
-            } catch {}
+            } catch {
+                XCTAssertEqual(
+                    String(describing: error),
+                    String(describing: FiservCardReader.mapReadError(failure))
+                )
+            }
+            XCTAssertEqual(stub.clientRequestIds.count, 1, "the charge never reached the reader")
             await reader.cleanUp()
 
             XCTAssertEqual(stub.finalizeCalls, 1)

@@ -26,7 +26,9 @@ import Foundation
             paymentTokenSourceRequest: Models.PaymentTokenSourceRequest?
         ) async throws -> Models.CommerceHubResponse
 
-        /// Releases the reader.
+        /// Ends the reader's session and its event subscription. The adapter calls it only on a reader it is
+        /// discarding, before it builds another or after a cleanup, because the platform allows one card
+        /// reader per process.
         func finalize()
     }
 
