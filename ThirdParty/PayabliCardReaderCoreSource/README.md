@@ -64,6 +64,9 @@ take the upstream changes into ours rather than the other way round. Upstream
 declarations arrive `public`; each one merged in becomes `package`. A
 declaration that calls platform API newer than the package floor keeps its
 `@available` annotation, as `FiservTTPCardReader.isAccountLinked()` does.
+`FiservTTPServices.sendRequest` keeps the `finishTasksAndInvalidate()` call that
+follows the `URLSession` it builds for each request. Upstream 1.0.8 never invalidates
+that session, and a session that is never invalidated stays allocated until the app exits.
 
 `Scripts/refresh_vendored_ttp.sh`, which earlier versions of this file
 described, does not exist. It was specified as an `rsync` of the 5 files, which

@@ -738,6 +738,7 @@ internal class FiservTTPServices {
         configuration.timeoutIntervalForResource = timeout          // Timeout in seconds to receive a response
         configuration.waitsForConnectivity       = false            // Waits for connectivity to become available (or fails immediately)
         let session = URLSession(configuration: configuration)      // Set values
+        defer { session.finishTasksAndInvalidate() }
         // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         
         do {
