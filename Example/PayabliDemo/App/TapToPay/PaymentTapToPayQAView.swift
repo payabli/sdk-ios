@@ -19,7 +19,7 @@ struct PaymentTapToPayQAView: View {
     @State private var activationPlan = PendingActivationPlan()
     @State private var chargeMessage = ""
     @State private var closeTransId = ""
-    @State private var stateLog: [TapToPayQAStateEntry] = []
+    @StateObject private var log: TapToPayQALogRecorder
     @State private var isActivationPresented = false
     @State private var isActivationHelpPresented = false
     @State private var activationOutcome = TapToPayActivationOutcome.none
@@ -28,10 +28,15 @@ struct PaymentTapToPayQAView: View {
 
     /// The two numeric-keypad fields. A decimal or number pad has no return key,
     /// so the screen has to offer the dismissal itself; without one the keyboard
-    /// covers the tab bar and the state log, and nothing on screen gets it back.
+    /// covers the tab bar and the log, and nothing on screen gets it back.
     private enum Field: Hashable {
         case amount
         case activationCode
+    }
+
+    init(terminal: TapToPayTerminal) {
+        self.terminal = terminal
+        _log = StateObject(wrappedValue: TapToPayQALogRecorder(states: terminal.sessionStates))
     }
 
     var body: some View {
@@ -39,11 +44,10 @@ struct PaymentTapToPayQAView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     QAContextLine()
-                    TerminalReadinessView()
                     stepsSection
-                    TapToPayCloseSection(terminal: terminal, paymentTransId: $closeTransId, log: logEntry)
+                    TapToPayCloseSection(terminal: terminal, paymentTransId: $closeTransId, log: { log.add($0) })
                     recoverySection
-                    stateLogSection
+                    logSection
                 }
                 .padding(16)
             }
@@ -54,10 +58,7 @@ struct PaymentTapToPayQAView: View {
             // here and never appeared, leaving the number pad with no way out.
             .safeAreaInset(edge: .bottom) { keyboardDismissBar }
             .sheet(isPresented: $isActivationPresented, onDismiss: clearActivationSheet) { activationSheet }
-            .onChange(of: terminal.status) { status in
-                logState(status)
-                actOnPendingActivation(.sessionChanged)
-            }
+            .onChange(of: terminal.status) { _ in actOnPendingActivation(.sessionChanged) }
             // A session that reached pending activation during another operation is acted on once that ends.
             .onChange(of: isWorking) { _ in actOnPendingActivation(.operationEnded) }
             .onChange(of: activatesAutomatically) { _ in actOnPendingActivation(.switchChanged) }
@@ -82,7 +83,9 @@ struct PaymentTapToPayQAView: View {
             Text("Steps")
                 .font(.headline)
 
-            StepRow(index: 1, step: steps.token) {
+            DeviceCheckStepRow(index: 1)
+
+            StepRow(index: 2, step: steps.enableWithTokenCheck) {
                 VStack(alignment: .leading, spacing: 6) {
                     Button { runTokenCheck() } label: {
                         Label("Check token endpoint", systemImage: "key.horizontal")
@@ -97,11 +100,6 @@ struct PaymentTapToPayQAView: View {
                             .font(.caption)
                             .foregroundColor(.payabliOnSurfaceVariant)
                     }
-                }
-            }
-
-            StepRow(index: 2, step: steps.enable) {
-                VStack(alignment: .leading, spacing: 6) {
                     if steps.nextAction == .enableTerminal {
                         Button { runEnableTerminal() } label: { enableTerminalLabel }
                             .buttonStyle(.borderedProminent)
@@ -351,24 +349,24 @@ struct PaymentTapToPayQAView: View {
 
     // MARK: - Output
 
-    private var stateLogSection: some View {
+    private var logSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("State log")
+                Text("Log")
                     .font(.headline)
                 Spacer()
-                Button("Clear", role: .destructive) { stateLog.removeAll() }
+                Button("Clear", role: .destructive) { log.clear() }
                     .font(.footnote)
                     .frame(minWidth: 44, minHeight: 44)
-                    .disabled(stateLog.isEmpty)
+                    .disabled(log.entries.isEmpty)
             }
 
-            if stateLog.isEmpty {
-                Text("No state changes yet")
+            if log.entries.isEmpty {
+                Text("Nothing logged yet")
                     .font(.footnote)
                     .foregroundColor(.payabliOnSurfaceVariant)
             } else {
-                ForEach(stateLog) { entry in
+                ForEach(log.entries) { entry in
                     Text(entry.label)
                         .font(.caption.monospaced().bold())
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -536,7 +534,7 @@ struct PaymentTapToPayQAView: View {
                 closeTransId = paymentTransId
             } catch {
                 chargeMessage = ActionLine.failed(error)
-                logEntry(ActionLine.failureEvent(step: "charge", error: error))
+                log.add(ActionLine.failureEvent(step: "charge", error: error))
                 closeTransId = (error as? TapToPayFailure)?.paymentTransId ?? ""
             }
         }
@@ -551,11 +549,7 @@ struct PaymentTapToPayQAView: View {
         }
     }
 
-    // MARK: - State log
-
-    private func logState(_ status: TapToPaySessionStatus) {
-        logEntry(status.label)
-    }
+    // MARK: - Log
 
     /// Records a failed enable, unless it left the session waiting for an activation code, which is the next step
     /// rather than a failure.
@@ -563,14 +557,7 @@ struct PaymentTapToPayQAView: View {
         if (error as? TapToPayFailure)?.isPendingActivation == true {
             return
         }
-        logEntry(ActionLine.failureEvent(step: "enable", error: error))
-    }
-
-    private func logEntry(_ label: String) {
-        stateLog.insert(TapToPayQAStateEntry(label: label), at: 0)
-        if stateLog.count > 100 {
-            stateLog.removeLast(stateLog.count - 100)
-        }
+        log.add(ActionLine.failureEvent(step: "enable", error: error))
     }
 
     // MARK: - Cosmetics
@@ -619,7 +606,7 @@ private extension PaymentTapToPayQAView {
             return nil
         } catch {
             let failure = error as? TapToPayFailure ?? TapToPayFailure(error, session: terminal.status)
-            logEntry(ActionLine.failureEvent(step: "activation", error: failure))
+            log.add(ActionLine.failureEvent(step: "activation", error: failure))
             // A device that has to be set up again needs a fresh cold
             // attestation, not another code. The reason goes to the step
             // that offers it.

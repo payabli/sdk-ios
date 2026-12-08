@@ -4,12 +4,17 @@ import os
 import PayabliSDKTapToPay
 
 /// A screen's grip on the card reader. A screen drives the terminal through these calls and reads its
-/// state as ``TapToPaySessionStatus``.
+/// state as ``TapToPaySessionStatus``; the Log, which names the SDK's own cases, reads ``sessionStates``.
 @MainActor
 final class TapToPayTerminal: ObservableObject {
     /// Where the reader has got to. Republished from the SDK's own state, mapped
     /// on the way out.
     @Published private(set) var status: TapToPaySessionStatus
+
+    /// The SDK's session states: the current one when a subscriber attaches, then each one
+    /// published. A publisher, because the SDK can publish two states before the screen next
+    /// renders, and a property would show only the second.
+    let sessionStates: AnyPublisher<PayabliTTPSessionState, Never>
 
     /// How far the reader has got configuring, from 0 to 100, or `nil` when it
     /// has not reported.
@@ -23,6 +28,7 @@ final class TapToPayTerminal: ObservableObject {
     init(_ terminal: PayabliTTP) {
         self.terminal = terminal
         status = TapToPaySessionStatus(terminal.sessionState)
+        sessionStates = terminal.$sessionState.eraseToAnyPublisher()
         // This object holds the subscriptions, so they hold it weakly.
         terminal.$sessionState
             .map(TapToPaySessionStatus.init)

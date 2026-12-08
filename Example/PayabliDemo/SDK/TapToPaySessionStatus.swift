@@ -149,3 +149,23 @@ extension TapToPayChargeStep {
         }
     }
 }
+
+extension TapToPaySessionStatus {
+    /// The name of `state`'s case in ``PayabliTTPSessionState``, without its payload.
+    static func caseName(of state: PayabliTTPSessionState) -> String {
+        switch state {
+        case .idle: "idle"
+        case .attestingDevice: "attestingDevice"
+        case .fetchingConfig: "fetchingConfig"
+        case .initializingReader: "initializingReader"
+        case .ready: "ready"
+        case .sessionExpired: "sessionExpired"
+        case .reinitializing: "reinitializing"
+        case .pendingActivation: "pendingActivation"
+        case .failed: "failed"
+        case .pendingTerms: "pendingTerms"
+        case .charging: "charging"
+        @unknown default: "state(\(state.code.rawValue))"
+        }
+    }
+}

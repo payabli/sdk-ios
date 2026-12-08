@@ -44,6 +44,13 @@ struct TapToPayFlowSteps {
     /// reasons share one control, so the sentence is keyed on the reason.
     let recovery: TapToPayRecovery?
 
+    /// The Tap to Pay screen's step 2, which holds the token check: the enable step,
+    /// carrying the token step's status until that check is finished.
+    var enableWithTokenCheck: FlowStep {
+        guard !token.status.isFinished else { return enable }
+        return FlowStep(title: enable.title, detail: enable.detail, status: token.status)
+    }
+
     var all: [FlowStep] {
         [token, enable, activation, charge]
     }
