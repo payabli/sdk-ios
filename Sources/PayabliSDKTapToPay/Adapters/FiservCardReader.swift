@@ -135,14 +135,14 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         self.logger = logger
     }
 
-    /// The record a charge opens with. The order id and invoice number are the merchant's own text, so it names neither.
+    /// The record a charge opens with. It leaves out the invoice number, which is the merchant's own text, and the order id.
     ///
     /// - Parameter request: the charge being sent to the processor.
     /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
     static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
         "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(safe: currency ?? "?") " +
-            "merchantTxId=\(safe: request.merchantTransactionId)"
+            "merchantTxId=\(identifier: request.merchantTransactionId)"
     }
 
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.

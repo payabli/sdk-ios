@@ -159,7 +159,7 @@ package final class PayabliService: PayabliTransport, Sendable {
         } catch {
             // The domain and code only: a description is system wording and can quote the failing URL.
             let failure = error as NSError
-            logger.error("Network error on \(safe: route): \(safe: failure.domain) \(failure.code)")
+            logger.error("Network error on \(safe: route): \(identifier: failure.domain) \(failure.code)")
             throw PayabliGenericError(
                 type: .networkError,
                 reason: "Network request failed",

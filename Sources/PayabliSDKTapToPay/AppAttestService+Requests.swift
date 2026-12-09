@@ -90,7 +90,7 @@ extension AppAttestService {
             throw error
         } catch {
             let failure = error as NSError
-            logger.error("[\(route)] payload decode failed: \(safe: failure.domain) \(failure.code)")
+            logger.error("[\(route)] payload decode failed: \(identifier: failure.domain) \(failure.code)")
             throw undecodable(reason: "Failed to decode \(route.rawValue) response", statusCode: response.statusCode)
         }
     }

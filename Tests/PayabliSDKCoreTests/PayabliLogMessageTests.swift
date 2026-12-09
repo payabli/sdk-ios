@@ -52,6 +52,23 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "operation exceeded its total timeout (before-attempt)")
     }
 
+    func testAnIdentifierIsWrittenOnlyWhenItHasAnIdentifiersShape() {
+        let written = ["A01", "TXN-LOG-CONTENT", "227-3f9a_b.c", "NSURLErrorDomain", "12345678901", String(repeating: "a", count: 64)]
+        for value in written {
+            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=\(value)", value)
+        }
+
+        let refused = [
+            "", "4111111111111111", "card 4111 1111 1111 1111", "411111111111", "Declined: name on card",
+            "line\nbreak", "quote\"d", "a,b", "a/b", "{\"k\":1}", "<x/>", "Ünïcode", String(repeating: "a", count: 65)
+        ]
+        for value in refused {
+            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=[unexpected]", value)
+        }
+
+        XCTAssertEqual(PayabliLogMessage("code=\(identifier: nil)").rendered, "code=<nil>")
+    }
+
     func testTheLoggerHandsTheSinkTheRenderedText() {
         let sink = RecordingLogSink()
 

@@ -10,7 +10,8 @@ package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
-package extension PayabliLoggable where Self: RawRepresentable, RawValue == String {
+/// A closed enum whose raw values are its names logs them. `CaseIterable` keeps a case with a payload out of it.
+package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, RawValue == String {
     var logDescription: String {
         rawValue
     }
@@ -18,7 +19,7 @@ package extension PayabliLoggable where Self: RawRepresentable, RawValue == Stri
 
 /// The text of one log record, built only from values known to be safe to write.
 ///
-/// An interpolated value must be an `Int`, a `Double`, a `Bool`, a `PayabliLoggable`, or passed as `safe:`.
+/// An interpolated value is a number, a flag, a `PayabliLoggable`, or a string passed as `safe:` or `identifier:`.
 /// No overload takes an arbitrary `String`, so `"\(someString)"` does not compile.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
     /// The finished text, as the sink writes it.
@@ -43,6 +44,23 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
     /// - Returns: the two texts, one after the other.
     package static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
         PayabliLogMessage(stringLiteral: lhs.rendered + rhs.rendered)
+    }
+
+    /// Returns a value that arrived from outside the SDK only when it has an identifier's shape: 1 to 64 ASCII
+    /// letters, digits, `.`, `_` or `-`, with no run of 12 digits, which is a card or account number's length.
+    ///
+    /// - Parameter value: an identifier or code the SDK did not write itself, or nil.
+    /// - Returns: the value, `"<nil>"` when there is none, or `"[unexpected]"` when its shape is not an identifier's.
+    package static func loggableIdentifier(_ value: String?) -> String {
+        guard let value else { return "<nil>" }
+        var digitRun = 0
+        for scalar in value.unicodeScalars {
+            let isDigit = ("0" ... "9").contains(scalar)
+            digitRun = isDigit ? digitRun + 1 : 0
+            let isWordCharacter = ("a" ... "z").contains(scalar) || ("A" ... "Z").contains(scalar) || "._-".unicodeScalars.contains(scalar)
+            guard isDigit || isWordCharacter, digitRun < 12 else { return "[unexpected]" }
+        }
+        return (1 ... 64).contains(value.count) ? value : "[unexpected]"
     }
 
     package struct StringInterpolation: StringInterpolationProtocol {
@@ -93,6 +111,12 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         /// - Parameter value: the vetted string.
         package mutating func appendInterpolation(safe value: String) {
             rendered += value
+        }
+
+        /// - Parameter value: an identifier or code the service or a platform assigned, written as
+        ///   `PayabliLogMessage.loggableIdentifier(_:)` returns it.
+        package mutating func appendInterpolation(identifier value: String?) {
+            rendered += PayabliLogMessage.loggableIdentifier(value)
         }
     }
 }

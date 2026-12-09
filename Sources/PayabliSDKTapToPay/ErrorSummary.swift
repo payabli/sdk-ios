@@ -19,7 +19,7 @@ enum ErrorSummary {
             // `NSError` on its own says nothing; the domain and code are what
             // identify a platform failure, and neither is server text.
             let ns = error as NSError
-            return "\(ns.domain)(\(ns.code))"
+            return "\(PayabliLogMessage.loggableIdentifier(ns.domain))(\(ns.code))"
         }
     }
 
@@ -31,7 +31,7 @@ enum ErrorSummary {
     static func of(_ error: PayabliPaymentError) -> String {
         switch error {
         case let .decline(decline):
-            return "decline(\(decline.rawCode ?? "no code"))"
+            return "decline(\(decline.rawCode.map(PayabliLogMessage.loggableIdentifier) ?? "no code"))"
         case let .server(server):
             return "server(\(server.httpStatus.map(String.init) ?? "no status"))"
         case let .validation(validation):
@@ -51,7 +51,9 @@ enum ErrorSummary {
     static func of(_ error: PayabliTTPError) -> String {
         switch error {
         case .notInitialized: return "notInitialized"
-        case let .invalidState(current, attempted): return "invalidState(current: \(name(of: current)), attempted: \(attempted))"
+        case let .invalidState(current, attempted):
+            let attempted = PayabliLogMessage.loggableIdentifier(attempted)
+            return "invalidState(current: \(name(of: current)), attempted: \(attempted))"
         case let .notReady(current): return "notReady(current: \(name(of: current)))"
         case .devicePendingActivation: return "devicePendingActivation"
         case .tokenExpired: return "tokenExpired"
