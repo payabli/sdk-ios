@@ -75,6 +75,7 @@ extension TTPChargeKeyTests {
                 sentCloses = 0
                 initiate = 200
                 refusal = nil
+                refusalCode = nil
                 duplicateSale = false
                 closeFails = false
                 notApproved = false
