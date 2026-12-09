@@ -11,8 +11,6 @@ import Foundation
 /// - A cardholder or payer name: never logged either. Leave it out of the payload.
 /// - Transaction IDs, state names, error codes, durations: loggable
 /// - Device identifiers and email addresses: use `redactFully(_:)`
-///
-/// A record is a `PayabliLogMessage`, so a `String` not passed as `safe:` or `identifier:` does not compile.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category

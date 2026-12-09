@@ -1,10 +1,8 @@
 import Foundation
 
-/// A value whose text is safe to write to the unified log: a name from a closed set, or a summary
-/// built only from such names and numbers.
-///
-/// Adopting it is the decision that every value of the type may be logged, so a conformance names a
-/// vocabulary the SDK owns, never a type that carries text from a host, a cardholder or the service.
+/// A value every instance of which may be written to the unified log: a name from a closed set the SDK owns,
+/// or a summary built only from such names and numbers. Never a type that carries text from a host, a
+/// cardholder or the service.
 package protocol PayabliLoggable {
     /// The text a log record shows for this value.
     var logDescription: String { get }
