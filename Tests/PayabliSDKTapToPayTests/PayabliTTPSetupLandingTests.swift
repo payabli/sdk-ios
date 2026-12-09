@@ -363,7 +363,7 @@ private final class ThrowingReaderSetup: ReaderSetup {
         self.failure = failure
     }
 
-    func requestSessionToken() async throws {
+    func requestSessionToken(clientRequestId _: String) async throws {
         throw failure
     }
 

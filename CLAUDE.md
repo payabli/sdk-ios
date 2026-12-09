@@ -128,7 +128,16 @@ channel, so an app that never accepts card-present never links the certified car
   component does. Anything else belongs above the boundary. An `@available`
   annotation on a declaration that calls newer platform API than the package
   floor is the other permitted edit, because without it the package cannot
-  compile at its floor; it changes nothing on an OS that has the API. Read
+  compile at its floor; it changes nothing on an OS that has the API. The
+  third is the `finishTasksAndInvalidate()` that follows each request's
+  `URLSession` in `FiservTTPServices`: upstream 1.0.8 builds one per request
+  and never invalidates it, which keeps every session allocated until the app
+  exits. The fourth is the `pathMonitor.cancel()` in
+  `FiservTTPCardReader.finalize()`: upstream starts a network monitor with each
+  reader and never stops it, and a started monitor outlives its reader. The
+  fifth is the same `pathMonitor.cancel()` in a `deinit` on
+  `FiservTTPCardReader`, because nothing calls `finalize()` when a host drops
+  its facade. Read
   `ThirdParty/PayabliCardReaderCoreSource/README.md` first: a refresh from
   upstream is a merge, never an overwrite, and treating it as one drops these
   silently.

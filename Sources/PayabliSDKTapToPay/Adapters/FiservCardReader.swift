@@ -65,7 +65,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     private let logger: PayabliLogger
 
     #if canImport(PayabliCardReaderCore)
-        private var reader: FiservTTPCardReader?
+        private var reader: ReaderCharging?
     #endif
 
     /// Set only by a test, so the linked, unlinked and platform-error answers are
@@ -74,8 +74,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     private var injectedLinkStateSource: AccountLinking?
 
     /// Whatever `prepareReader()` last built, which in a shipped build is the vendored reader and
-    /// in a test is the injected one. Held apart from `reader` because that stays the vendored
-    /// type the charge path needs.
+    /// in a test is the injected one. Held apart from `reader`, which is what `startReading()`
+    /// charges on.
     private var preparedReader: ReaderSetup?
 
     /// Builds the reader `prepareReader()` drives. Set only by a test; `nil` in every shipped
@@ -111,6 +111,15 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         injectedReaderFactory = make
         lock.unlock()
     }
+
+    #if canImport(PayabliCardReaderCore)
+        /// Injects the reader `startReading()` charges on. Tests only.
+        ///
+        /// - Parameter charging: the reader to charge on, or `nil` for none.
+        func setReader(_ charging: ReaderCharging?) {
+            lock.withLock { reader = charging }
+        }
+    #endif
 
     /// Injects the platform support answer `checkEligibility()` reads. Tests only.
     ///
@@ -243,7 +252,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
             logger.info("[fiserv.prepare] → requesting session")
             do {
-                try await newReader.requestSessionToken()
+                try await newReader.requestSessionToken(clientRequestId: UUID().uuidString)
 
                 do {
                     try await newReader.initializeSession(onReaderEvent: onReaderEvent)
@@ -345,9 +354,12 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             let response: Models.CommerceHubResponse
             do {
                 response = try await reader.charges(
+                    clientRequestId: UUID().uuidString,
                     amount: amount,
                     transactionType: .sale,
-                    transactionDetailsRequest: details
+                    transactionDetailsRequest: details,
+                    referenceTransactionDetailsRequest: nil,
+                    paymentTokenSourceRequest: nil
                 )
             } catch {
                 throw Self.mapReadError(error)
@@ -470,16 +482,23 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
+        /// Reads the reader's answer to a charge. Only an answer whose type is the charge's own names the charge's
+        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, names none
+        /// whatever its state: a declined cancel is a refused void, and the sale may have captured.
+        ///
+        /// - Parameter response: the reader's answer, the charge's or another transaction's.
+        /// - Returns: the read result, with the response forwarded as it came.
         static func readResult(from response: Models.CommerceHubResponse) throws -> CardReadResult {
             let responseJSON = try encode(response)
             let state = response.gatewayResponse?.transactionState
+            let isChargesOwn = response.gatewayResponse?.transactionType?.uppercased() == "CHARGE"
             return CardReadResult(
                 provider: providerId,
                 encryptedPayload: Data(),
                 cardNetwork: extractCardNetwork(from: responseJSON),
                 providerMetadata: [:],
                 providerResponseJSON: responseJSON,
-                outcome: outcome(ofGatewayState: state),
+                outcome: isChargesOwn ? outcome(ofGatewayState: state) : .indeterminate,
                 providerState: state
             )
         }

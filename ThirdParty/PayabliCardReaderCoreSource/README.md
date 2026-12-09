@@ -51,9 +51,14 @@ GitHub metadata — not needed for our use case.
 | Field | Value |
 |---|---|
 | Repo | `github.com/Fiserv/TTPPackage` |
-| Commit | `047dd91` (merge of PR #18 / COM-21492) |
-| Tag | `1.0.7` |
+| Commit | `0253776` (COM-40513) |
+| Tag | `1.0.8` |
 | Vendored at | (see `git log` for `ThirdParty/PayabliCardReaderCoreSource/`) |
+
+Upstream declares iOS 18.0 from 1.0.8, up from 16.7 at 1.0.7. This SDK runs the
+reader from iOS 16.7. The vendored source builds at the package's iOS 16.0 floor, so the
+compiler refuses any call to API newer than 16.0 that has no `@available` guard. Fiserv has not confirmed
+1.0.8 on iOS 16.7 through 17.x.
 
 ## Refreshing from upstream
 
@@ -64,6 +69,14 @@ take the upstream changes into ours rather than the other way round. Upstream
 declarations arrive `public`; each one merged in becomes `package`. A
 declaration that calls platform API newer than the package floor keeps its
 `@available` annotation, as `FiservTTPCardReader.isAccountLinked()` does.
+`FiservTTPServices.sendRequest` keeps the `finishTasksAndInvalidate()` call that
+follows the `URLSession` it builds for each request. Upstream 1.0.8 never invalidates
+that session, and a session that is never invalidated stays allocated until the app exits.
+`FiservTTPCardReader.finalize()` keeps the `pathMonitor.cancel()` call before it
+finalizes the reader. Upstream 1.0.8 starts that network monitor when the reader is
+created and never stops it, and a started monitor stays alive after its reader is released.
+`FiservTTPCardReader` also keeps the `deinit` that makes the same call, because a reader
+can be released without `finalize()`, as when a host drops its facade.
 
 `Scripts/refresh_vendored_ttp.sh`, which earlier versions of this file
 described, does not exist. It was specified as an `rsync` of the 5 files, which
