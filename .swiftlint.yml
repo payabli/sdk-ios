@@ -181,3 +181,14 @@ custom_rules:
     regex: 'privacy:\s*\.public\b'
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error
+
+  # Swift requires a string-interpolating type to take a runtime `String` literal, so
+  # `PayabliLogMessage(stringLiteral: text)` and a hand-built `StringInterpolation` would
+  # compile and skip the vetted overloads. Only the type's own file may call them.
+  log_message_built_by_hand:
+    name: "Log message built by hand"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'
+    regex: '\b(stringLiteral|stringInterpolation|literalCapacity)\s*:|\.appendLiteral\s*\('
+    message: "Build a PayabliLogMessage from a string literal with interpolation, never by calling its initializers."
+    severity: error
