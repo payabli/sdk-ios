@@ -73,7 +73,9 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
             .paymentNotOpened(reason: "x"),
             .activationCodeMalformed,
             .updateFailed(reason: "x", paymentTransId: "TXN", capture: .unknown),
-            .activationFailed(reason: "x")
+            .activationFailed(reason: "x"),
+            .paymentNotTaken(paymentTransId: "TXN"),
+            .merchantCredentialsRefused(paymentTransId: "TXN")
         ] {
             XCTAssertNil(PayabliTTPSessionState.landing(for: error, registration: .held(activationId: "dev")), "\(error)")
         }
