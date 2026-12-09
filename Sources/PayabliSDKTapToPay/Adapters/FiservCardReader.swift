@@ -371,7 +371,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             // card's expiry, so the log gets the shape of the response.
             logger.info(
                 "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(safe: result.cardNetwork ?? "<nil>") state=\(safe: result.providerState ?? "<nil>")"
+                    "cardNetwork=\(LoggedCardNetwork(brand: result.cardNetwork)) " +
+                    "state=\(LoggedGatewayState(state: result.providerState))"
             )
             return result
         #else

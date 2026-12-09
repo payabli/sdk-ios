@@ -178,7 +178,7 @@ custom_rules:
     name: "Unified log privacy outside the sink"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
-    regex: 'privacy:\s*\.public\b'
+    regex: 'privacy:\s*(OSLogPrivacy)?\.public\b|%\{public\}'
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error
 
