@@ -100,6 +100,7 @@ public enum PayabliErrorType : Swift::String, Swift::Sendable, Swift::CaseIterab
   case chargeNotFinished
   case paymentNotTaken
   case contactlessDisabled
+  case merchantCredentialsRefused
   public init?(rawValue: Swift::String)
   public typealias AllCases = [PayabliSDKCore::PayabliErrorType]
   public typealias RawValue = Swift::String
@@ -316,6 +317,7 @@ public enum PayabliPaymentError : PayabliSDKCore::PayabliError, PayabliSDKCore::
   case chargeNotFinished = 3034
   case paymentNotTaken = 3035
   case contactlessDisabled = 3036
+  case merchantCredentialsRefused = 3038
   public init?(rawValue: Swift::Int)
   public typealias AllCases = [PayabliSDKCore::PayabliErrorTypeCode]
   public typealias RawValue = Swift::Int

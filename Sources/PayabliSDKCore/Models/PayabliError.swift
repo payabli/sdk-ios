@@ -100,6 +100,9 @@ public enum PayabliErrorType: String, Sendable, CaseIterable {
     /// The device's contactless radio is switched off. Part of the published catalog, and never reported on iOS:
     /// an iPhone has no switch for its contactless radio.
     case contactlessDisabled = "CONTACTLESS_DISABLED"
+    /// The payment processor refused this merchant's account, so the card was not charged. Charging again fails the
+    /// same way until the merchant's processor setup is fixed.
+    case merchantCredentialsRefused = "MERCHANT_CREDENTIALS_REFUSED"
 }
 
 /// What a host does about a failure. Each ``PayabliErrorType`` belongs to one.
@@ -199,6 +202,7 @@ public extension PayabliErrorType {
         case .chargeNotFinished: .chargeNotFinished
         case .paymentNotTaken: .paymentNotTaken
         case .contactlessDisabled: .contactlessDisabled
+        case .merchantCredentialsRefused: .merchantCredentialsRefused
         }
     }
 
@@ -276,6 +280,8 @@ public extension PayabliErrorType {
             "An earlier charge on this device hasn't finished. Check that payment before charging again, or wait four minutes."
         case .paymentNotTaken: "The payment was not taken, and the card was not charged. Try again."
         case .contactlessDisabled: "Contactless (NFC) is turned off on this device. Turn it on in Settings."
+        case .merchantCredentialsRefused:
+            "The processor refused this merchant's account. Contact Payabli support to check the merchant's processor setup."
         }
     }
 
@@ -287,7 +293,7 @@ public extension PayabliErrorType {
         case .permissionDenied, .invalidConfiguration, .deviceServicesOutdated, .devicePendingActivation,
              .deviceSetupNotConfigured, .entryPointRefused, .readerCredentialsUnusable, .termsNotAccepted,
              .cardPresentNotEnabled, .activationCodeExpired, .activationAttemptsExhausted, .activationCodeNotIssued,
-             .contactlessDisabled:
+             .contactlessDisabled, .merchantCredentialsRefused:
             .configuration
         case .paymentDeclined, .paymentNotOpened, .cardDeclined:
             .declined

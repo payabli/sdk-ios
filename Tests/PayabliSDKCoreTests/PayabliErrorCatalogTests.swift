@@ -278,6 +278,10 @@ final class PayabliErrorCatalogTests: XCTestCase {
         (
             .contactlessDisabled, .contactlessDisabled, "CONTACTLESS_DISABLED", 3036, .configuration,
             "Contactless (NFC) is turned off on this device. Turn it on in Settings."
+        ),
+        (
+            .merchantCredentialsRefused, .merchantCredentialsRefused, "MERCHANT_CREDENTIALS_REFUSED", 3038, .configuration,
+            "The processor refused this merchant's account. Contact Payabli support to check the merchant's processor setup."
         )
     ]
 
@@ -334,16 +338,16 @@ final class PayabliErrorCatalogTests: XCTestCase {
         }
     }
 
-    /// Numbers within an area are contiguous except the holes a retirement named:
-    /// a number that was allocated and then retired leaves a hole this test
-    /// knows, and any other gap is an allocation nobody recorded.
+    /// Numbers within an area are contiguous except the reserved holes this test
+    /// knows: 3031 and 3032 are retired, and 3037 is allocated to a code not yet
+    /// declared. Any other gap is an allocation nobody recorded.
     func testNumbersAreContiguousWithinEachAreaExceptRetiredHoles() {
-        let retired: Set = [3031, 3032]
+        let reserved: Set = [3031, 3032, 3037]
         let byArea = Dictionary(grouping: PayabliErrorType.allCases, by: { $0.number / 1000 })
         for (area, cases) in byArea {
             let numbers = cases.map(\.number).sorted()
             let expected = Array((area * 1000 + 1) ... numbers.last!)
-                .filter { !retired.contains($0) }
+                .filter { !reserved.contains($0) }
             XCTAssertEqual(numbers, expected, "area \(area)")
         }
     }
