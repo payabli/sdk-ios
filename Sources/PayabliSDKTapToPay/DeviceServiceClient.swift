@@ -2,7 +2,7 @@ import Foundation
 import PayabliSDKCore
 
 /// A card-present device route, named as its telemetry event names it.
-enum DeviceRoute: String, Sendable {
+enum DeviceRoute: String, Sendable, CaseIterable {
     case challenge
     case register
     case attest

@@ -4,8 +4,8 @@ import Foundation
 import PayabliSDKTestUtils
 import XCTest
 
-/// The order description, invoice number and order id are the merchant's own text. A charge's records name the amount,
-/// the currency and Payabli's transaction id, and none of those. Each case anchors on the record it expects first.
+/// The order description and invoice number are the merchant's own text. The facade's and the reader's charge records
+/// name the amount, the currency and Payabli's transaction id, and neither. Each case anchors on the record it expects.
 @available(iOS 16.7, *)
 @MainActor
 final class ChargeLogContentTests: XCTestCase {

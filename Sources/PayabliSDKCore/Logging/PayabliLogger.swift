@@ -12,7 +12,7 @@ import Foundation
 /// - Transaction IDs, state names, error codes, durations: loggable
 /// - Device identifiers and email addresses: use `redactFully(_:)`
 ///
-/// A record is a `PayabliLogMessage`, so a value of any type not vetted as `PayabliLoggable` does not compile.
+/// A record is a `PayabliLogMessage`, so a `String` not passed as `safe:` or `identifier:` does not compile.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category

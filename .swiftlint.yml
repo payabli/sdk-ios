@@ -167,7 +167,7 @@ custom_rules:
   # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])'
+    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\((safe|identifier):[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
@@ -191,4 +191,25 @@ custom_rules:
     excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'
     regex: '\b(stringLiteral|stringInterpolation|literalCapacity)\s*:|\.appendLiteral\s*\('
     message: "Build a PayabliLogMessage from a string literal with interpolation, never by calling its initializers."
+    severity: error
+
+  # What a log record may hold is decided in three files. A conformance or an interpolation
+  # overload anywhere else widens the vetted set without a reviewer seeing these files change.
+  log_vocabulary_outside_its_files:
+    name: "Loggable vocabulary outside its files"
+    included: '/Sources/'
+    excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
+    regex: '\bPayabliLoggable\s*[,{]|func\s+appendInterpolation\b'
+    message: "Declare what may be logged in PayabliLogMessage.swift or LoggableVocabularies.swift."
+    severity: error
+
+
+  # The privacy rule above covers one spelling. This one covers the writers: `os` and
+  # `OSLog` are imported by the sink alone, and `os_log`, `NSLog` and `print` are not used.
+  unified_log_writer_outside_sink:
+    name: "Unified log writer outside the sink"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
+    regex: '^\s*import\s+(os|OSLog)\b|\b(os_log|NSLog|print)\s*\('
+    message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error

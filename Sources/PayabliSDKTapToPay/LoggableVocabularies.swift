@@ -12,7 +12,7 @@ extension PayabliTTPSessionState: PayabliLoggable {
 
 /// A card network as a log record names it. The reader's brand is the processor's text, so only a known network
 /// is written; any other value is `other` and none is `none`.
-enum LoggedCardNetwork: String, PayabliLoggable {
+enum LoggedCardNetwork: String, CaseIterable, PayabliLoggable {
     case visa = "VISA"
     case mastercard = "MASTERCARD"
     case amex = "AMEX"
@@ -36,7 +36,7 @@ enum LoggedCardNetwork: String, PayabliLoggable {
 
 /// A gateway transaction state as a log record names it. The state is the processor's text, so only a known state
 /// is written; any other value is `other` and none is `none`.
-enum LoggedGatewayState: String, PayabliLoggable {
+enum LoggedGatewayState: String, CaseIterable, PayabliLoggable {
     case authorized = "AUTHORIZED"
     case captured = "CAPTURED"
     case declined = "DECLINED"
