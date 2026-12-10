@@ -6,7 +6,7 @@ import XCTest
 /// A charge reports `ttp.charge.started`, then `ttp.charge.succeeded` or `ttp.charge.failed`; the read inside it
 /// reports `ttp.nfc.started`, then `ttp.nfc.succeeded` or `ttp.nfc.failed`. A failure says what the host was told; a
 /// caller's withdrawal or a dismissed tap reports no end.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class ChargeTelemetryTests: XCTestCase {
     private static let wire = CloseWire()

@@ -273,7 +273,7 @@ final class ChargeProgress {
     var readCancelled = false
 }
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension PayabliTTP {
     /// Runs one public call, handing a host its failure as ``TapToPayError``.
     ///

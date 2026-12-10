@@ -14,7 +14,7 @@ GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE =
 CODE_SIGN_ENTITLEMENTS =
 
-IPHONEOS_DEPLOYMENT_TARGET = 16.7
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
 // Load-bearing: without it the target resolves to macOS and no iOS simulator
 // destination matches, so a run fails before it builds.
 SDKROOT = iphoneos

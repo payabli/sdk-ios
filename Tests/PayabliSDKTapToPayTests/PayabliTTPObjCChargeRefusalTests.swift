@@ -5,7 +5,7 @@ import XCTest
 
 /// An Objective-C caller passes an enum as a plain integer, so a charge can carry a number that names no case. The
 /// charge refuses it with a validation error before anything is sent, rather than reaching a switch that traps.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPObjCChargeRefusalTests: XCTestCase {
     override func setUp() {

@@ -9,7 +9,7 @@ import XCTest
 
 /// Where `initialize` leaves the session when setting the device up fails, read through the facade a
 /// host calls.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPSetupLandingTests: XCTestCase {
     override func tearDown() {

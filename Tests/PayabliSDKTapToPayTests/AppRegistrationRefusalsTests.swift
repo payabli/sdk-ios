@@ -5,7 +5,7 @@ import XCTest
 
 /// An app the paypoint has not registered reaches a host as 3008 on every device route, and lands where
 /// registering the app repairs it, whether or not the phone holds a registration.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class AppRegistrationRefusalsTests: XCTestCase {
     override func tearDown() {

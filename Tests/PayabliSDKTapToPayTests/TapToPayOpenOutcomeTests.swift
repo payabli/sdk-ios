@@ -5,7 +5,7 @@ import XCTest
 
 /// The opening answered with a code that leaves the outcome open, at any status: the reader is not asked, the outcome
 /// is unknown and the key stays held. At 401 nothing is recovered either.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TapToPayOpenOutcomeTests: XCTestCase {
     private let wire = OpeningWire()

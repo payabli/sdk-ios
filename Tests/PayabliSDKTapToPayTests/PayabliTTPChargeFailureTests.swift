@@ -6,7 +6,7 @@ import XCTest
 /// What a charge's failure tells a host: its own case, the words it shows, the
 /// payment it names, and what it claims about the money. Where the session lands
 /// is asserted only where the failure itself decides it.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPChargeFailureTests: XCTestCase {
     override func setUp() {

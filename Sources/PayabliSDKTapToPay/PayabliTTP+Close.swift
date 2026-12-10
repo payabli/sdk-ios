@@ -1,7 +1,7 @@
 import Foundation
 import PayabliSDKCore
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 public extension PayabliTTP {
     /// Closes the payment named by `paymentTransId`, with no second tap and no second payment.
