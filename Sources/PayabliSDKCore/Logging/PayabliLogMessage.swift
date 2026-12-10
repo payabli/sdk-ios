@@ -8,7 +8,7 @@ package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
-/// A closed enum whose raw values are its names logs them. `CaseIterable` keeps a case with a payload out of it.
+/// A `CaseIterable` enum with `String` raw values logs each case by its raw value.
 package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, RawValue == String {
     var logDescription: String {
         rawValue

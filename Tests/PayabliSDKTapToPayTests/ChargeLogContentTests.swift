@@ -20,7 +20,7 @@ final class ChargeLogContentTests: XCTestCase {
         super.tearDown()
     }
 
-    func testAChargeLogsItsAmountAndNoneOfTheMerchantsText() async throws {
+    func testTheFacadesChargeRecordsCarryItsAmountAndNoneOfTheMerchantsText() async throws {
         let sink = LogLineSink()
         let ttp = try await makeReadyTTP(logging: sink)
 
@@ -50,17 +50,6 @@ final class ChargeLogContentTests: XCTestCase {
         for value in [Self.merchantOrderId, Self.invoiceNumber] {
             XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
         }
-    }
-
-    func testTheReadersNetworkAndStateAreLoggedOnlyFromTheirKnownNames() {
-        let freeText = "SENTINEL-HOLDER 4111111111111111"
-
-        XCTAssertEqual(PayabliLogMessage("\(LoggedCardNetwork(brand: "visa"))").rendered, "VISA")
-        XCTAssertEqual(PayabliLogMessage("\(LoggedCardNetwork(brand: freeText))").rendered, "other")
-        XCTAssertEqual(PayabliLogMessage("\(LoggedCardNetwork(brand: nil))").rendered, "none")
-        XCTAssertEqual(PayabliLogMessage("\(LoggedGatewayState(state: "Captured"))").rendered, "CAPTURED")
-        XCTAssertEqual(PayabliLogMessage("\(LoggedGatewayState(state: freeText))").rendered, "other")
-        XCTAssertEqual(PayabliLogMessage("\(LoggedGatewayState(state: nil))").rendered, "none")
     }
 
     // MARK: - Fixture

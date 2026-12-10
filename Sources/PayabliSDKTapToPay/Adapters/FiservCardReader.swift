@@ -141,7 +141,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
     static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
-        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(safe: currency ?? "?") " +
+        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(identifier: currency) " +
             "merchantTxId=\(identifier: request.merchantTransactionId)"
     }
 
@@ -371,8 +371,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             // card's expiry, so the log gets the shape of the response.
             logger.info(
                 "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(LoggedCardNetwork(brand: result.cardNetwork)) " +
-                    "state=\(LoggedGatewayState(state: result.providerState))"
+                    "cardNetwork=\(identifier: result.cardNetwork) state=\(identifier: result.providerState)"
             )
             return result
         #else
