@@ -178,7 +178,7 @@ custom_rules:
     name: "Unified log privacy outside the sink"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
-    regex: 'privacy:\s*(OSLogPrivacy)?\.public\b|%\{public\}'
+    regex: 'privacy\s*:\s*(os\.)?(OSLogPrivacy)?\.public\b|%\{public\}'
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error
 
@@ -189,7 +189,7 @@ custom_rules:
     name: "Log message built by hand"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'
-    regex: '\b(stringLiteral|stringInterpolation|literalCapacity)\s*:|\.appendLiteral\s*\('
+    regex: '\b(stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral|stringInterpolation|literalCapacity)\s*:|\.appendLiteral\s*\('
     message: "Build a PayabliLogMessage from a string literal with interpolation, never by calling its initializers."
     severity: error
 
