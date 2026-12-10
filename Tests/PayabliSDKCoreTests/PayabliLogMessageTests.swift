@@ -1,0 +1,79 @@
+import Foundation
+@testable import PayabliSDKCore
+import XCTest
+
+/// What each kind of value a log record may carry renders as. A `String` that is not passed as `safe:` has no
+/// overload to reach, so its refusal is a build failure rather than a case here.
+final class PayabliLogMessageTests: XCTestCase {
+    func testALiteralIsTakenAsWritten() {
+        let message: PayabliLogMessage = "session_state state=ready"
+
+        XCTAssertEqual(message.rendered, "session_state state=ready")
+    }
+
+    func testNumbersAndFlagsRenderAsTheirValues() {
+        let count = 3
+        let missing: Int? = nil
+        let wait = 1.5
+        let amount = Decimal(string: "12.34")!
+        let approved = true
+
+        let message: PayabliLogMessage = "c=\(count) m=\(missing) w=\(wait) a=\(amount) ok=\(approved)"
+
+        XCTAssertEqual(message.rendered, "c=3 m=nil w=1.5 a=12.34 ok=true")
+    }
+
+    func testEachCoreVocabularyRendersItsOwnName() {
+        let message: PayabliLogMessage = "\(HTTPMethod.patch) \(PayabliErrorType.networkError) \(SdkState.reinitializeRequired)"
+
+        XCTAssertEqual(message.rendered, "PATCH NETWORK_ERROR reinitialize_required")
+    }
+
+    func testASafeStringRendersVerbatim() {
+        let route = "/api/v2/MoneyIn/update/{transId}"
+
+        let message: PayabliLogMessage = "→ \(safe: route)"
+
+        XCTAssertEqual(message.rendered, "→ /api/v2/MoneyIn/update/{transId}")
+    }
+
+    func testJoinedMessagesKeepBothHalvesInOrder() {
+        let status = 401
+        let message: PayabliLogMessage = "recovery declined" + " (\(HTTPMethod.post) \(status))"
+
+        XCTAssertEqual(message.rendered, "recovery declined (POST 401)")
+    }
+
+    func testAMessageInterpolatedIntoAnotherRendersItsText() {
+        let phase: PayabliLogMessage = "before-attempt"
+
+        let message: PayabliLogMessage = "operation exceeded its total timeout (\(phase))"
+
+        XCTAssertEqual(message.rendered, "operation exceeded its total timeout (before-attempt)")
+    }
+
+    func testAnIdentifierIsWrittenOnlyWhenItHasAnIdentifiersShape() {
+        let written = ["A01", "TXN-LOG-CONTENT", "227-3f9a_b.c", "NSURLErrorDomain", "12345678901", String(repeating: "a", count: 64)]
+        for value in written {
+            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=\(value)", value)
+        }
+
+        let refused = [
+            "", "4111111111111111", "card 4111 1111 1111 1111", "411111111111", "Declined: name on card",
+            "line\nbreak", "quote\"d", "a,b", "a/b", "{\"k\":1}", "<x/>", "Ünïcode", String(repeating: "a", count: 65)
+        ]
+        for value in refused {
+            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=[unexpected]", value)
+        }
+
+        XCTAssertEqual(PayabliLogMessage("code=\(identifier: nil)").rendered, "code=<nil>")
+    }
+
+    func testTheLoggerHandsTheSinkTheRenderedText() {
+        let sink = RecordingLogSink()
+
+        PayabliLogger(category: .network, sink: sink).warning("refused status=\(429)")
+
+        XCTAssertEqual(sink.records.map(\.message), ["refused status=429"])
+    }
+}

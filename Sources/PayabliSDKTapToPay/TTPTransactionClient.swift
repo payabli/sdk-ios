@@ -72,7 +72,7 @@ package final class TTPTransactionClient: Sendable {
         // `customerData` is the caller's whole customer record, so the body is
         // reported by size rather than by content. This route carries no assertion
         // headers; the transport's bearer is what authenticates it.
-        logger.info("[initiate] → POST \(Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
+        logger.info("[initiate] → POST \(safe: Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
 
         let envelope: PayabliV2Envelope<InitiateData>
         let status: Int
@@ -100,7 +100,8 @@ package final class TTPTransactionClient: Sendable {
 
         logger
             .info(
-                "[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.code) paymentTransId=\(envelope.data?.paymentTransId ?? "<nil>")"
+                "[initiate] ← isApproved=\(envelope.isApproved) code=\(identifier: envelope.code) " +
+                    "paymentTransId=\(identifier: envelope.data?.paymentTransId)"
             )
 
         guard envelope.isApproved else {
@@ -269,7 +270,7 @@ package final class TTPTransactionClient: Sendable {
             )
             // The success body carries the provider's whole response, and with
             // it `paymentTokens.tokenData` and the card's expiry. Size only.
-            logger.info("[update/\(attempt)] → PATCH \(Self.updateRoute) bytes=\(body.count)")
+            logger.info("[update/\(attempt)] → PATCH \(safe: Self.updateRoute) bytes=\(body.count)")
             let response = try await transport.perform(request)
             logger.info("[update/\(attempt)] ← [\(response.statusCode)] bytes=\(response.body.count)")
             if let refusal = Self.notPermitted(response) {

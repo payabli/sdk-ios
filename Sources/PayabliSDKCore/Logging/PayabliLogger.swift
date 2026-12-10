@@ -53,24 +53,24 @@ package struct PayabliLogger: Sendable {
         self.sink = sink
     }
 
-    package func debug(_ message: String) {
-        sink.write(level: .debug, category: category, message: message)
+    package func debug(_ message: PayabliLogMessage) {
+        sink.write(level: .debug, category: category, message: message.rendered)
     }
 
-    package func info(_ message: String) {
-        sink.write(level: .info, category: category, message: message)
+    package func info(_ message: PayabliLogMessage) {
+        sink.write(level: .info, category: category, message: message.rendered)
     }
 
-    package func warning(_ message: String) {
-        sink.write(level: .warning, category: category, message: message)
+    package func warning(_ message: PayabliLogMessage) {
+        sink.write(level: .warning, category: category, message: message.rendered)
     }
 
-    package func error(_ message: String) {
-        sink.write(level: .error, category: category, message: message)
+    package func error(_ message: PayabliLogMessage) {
+        sink.write(level: .error, category: category, message: message.rendered)
     }
 
-    package func fault(_ message: String) {
-        sink.write(level: .fault, category: category, message: message)
+    package func fault(_ message: PayabliLogMessage) {
+        sink.write(level: .fault, category: category, message: message.rendered)
     }
 }
 

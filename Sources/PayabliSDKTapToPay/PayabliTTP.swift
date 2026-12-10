@@ -47,7 +47,7 @@ public final class PayabliTTP: NSObject, ObservableObject {
     let provider: TapToPayProvider
     let attestation: DeviceAttestationService
     let retryPolicy: RetryPolicy
-    let logger = PayabliLogger(category: .taptopay)
+    let logger: PayabliLogger
 
     /// Networking
     let session: PayabliSession
@@ -127,6 +127,7 @@ public final class PayabliTTP: NSObject, ObservableObject {
     ///   - isLive: whether `session` is still the installed one; this terminal stops arming the reader once it is not.
     ///   - chargeKeys: the idempotency keys of unsettled charges, shared by every terminal in the process.
     ///   - heldPayments: the payments read and not confirmed closed, shared by every terminal in the process.
+    ///   - logger: where the facade's own records go.
     package init(
         session: PayabliSession,
         provider: TapToPayProvider,
@@ -134,8 +135,10 @@ public final class PayabliTTP: NSObject, ObservableObject {
         retryPolicy: RetryPolicy = .default,
         isLive: (@Sendable () -> Bool)? = nil,
         chargeKeys: ChargeKeyStore = .process,
-        heldPayments: HeldPayments = .process
+        heldPayments: HeldPayments = .process,
+        logger: PayabliLogger = PayabliLogger(category: .taptopay)
     ) {
+        self.logger = logger
         self.isLive = isLive ?? { session.isLive }
         self.entryPoint = session.config.entryPoint
         self.environment = session.config.environment

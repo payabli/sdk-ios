@@ -167,6 +167,49 @@ custom_rules:
   # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])'
+    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\((safe|identifier):[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
+    severity: error
+
+  # The SDK writes to the unified log in one file, and every record reaching it is a
+  # `PayabliLogMessage`, which only vetted values can build. A `.public` anywhere else
+  # in `Sources/` is a write that bypasses that type.
+  os_log_privacy_outside_sink:
+    name: "Unified log privacy outside the sink"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
+    regex: 'privacy\s*:\s*(os\.)?(OSLogPrivacy)?\.public\b|%\{public\}'
+    message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
+    severity: error
+
+  # Swift requires a string-interpolating type to take a runtime `String` literal, so
+  # `PayabliLogMessage(stringLiteral: text)` and a hand-built `StringInterpolation` would
+  # compile and skip the vetted overloads. Only the type's own file may call them.
+  log_message_built_by_hand:
+    name: "Log message built by hand"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'
+    regex: '\b(stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral|stringInterpolation|literalCapacity)\s*:|\.appendLiteral\s*\('
+    message: "Build a PayabliLogMessage from a string literal with interpolation, never by calling its initializers."
+    severity: error
+
+  # What a log record may hold is decided in three files. A conformance or an interpolation
+  # overload anywhere else widens the vetted set without a reviewer seeing these files change.
+  log_vocabulary_outside_its_files:
+    name: "Loggable vocabulary outside its files"
+    included: '/Sources/'
+    excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
+    regex: '\bPayabliLoggable\s*[,{]|func\s+appendInterpolation\b'
+    message: "Declare what may be logged in PayabliLogMessage.swift, LoggableVocabularies.swift or, for the error type, PayabliError.swift."
+    severity: error
+
+
+  # The privacy rule above covers one spelling. This one covers the writers: `os` and
+  # `OSLog` are imported by the sink alone, and `os_log`, `NSLog` and `print` are not used.
+  unified_log_writer_outside_sink:
+    name: "Unified log writer outside the sink"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
+    regex: '^\s*(@\w+\s+)*import\s+((struct|class|enum|func|var|let|typealias|protocol)\s+)?(os|OSLog)\b|\b(os_log|NSLog|print)\s*\('
+    message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error

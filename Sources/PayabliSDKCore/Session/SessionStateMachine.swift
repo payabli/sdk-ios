@@ -98,10 +98,10 @@ final class SessionStateMachine: @unchecked Sendable {
         }
 
         if refused {
-            logger.warning("session_state_refused state=\(target.diagnosticName)")
+            logger.warning("session_state_refused state=\(target)")
         }
         if published {
-            logger.info("session_state state=\(target.diagnosticName)")
+            logger.info("session_state state=\(target)")
         }
     }
 }
