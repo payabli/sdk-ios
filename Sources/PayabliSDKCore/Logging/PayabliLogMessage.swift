@@ -44,8 +44,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         PayabliLogMessage(stringLiteral: lhs.rendered + rhs.rendered)
     }
 
-    /// Returns a value that arrived from outside the SDK only when it has an identifier's shape: 1 to 64 ASCII
-    /// letters, digits, `.`, `_` or `-`, with no run of 12 digits, which is a card or account number's length.
+    /// A last check on a value the call site already knows to be an identifier: 1 to 64 ASCII letters, digits, `.`,
+    /// `_` or `-`, with no run of 12 digits. A card number written with separators passes it, so what keeps card data
+    /// out is the call site passing only a field the service defines as an identifier.
     ///
     /// - Parameter value: an identifier or code the SDK did not write itself, or nil.
     /// - Returns: the value, `"<nil>"` when there is none, or `"[unexpected]"` when its shape is not an identifier's.
@@ -111,8 +112,8 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
             rendered += value
         }
 
-        /// - Parameter value: an identifier or code the service or a platform assigned, written as
-        ///   `PayabliLogMessage.loggableIdentifier(_:)` returns it.
+        /// - Parameter value: a field the service or a platform defines as an identifier or a code, never one that can
+        ///   hold text a person typed. It is written as `PayabliLogMessage.loggableIdentifier(_:)` returns it.
         package mutating func appendInterpolation(identifier value: String?) {
             rendered += PayabliLogMessage.loggableIdentifier(value)
         }
