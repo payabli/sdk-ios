@@ -100,8 +100,8 @@ You also need to:
 ### Hardware requirement
 
 Tap to Pay only works on **physical iPhone XS or newer running iOS
-16.7+**. The demo will fail at the eligibility gate when run on the
-Simulator (you'll see a `notReady` error early in `initialize()`).
+18.0+**, and the demo's deployment target is 18.0. The demo will fail at the
+eligibility gate when run on the Simulator (you'll see a `notReady` error early in `initialize()`).
 
 The PayIn payment flow tabs can be visually exercised in the Simulator.
 Submitting either form requires the sample's PayIn access-token callbacks to

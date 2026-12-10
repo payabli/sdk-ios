@@ -6,7 +6,7 @@ import Foundation
 
 // MARK: - Card reader event mapping
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension FiservCardReader {
     #if canImport(PayabliCardReaderCore) && canImport(ProximityReader)
 

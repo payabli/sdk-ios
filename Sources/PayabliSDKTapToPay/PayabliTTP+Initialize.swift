@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 // MARK: - Initialize & reinitialize
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 extension PayabliTTP {
     // MARK: - Public entrypoints

@@ -32,6 +32,6 @@ import Foundation
         func finalize()
     }
 
-    @available(iOS 16.7, *)
+    @available(iOS 18.0, *)
     extension FiservTTPCardReader: ReaderCharging {}
 #endif

@@ -5,7 +5,7 @@ import XCTest
 
 /// The renewal end to end over the wire: the facade's own transport records the token a device route
 /// refused, the session renews it, and the sequence's second run carries the new token.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class SessionTokenRenewalWireTests: XCTestCase {
     override func tearDown() {

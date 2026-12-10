@@ -5,7 +5,7 @@ import XCTest
 
 /// A device-route refusal no classifier recognises is read by its code, with HTTP's meanings, on every route, and lands
 /// where that code's remedy is.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class DeviceRouteRefusalTests: XCTestCase {
     private static let table: [(code: Int?, type: PayabliErrorType, landing: PayabliTTPSessionState)] = [

@@ -5,7 +5,7 @@ import XCTest
 
 /// `closeCapturedCharge` for a payment this process does not hold: what it sends, what it reports, and how it
 /// shares an entry point with a charge.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class CloseCapturedChargeTests: XCTestCase {
     private static let wire = CloseWire()

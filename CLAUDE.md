@@ -227,9 +227,11 @@ them, and the script refuses a build where that stops being true.
 ### Package Manager Support
 
 - **Swift Package Manager**: `Package.swift`, **iOS 16.0 minimum**, the lowest Core and PayIn compile
-  at (`ContinuousClock`, `PresentationDetent`). Tap to Pay needs 16.7: `PayabliTTP`, its extensions
-  and the card-reader adapter carry `@available(iOS 16.7, *)`, and new code that reaches the card
-  reader carries it too. App Attest needs only iOS 14 and Secure Enclave P-256 is older still.
+  at (`ContinuousClock`, `PresentationDetent`). Tap to Pay needs 18.0, the vendored card reader's declared
+  floor: `PayabliTTP`, its extensions and the card-reader adapter carry `@available(iOS 18.0, *)`, and
+  new code that reaches the card reader carries it too. The run-time eligibility check refuses an OS
+  below 18.0 with 3011, because an Objective-C caller gets only a compiler warning. App Attest needs
+  only iOS 14 and Secure Enclave P-256 is older still.
 - The package is **iOS-only**. There is no macOS, tvOS or watchOS support to preserve.
 
 ## Testing
@@ -237,7 +239,7 @@ them, and the script refuses a build where that stops being true.
 ### Requirements
 
 - Xcode with an installed iOS simulator runtime
-- iOS 16.0 minimum deployment target; Tap to Pay code is available from 16.7
+- iOS 16.0 minimum deployment target; Tap to Pay code is available from 18.0
 - No Ruby, Bundler, Fastlane or CocoaPods tooling is used locally
 
 ### Testing Strategy

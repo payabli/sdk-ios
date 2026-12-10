@@ -7,7 +7,7 @@ import XCTest
 #endif
 
 /// Which key a charge's opening sends, when the charge keeps it, and what a refused resend reports.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TTPChargeKeyTests: XCTestCase {
     static let wire = Wire()
