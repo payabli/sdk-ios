@@ -203,7 +203,7 @@ final class DeviceServiceClient: Sendable {
             // `AuthenticatedTransport` answers a spent token as a typed error, so
             // this catch is not only URLSession failures and not only Foundation's
             // words.
-            logger.error("[\(route)] transport error: \(safe: ErrorSummary.of(error))")
+            logger.error("[\(route)] transport error: \(ErrorSummary.of(error))")
             throw error
         }
 
@@ -239,7 +239,7 @@ final class DeviceServiceClient: Sendable {
         do {
             try mapPayabliHTTPError(response: response)
         } catch {
-            logger.error("[\(route)] HTTP error: \(safe: ErrorSummary.of(error))")
+            logger.error("[\(route)] HTTP error: \(ErrorSummary.of(error))")
             throw error
         }
 

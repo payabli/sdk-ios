@@ -94,7 +94,7 @@ package final class TTPTransactionClient: Sendable {
             try mapPayabliHTTPError(response: response)
             envelope = try decodePayabliV2Envelope(InitiateData.self, from: response)
         } catch {
-            logger.error("[initiate] transport/decode error: \(safe: ErrorSummary.of(error))")
+            logger.error("[initiate] transport/decode error: \(ErrorSummary.of(error))")
             throw error
         }
 

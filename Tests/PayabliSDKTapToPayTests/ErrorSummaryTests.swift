@@ -16,10 +16,10 @@ final class ErrorSummaryTests: XCTestCase {
         let sdksOwnWords = "key unusable"
         let serversWords = "Card belongs to another merchant"
 
-        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.attestationFailed(reason: sdksOwnWords)), "attestationFailed")
-        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.configFailed(reason: serversWords)), "configFailed")
-        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.readerSetupFailed(reason: sdksOwnWords)), "readerSetupFailed")
-        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.activationFailed(reason: serversWords)), "activationFailed")
+        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.attestationFailed(reason: sdksOwnWords)).rendered, "attestationFailed")
+        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.configFailed(reason: serversWords)).rendered, "configFailed")
+        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.readerSetupFailed(reason: sdksOwnWords)).rendered, "readerSetupFailed")
+        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.activationFailed(reason: serversWords)).rendered, "activationFailed")
     }
 
     /// The charge cases carry what the service said about a charge, taken from the
@@ -27,9 +27,9 @@ final class ErrorSummaryTests: XCTestCase {
     func testChargeFailuresAreNamedWithoutTheirReason() {
         let serversWords = "Card belongs to another merchant"
 
-        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.paymentNotOpened(reason: serversWords)), "paymentNotOpened")
+        XCTAssertEqual(ErrorSummary.of(PayabliTTPError.paymentNotOpened(reason: serversWords)).rendered, "paymentNotOpened")
         XCTAssertEqual(
-            ErrorSummary.of(PayabliTTPError.updateFailed(reason: serversWords, paymentTransId: "TXN", capture: .unknown)),
+            ErrorSummary.of(PayabliTTPError.updateFailed(reason: serversWords, paymentTransId: "TXN", capture: .unknown)).rendered,
             "updateFailed"
         )
     }
@@ -37,7 +37,7 @@ final class ErrorSummaryTests: XCTestCase {
     /// Written out case by case, so a value the compiler renders differently one
     /// release to the next cannot change what host apps receive.
     func testTheSummaryIsNotAReflectedDescription() {
-        let summary = ErrorSummary.of(PayabliTTPError.notReady(current: .idle))
+        let summary = ErrorSummary.of(PayabliTTPError.notReady(current: .idle)).rendered
 
         XCTAssertEqual(summary, "notReady(current: idle)")
     }
@@ -80,7 +80,7 @@ final class ErrorSummaryTests: XCTestCase {
         ]
 
         for (error, published) in expected {
-            let summary = ErrorSummary.of(error)
+            let summary = ErrorSummary.of(error).rendered
 
             XCTAssertEqual(summary, published)
             XCTAssertFalse(summary.contains(reason), summary)
@@ -105,14 +105,14 @@ final class ErrorSummaryTests: XCTestCase {
         ]
 
         for (state, name) in expected {
-            XCTAssertEqual(ErrorSummary.of(PayabliTTPError.notReady(current: state)), "notReady(current: \(name))")
+            XCTAssertEqual(ErrorSummary.of(PayabliTTPError.notReady(current: state)).rendered, "notReady(current: \(name))")
         }
     }
 
     func testATypedServiceErrorReducesToItsCode() {
         let error = PayabliGenericError(type: .tokenExpired, reason: "The signature key was not found")
 
-        let summary = ErrorSummary.of(error)
+        let summary = ErrorSummary.of(error).rendered
 
         XCTAssertEqual(summary, PayabliErrorType.tokenExpired.rawValue)
         XCTAssertFalse(summary.contains("signature key"), summary)
@@ -130,8 +130,8 @@ final class ErrorSummaryTests: XCTestCase {
             from: Data(#"{"title":"Internal server error","status":500}"#.utf8)
         ).carrying(httpStatus: 503, rawCode: nil, retryAfter: nil)
 
-        let declineSummary = ErrorSummary.of(PayabliPaymentError.decline(decline))
-        let serverSummary = ErrorSummary.of(PayabliPaymentError.server(server))
+        let declineSummary = ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered
+        let serverSummary = ErrorSummary.of(PayabliPaymentError.server(server)).rendered
 
         XCTAssertEqual(declineSummary, "decline(D2001)")
         XCTAssertEqual(serverSummary, "server(503)")
@@ -145,7 +145,7 @@ final class ErrorSummaryTests: XCTestCase {
             from: Data(#"{"reason":"Do not honor","explanation":"Contact issuer"}"#.utf8)
         )
 
-        let summary = ErrorSummary.of(PayabliPaymentError.decline(decline))
+        let summary = ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered
 
         XCTAssertEqual(summary, "decline(no code)")
         XCTAssertFalse(summary.contains("Do not honor"), summary)
@@ -157,7 +157,7 @@ final class ErrorSummaryTests: XCTestCase {
             from: Data(#"{"title":"Internal server error"}"#.utf8)
         )
 
-        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.server(server)), "server(no status)")
+        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.server(server)).rendered, "server(no status)")
     }
 
     /// The response is the authority on what was answered. A 5xx whose body will not decode carries no
@@ -167,14 +167,14 @@ final class ErrorSummaryTests: XCTestCase {
             mappedServerError(status: 503, body: "<html>gateway</html>"),
             "a 503 has to map to a server error"
         )
-        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.server(undecodable)), "server(503)")
+        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.server(undecodable)).rendered, "server(503)")
 
         let disagreeing = try XCTUnwrap(
             mappedServerError(status: 503, body: #"{"status":500}"#),
             "a 503 has to map to a server error"
         )
         XCTAssertEqual(
-            ErrorSummary.of(PayabliPaymentError.server(disagreeing)),
+            ErrorSummary.of(PayabliPaymentError.server(disagreeing)).rendered,
             "server(503)",
             "the body does not get to rename the status"
         )
@@ -200,7 +200,7 @@ final class ErrorSummaryTests: XCTestCase {
         let body = Data(#"{"title":"Validation failed","status":400,"detail":"Card belongs to another merchant"}"#.utf8)
         let validation = try JSONDecoder().decode(PayabliValidationError.self, from: body)
 
-        let summary = ErrorSummary.of(PayabliPaymentError.validation(validation))
+        let summary = ErrorSummary.of(PayabliPaymentError.validation(validation)).rendered
 
         XCTAssertEqual(summary, PayabliErrorType.validation.rawValue)
         XCTAssertFalse(summary.contains("another merchant"), summary)
@@ -213,7 +213,7 @@ final class ErrorSummaryTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]
         )
 
-        let summary = ErrorSummary.of(error)
+        let summary = ErrorSummary.of(error).rendered
 
         XCTAssertEqual(summary, "NSURLErrorDomain(-1009)")
         XCTAssertFalse(summary.contains("offline"), summary)
