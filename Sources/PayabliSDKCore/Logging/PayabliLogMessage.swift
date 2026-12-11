@@ -116,9 +116,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         return runs
     }
 
-    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run the record check redacts, no
-    /// credential tag at the start (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, `eyJ`, any case). An untagged secret
-    /// passes, so the call site passes only a field the service defines as an identifier.
+    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run the record check redacts, and
+    /// no credential tag (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, `eyJ`, any case) at the start or after a `.`, `_`
+    /// or `-`. An untagged secret passes, so the call site passes only a field the service defines as an identifier.
     ///
     /// - Parameter value: an identifier or code the SDK did not write itself, or nil.
     /// - Returns: the value, `"<nil>"` when there is none, or `"[unexpected]"` when its shape is not an identifier's.
@@ -132,7 +132,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         guard isIdentifierShaped,
               (1 ... 64).contains(value.count),
               longDigitRuns(in: value).isEmpty,
-              !credentialTags.contains(where: { lowercased.hasPrefix($0) })
+              !credentialTags.contains(where: { tag in
+                  lowercased.hasPrefix(tag) || [".", "_", "-"].contains { lowercased.contains($0 + tag) }
+              })
         else { return "[unexpected]" }
         return value
     }

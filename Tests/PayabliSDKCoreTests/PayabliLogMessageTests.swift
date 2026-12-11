@@ -314,7 +314,11 @@ final class PayabliLogMessageTests: XCTestCase {
             }
         }
 
-        for value in ["start_charge", "transact_x", "task_y", "format_x"] {
+        for value in ["-pyb_Q7xk", "_eyJhbGc", ".sk_x", "abc-at_x", "order.RT_x", "a_ACT_b", "x-pk_y"] {
+            XCTAssertEqual(PayabliLogMessage("v=\(identifier: value)").rendered, "v=[unexpected]", value)
+        }
+
+        for value in ["start_charge", "transact_x", "task_y", "format_x", "desk_y", "chat_z"] {
             XCTAssertEqual(PayabliLogMessage("v=\(identifier: value)").rendered, "v=\(value)", value)
         }
     }
