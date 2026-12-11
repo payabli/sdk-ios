@@ -28,6 +28,7 @@ final class TelemetryEndpointTransportTests: XCTestCase {
             stub.requests.first?.url?.path,
             TelemetryEndpointTransport.defaultPath
         )
+        XCTAssertEqual(TelemetryEndpointTransport.defaultPath, "/api/v2/telemetry/sdk")
         XCTAssertEqual(
             stub.requests.first?.value(forHTTPHeaderField: "Content-Type"),
             "application/json"
