@@ -11,8 +11,8 @@ package final class TTPTransactionClient: Sendable {
     private let transport: any PayabliTransport
     private let retryPolicy: RetryPolicy
     private let logger: PayabliLogger
-    private static let initiateRoute = "/api/v2/MoneyIn/initiate"
-    private static let updateRoute = "/api/v2/MoneyIn/update/{transId}"
+    private static let initiateRoute: RouteTemplate = "/api/v2/MoneyIn/initiate"
+    private static let updateRoute: RouteTemplate = "/api/v2/MoneyIn/update/{transId}"
 
     /// - Parameter transport: the session's authenticated transport.
     /// - Parameter retryPolicy: the policy every close runs under.
@@ -61,7 +61,7 @@ package final class TTPTransactionClient: Sendable {
         // Bearer header is injected by the transport (AuthenticatedTransport).
         let request = try PayabliRequest.json(
             method: .post,
-            path: Self.initiateRoute,
+            path: Self.initiateRoute.template,
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
@@ -72,7 +72,7 @@ package final class TTPTransactionClient: Sendable {
         // `customerData` is the caller's whole customer record, so the body is
         // reported by size rather than by content. This route carries no assertion
         // headers; the transport's bearer is what authenticates it.
-        logger.info("[initiate] → POST \(safe: Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
+        logger.info("[initiate] → POST \(Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
 
         let envelope: PayabliV2Envelope<InitiateData>
         let status: Int
@@ -262,7 +262,7 @@ package final class TTPTransactionClient: Sendable {
     ///   may not act on the payment.
     private func send(paymentTransId: String, body: Data) async throws {
         let logger = self.logger
-        let path = PercentEncoding.path(from: Self.updateRoute, segment: PercentEncoding.segment(paymentTransId))
+        let path = PercentEncoding.path(from: Self.updateRoute.template, segment: PercentEncoding.segment(paymentTransId))
         let transport = self.transport
 
         try await Retry.run(policy: retryPolicy, logger: logger) { attempt in
@@ -275,7 +275,7 @@ package final class TTPTransactionClient: Sendable {
             )
             // The success body carries the provider's whole response, and with
             // it `paymentTokens.tokenData` and the card's expiry. Size only.
-            logger.info("[update/\(attempt)] → PATCH \(safe: Self.updateRoute) bytes=\(body.count)")
+            logger.info("[update/\(attempt)] → PATCH \(Self.updateRoute) bytes=\(body.count)")
             let response = try await transport.perform(request)
             logger.info("[update/\(attempt)] ← [\(response.statusCode)] bytes=\(response.body.count)")
             if let refusal = Self.notPermitted(response) {

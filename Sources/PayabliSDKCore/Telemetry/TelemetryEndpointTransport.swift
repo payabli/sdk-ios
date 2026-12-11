@@ -4,7 +4,9 @@ import Foundation
 /// swallowed so telemetry never blocks a payment. A batch that did not arrive is kept for the next flush, except
 /// one the service refused as too large, which is discarded.
 package actor TelemetryEndpointTransport: TelemetryTransport {
-    package static let defaultPath = "/api/v2/telemetry/sdk"
+    /// The telemetry route, the form a log names a batch's request by.
+    static let route: RouteTemplate = "/api/v2/telemetry/sdk"
+    package static let defaultPath = route.template
 
     private let transport: any PayabliTransport
     private let path: String
@@ -55,7 +57,7 @@ package actor TelemetryEndpointTransport: TelemetryTransport {
                 PayabliRequest.json(
                     method: .post,
                     path: path,
-                    route: path,
+                    route: Self.route,
                     jsonBody: body,
                     isCallerRefusal: { $0.statusCode == 401 },
                     sendsOnHeldCredentialOnly: true

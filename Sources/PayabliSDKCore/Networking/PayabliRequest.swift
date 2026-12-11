@@ -9,7 +9,7 @@ package struct PayabliRequest: Sendable {
 
     package let method: HTTPMethod
     package let path: String
-    package let route: String?
+    package let route: RouteTemplate?
     package let query: [URLQueryItem]
     package let headers: [String: String]
     package let body: Data?
@@ -30,7 +30,7 @@ package struct PayabliRequest: Sendable {
     package init(
         method: HTTPMethod,
         path: String,
-        route: String? = nil,
+        route: RouteTemplate? = nil,
         query: [URLQueryItem] = [],
         headers: [String: String] = [:],
         body: Data? = nil,
@@ -69,7 +69,7 @@ package struct PayabliRequest: Sendable {
     package static func json(
         method: HTTPMethod,
         path: String,
-        route: String? = nil,
+        route: RouteTemplate? = nil,
         query: [URLQueryItem] = [],
         headers: [String: String] = [:],
         jsonBody: some Encodable,
