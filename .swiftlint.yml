@@ -167,7 +167,7 @@ custom_rules:
   # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\(identifier:[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|token[,)])'
+    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)]|\\\([^)"]*\b(?:activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip))|\\\(identifier:[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|token[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
@@ -194,6 +194,25 @@ custom_rules:
     excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
     regex: '\b(PayabliLoggable|logDescription|appendInterpolation)\b'
     message: "Declare what may be logged in PayabliLogMessage.swift, LoggableVocabularies.swift or, for the error type, PayabliError.swift."
+    severity: error
+
+  # An identifier's shape cannot tell a code from a key, a CVV or a phone number, so
+  # `identifier:` takes only a member named here: a field the service defines as an
+  # identifier or a code. The bare name or the last member of a property chain counts.
+  log_identifier_not_listed:
+    name: "Log identifier not listed"
+    included: '/Sources/'
+    regex: '\\\(identifier:(?!\s*(?:[A-Za-z_]\w*[?!]?\.)*(?:domain|currency|merchantTransactionId|cardNetwork|providerState|code|attempted|paymentTransId)\s*\))'
+    message: "identifier: takes a field the service defines as an identifier or a code, named in this rule's list. Log any other value as a count, a flag or a PayabliLoggable."
+    severity: error
+
+  # The identifier check is applied by the `identifier:` interpolation, which reads its argument's name.
+  log_identifier_check_called_directly:
+    name: "Identifier check called directly"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'
+    regex: '\bloggableIdentifier\s*\('
+    message: "Pass the value through the identifier: interpolation, which lint checks by name."
     severity: error
 
   # An interpolation overload that takes text writes whatever string a caller hands it. Text
