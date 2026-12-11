@@ -215,13 +215,11 @@ custom_rules:
     message: "Pass the value through the identifier: interpolation, which lint checks by name."
     severity: error
 
-  # An interpolation overload that takes text writes whatever string a caller hands it. Text
-  # enters a record through `identifier:` alone, which writes only a value with an
-  # identifier's shape. Text-like types are matched anywhere in the signature, generic
-  # constraints and `where` clauses included, up to the body's opening brace.
+  # A log interpolation takes one of the vetted value kinds and nothing else. Any other
+  # signature, a generic one included, is refused; text enters only through `identifier:`.
   log_interpolation_of_text:
-    name: "Log interpolation of text"
+    name: "Log interpolation outside the vetted kinds"
     included: '/Sources/'
-    regex: 'func\s+appendInterpolation\b(?!\s*\(\s*identifier\s+\w+\s*:\s*String\?\s*\)\s*\{)[^{]*?\b(String|Substring|Character|NSString|NSAttributedString|AttributedString|Any|AnyObject|AnyHashable|CustomStringConvertible|CustomDebugStringConvertible|LosslessStringConvertible|TextOutputStreamable|StringProtocol|Encodable|Error|URL|Data)\b'
-    message: "A log interpolation takes a number, a flag or a PayabliLoggable. Text enters a record only through identifier:, which checks its shape."
+    regex: 'func\s+appendInterpolation\b(?!\s*\((?:_\s+value\s*:\s*(?:Int\??|Double|Decimal|Bool|some\s+PayabliLoggable)|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]|identifier\s+value\s*:\s*String\?)\s*\)\s*\{)'
+    message: "A log interpolation takes an Int, Int?, Double, Decimal, Bool, a PayabliLoggable or a list of them, or identifier: String?."
     severity: error
