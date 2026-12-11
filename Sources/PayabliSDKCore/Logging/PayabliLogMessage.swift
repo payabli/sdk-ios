@@ -8,15 +8,9 @@ package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
-/// The text of one log record, built only from values known to be safe to write.
-///
-/// An interpolated value is a number, a flag, a `PayabliLoggable`, a list of `PayabliLoggable`s, or a string passed as
-/// `identifier:`. A literal part is a `StaticString`, so a runtime `String` enters only through that label.
-///
-/// Every message is checked once more as it is built: each run of 12 or more decimal digits, in any script, is written
-/// `[REDACTED]`. A run continues across up to 3 characters that are neither a letter nor a digit (spaces, line breaks,
-/// punctuation, invisible format characters) and ends at a letter or a longer gap. Two numbers written side by side,
-/// or with a short separator between them, are one run.
+/// One log record: literal text, numbers, flags, `PayabliLoggable` values and `identifier:` strings, nothing else.
+/// Each run of 12 or more digits in any script is written `[REDACTED]`; a run continues across up to 3 non-letter
+/// characters (so two numbers side by side are one run) and ends at a letter.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String
@@ -117,10 +111,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         return runs
     }
 
-    /// A last check on a value the call site already knows to be an identifier: 1 to 64 ASCII letters, digits, `.`,
-    /// `_` or `-`, holding no run of 12 digits across those separators and not starting with a credential's tag
-    /// (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, or `eyJ`, in any case). It cannot tell an untagged secret of 64
-    /// characters or fewer from an identifier, so the call site passes only a field the service defines as one.
+    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run of 12 digits, and no
+    /// credential tag at the start (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, `eyJ`, any case). An untagged secret
+    /// passes, so the call site passes only a field the service defines as an identifier.
     ///
     /// - Parameter value: an identifier or code the SDK did not write itself, or nil.
     /// - Returns: the value, `"<nil>"` when there is none, or `"[unexpected]"` when its shape is not an identifier's.

@@ -1,16 +1,8 @@
 import Foundation
 
-/// Structured logger for the SDK's own diagnostics.
-///
-/// Subsystem: `com.payabli.sdk`
-/// Categories: `auth`, `network`, `tokenization`, `taptopay`, `telemetry`, `core`
-///
-/// Privacy rules:
-/// - Tokens, secrets, credentials: never logged
-/// - PAN, CVV, expiry, account and routing numbers: never logged, period
-/// - A cardholder or payer name: never logged either. Leave it out of the payload.
-/// - Transaction IDs, state names, error codes, durations: loggable
-/// - Device identifiers and email addresses: never logged. A summary names which fields are set, not what they hold.
+/// Structured logger for the SDK's own diagnostics, under the subsystem `com.payabli.sdk`. A record never holds a token,
+/// secret, credential, PAN, CVV, expiry, account or routing number, cardholder or payer name, device identifier or email
+/// address; it may hold transaction ids, state names, error codes and durations.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category
