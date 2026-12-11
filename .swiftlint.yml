@@ -215,6 +215,25 @@ custom_rules:
     message: "Pass the value through the identifier: interpolation, which lint checks by name."
     severity: error
 
+  # A message's literal text and a route are `StaticString`s, so only source text is either.
+  # A `String` literal type, a `String` initializer or a stored `String` literal in the
+  # logging files would let a runtime string through.
+  log_literal_not_static:
+    name: "Log literal not static"
+    included: '/Sources/PayabliSDKCore/Logging/'
+    regex: '\binit\s*\(\s*(?:stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral)\s+\w+\s*:\s*(?:Swift\.)?String\b|\bappendLiteral\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b|\b(?:StringLiteralType|UnicodeScalarLiteralType|ExtendedGraphemeClusterLiteralType)\s*=\s*(?:Swift\.)?String\b|\bliteral\s*:\s*(?:Swift\.)?String\b|\binit\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b'
+    message: "A log message's literal text and a route take a StaticString, never a String."
+    severity: error
+
+  # A loggable value's text is computed from what it holds, so a stored description cannot
+  # be set to a runtime string.
+  log_description_stored:
+    name: "Log description stored"
+    included: '/Sources/'
+    regex: '\blet\s+logDescription\b|\bvar\s+logDescription\s*(?:=|:[^{\n]*(?:=|\n))'
+    message: "Compute logDescription from a closed set of values; never store it."
+    severity: error
+
   # A log interpolation takes one of the vetted value kinds and nothing else. Any other
   # signature, a generic one included, is refused; text enters only through `identifier:`.
   log_interpolation_of_text:
