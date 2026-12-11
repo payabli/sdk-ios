@@ -125,8 +125,8 @@ package final class PayabliService: PayabliTransport, Sendable {
         // First statement, so no path through this method skips decoration.
         let decorated = try await PayabliSendMark.$current.withValue(nil) { try await decorations.applyTo(request) }
         let urlRequest = try buildURLRequest(decorated)
-        let route = decorated.route ?? "[REDACTED]"
-        logger.debug("→ \(decorated.method) \(safe: route)")
+        let route: RouteTemplate = decorated.route ?? "[REDACTED]"
+        logger.debug("→ \(decorated.method) \(route)")
         try Task.checkCancellation()
         PayabliSendMark.current?.set()
 
@@ -140,7 +140,7 @@ package final class PayabliService: PayabliTransport, Sendable {
             }
 
             let headers = (http.allHeaderFields as? [String: String]) ?? [:]
-            logger.debug("← \(decorated.method) \(safe: route) [\(http.statusCode)]")
+            logger.debug("← \(decorated.method) \(route) [\(http.statusCode)]")
 
             return PayabliResponse(
                 statusCode: http.statusCode,
@@ -159,7 +159,7 @@ package final class PayabliService: PayabliTransport, Sendable {
         } catch {
             // The domain and code only: a description is system wording and can quote the failing URL.
             let failure = error as NSError
-            logger.error("Network error on \(safe: route): \(identifier: failure.domain) \(failure.code)")
+            logger.error("Network error on \(route): \(identifier: failure.domain) \(failure.code)")
             throw PayabliGenericError(
                 type: .networkError,
                 reason: "Network request failed",

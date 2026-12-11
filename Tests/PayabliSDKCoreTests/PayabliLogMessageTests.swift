@@ -79,6 +79,14 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "→ /api/v2/MoneyIn/update/{transId}")
     }
 
+    func testARouteRendersItsTemplate() {
+        let route: RouteTemplate = "/api/v2/MoneyIn/update/{transId}"
+
+        let message: PayabliLogMessage = "→ \(route)"
+
+        XCTAssertEqual(message.rendered, "→ /api/v2/MoneyIn/update/{transId}")
+    }
+
     func testJoinedMessagesKeepBothHalvesInOrder() {
         let status = 401
         let message: PayabliLogMessage = "recovery declined" + " (\(HTTPMethod.post) \(status))"

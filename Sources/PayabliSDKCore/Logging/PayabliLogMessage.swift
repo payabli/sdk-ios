@@ -221,6 +221,29 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
     }
 }
 
+/// A route as the service declares it, with each identifier it carries left as a `{placeholder}`. Only a string
+/// literal makes one, so no resolved path can become a route.
+package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleByStringLiteral {
+    private let literal: StaticString
+
+    package init(stringLiteral value: StaticString) {
+        literal = value
+    }
+
+    /// The template's text, for building the path a request is sent to.
+    package var template: String {
+        literal.description
+    }
+
+    package var logDescription: String {
+        template
+    }
+
+    package static func == (lhs: RouteTemplate, rhs: RouteTemplate) -> Bool {
+        lhs.template == rhs.template
+    }
+}
+
 // MARK: - The vocabularies Core logs
 
 extension HTTPMethod: PayabliLoggable {
