@@ -75,17 +75,9 @@ enum LogSweep: Equatable {
     case absent
 }
 
-/// Sweeps every message for each of `secrets` and for the last four characters of each.
-///
-/// A last four is the usual partial form of a value, and a record carrying one holds part of the value
-/// while the whole is absent, which a sweep for whole values alone reports as absence. A sentinel
-/// therefore needs a last four that appears in no message asserted present.
-///
-/// The head is not swept. Nothing here keeps a leading fragment, and the sentinels share their first
-/// characters, so a head sweep would match one sentinel against another rather than against a leak.
-///
-/// A pure function, so the case that matters — an empty run reporting absence — can be driven directly
-/// instead of by observing an assertion.
+/// Sweeps every message for each of `secrets` and for its last four characters, the usual partial form of a value, so
+/// a sentinel needs a last four that no message asserted present holds. The head is not swept, because sentinels share
+/// their first characters. An empty run is `nothingWasLogged`, never absence.
 func sweepLog(for secrets: [String], in records: [RecordingLogSink.Record]) -> LogSweep {
     guard !records.isEmpty else { return .nothingWasLogged }
     let flattened = flattenLog(records)
