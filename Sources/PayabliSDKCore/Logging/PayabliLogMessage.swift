@@ -9,8 +9,8 @@ package protocol PayabliLoggable {
 }
 
 /// One log record: literal text, numbers, flags, `PayabliLoggable` values and `identifier:` strings, nothing else.
-/// Each run of 12 or more digits in any script is written `[REDACTED]`; a run continues across up to 3 non-letter
-/// characters (so two numbers side by side are one run) and ends at a letter.
+/// A digit run spans any non-letter characters and ends at a letter. A run is written `[REDACTED]` when it holds 12
+/// digits in a row, or 12 in all without a letter directly before its first digit and directly after its last.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String
@@ -43,16 +43,13 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         PayabliLogMessage(rendered: lhs.rendered + rhs.rendered)
     }
 
-    /// The most digits a run holds and is still written.
-    private static let longestWrittenRun = 11
-
-    /// The most characters that are neither a letter nor a digit a run continues across.
-    private static let widestGapInARun = 3
+    /// The fewest digits that make a run a card number's length.
+    private static let cardNumberLength = 12
 
     /// The tags a credential's value starts with, lowercased: the service's token types and a compact JWS.
     private static let credentialTags = ["pyb_", "rt_", "at_", "act_", "sk_", "pk_", "eyj"]
 
-    /// Replaces each run of 12 or more decimal digits with `[REDACTED]`, the gaps inside the run included.
+    /// Replaces each run `longDigitRuns(in:)` finds with `[REDACTED]`, the characters between its digits included.
     ///
     /// - Parameter text: the text to check.
     /// - Returns: the text with every long run replaced; unchanged when it holds none.
@@ -71,47 +68,55 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         return String(output)
     }
 
-    /// Finds each run of 12 or more decimal digits: digits of any script, continued across gaps of up to 3 characters
-    /// that are neither a letter nor a digit, and ended by a letter or a longer gap.
+    /// Finds each digit run, in any script, that holds 12 digits in a row, or 12 in all without a letter directly
+    /// before its first digit and directly after its last. A run spans any characters that are not letters.
     ///
     /// - Parameter text: the text to scan.
-    /// - Returns: the scalar offsets of each long run, from its first digit to its last.
+    /// - Returns: the scalar offsets of each such run, from its first digit to its last.
     private static func longDigitRuns(in text: String) -> [ClosedRange<Int>] {
+        let scalars = Array(text.unicodeScalars)
+        func isLetter(at offset: Int) -> Bool {
+            scalars.indices.contains(offset) && scalars[offset].properties.isAlphabetic
+        }
         var runs: [ClosedRange<Int>] = []
         var first: Int?
         var last = 0
         var digits = 0
-        var gap = 0
+        var block = 0
+        var longestBlock = 0
         func close() {
-            if let first, digits > longestWrittenRun {
-                runs.append(first ... last)
+            if let first {
+                let isLetterBounded = isLetter(at: first - 1) && isLetter(at: last + 1)
+                if longestBlock >= cardNumberLength || (digits >= cardNumberLength && !isLetterBounded) {
+                    runs.append(first ... last)
+                }
             }
             first = nil
             digits = 0
-            gap = 0
+            block = 0
+            longestBlock = 0
         }
-        for (offset, scalar) in text.unicodeScalars.enumerated() {
-            if scalar.properties.numericType == .decimal {
+        for (offset, scalar) in scalars.enumerated() {
+            let numericType = scalar.properties.numericType
+            if numericType == .decimal || numericType == .digit {
                 if first == nil {
                     first = offset
                 }
                 last = offset
                 digits += 1
-                gap = 0
+                block += 1
+                longestBlock = max(longestBlock, block)
             } else if scalar.properties.isAlphabetic {
                 close()
-            } else if first != nil {
-                gap += 1
-                if gap > widestGapInARun {
-                    close()
-                }
+            } else {
+                block = 0
             }
         }
         close()
         return runs
     }
 
-    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run of 12 digits, and no
+    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run the record check redacts, no
     /// credential tag at the start (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, `eyJ`, any case). An untagged secret
     /// passes, so the call site passes only a field the service defines as an identifier.
     ///
