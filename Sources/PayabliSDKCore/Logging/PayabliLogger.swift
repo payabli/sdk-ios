@@ -1,8 +1,8 @@
 import Foundation
 
-/// Structured logger for the SDK's own diagnostics, under the subsystem `com.payabli.sdk`. A record never holds a token,
-/// secret, credential, PAN, CVV, expiry, account or routing number, cardholder or payer name, device identifier or email
-/// address; it may hold transaction ids, state names, error codes and durations.
+/// Writes the SDK's own diagnostics to its sink, under the subsystem `com.payabli.sdk`. It takes only a
+/// `PayabliLogMessage`, so a record holds literal text, numbers, flags, loggable values and checked identifiers,
+/// with every long digit run written `[REDACTED]`.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category

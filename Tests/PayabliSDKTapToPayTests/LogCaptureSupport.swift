@@ -63,8 +63,8 @@ func assertLineLogged(_ needle: String, in sink: LogLineSink, file: StaticString
     )
 }
 
-/// Asserts that something was written and that none of `values` appears in any line, whole or as the four-character
-/// tail `PayabliLogger.redact` keeps.
+/// Asserts that something was written and that none of `values` appears in any line, whole or as its last four
+/// characters.
 func assertNoneLogged(_ values: [String], in sink: LogLineSink, file: StaticString = #filePath, line: UInt = #line) {
     let lines = sink.lines
     XCTAssertFalse(lines.isEmpty, "nothing was logged, so absence proves nothing", file: file, line: line)

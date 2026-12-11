@@ -198,7 +198,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
             rendered += value.logDescription
         }
 
-        /// - Parameter values: values whose type declares every instance loggable, written separated by `, `.
+        /// Writes each value's log text, separated by `, `.
+        ///
+        /// - Parameter values: values whose type declares every instance loggable.
         package mutating func appendInterpolation(_ values: [some PayabliLoggable]) {
             rendered += values.map(\.logDescription).joined(separator: ", ")
         }
@@ -222,6 +224,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
 package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleByStringLiteral {
     private let literal: StaticString
 
+    /// Makes a route from the template written in the source.
+    ///
+    /// - Parameter value: the route's template, as `/api/v2/MoneyIn/void/{transId}`.
     package init(stringLiteral value: StaticString) {
         literal = value
     }
@@ -235,6 +240,11 @@ package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleB
         template
     }
 
+    /// Compares two routes by their template text.
+    ///
+    /// - Parameter lhs: one route.
+    /// - Parameter rhs: the other route.
+    /// - Returns: whether the two templates are the same text.
     package static func == (lhs: RouteTemplate, rhs: RouteTemplate) -> Bool {
         lhs.template == rhs.template
     }
