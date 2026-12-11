@@ -71,8 +71,9 @@ have none; they build as dependencies of the products and the test targets.
   strings passed as `identifier:` (a value from the service, written only when it has an identifier's shape and
   no credential's tag). Its literal parts are `StaticString`s, so a runtime `String` enters only through that
   label, where a reviewer sees it, and a request's route is a `RouteTemplate`, which only a literal makes. Every
-  message is checked as it is built: a run of 12 or more digits, continued across up to 3 non-letter characters,
-  is written `[REDACTED]`. Conform a type to `PayabliLoggable` only when every value it can hold may be logged.
+  message is checked as it is built: a digit run spans any non-letter characters, and one holding 12 digits in a
+  row, or 12 in all without a letter directly on both sides, is written `[REDACTED]`; `identifier:` refuses the
+  same runs. Conform a type to `PayabliLoggable` only when every value it can hold may be logged.
   `UnifiedLogSink` is the one writer to the unified log. A Debug build writes
   each record in the clear and a release build writes it `.private`, which the check below reads from the
   Release objects' log formats.
@@ -114,8 +115,12 @@ have none; they build as dependencies of the products and the test targets.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
-  Scripts/tests/log-lint-rules-test.py --mutate`), `log_interpolation_of_text` names an interpolation that takes
-  text other than `identifier:`, and `sensitive_field_in_log` names the fields that must never be logged.
+  Scripts/tests/log-lint-rules-test.py --mutate`), and `sensitive_field_in_log` names the fields that must never be
+  logged. Anywhere in `Sources/`, `log_interpolation_of_text` names an interpolation signature outside the vetted
+  list, `log_identifier_not_listed` an `identifier:` argument its list does not name,
+  `log_identifier_check_called_directly` a call of the identifier check outside the message's file,
+  `log_description_stored` a stored `logDescription`, and in the logging files `log_literal_not_static` a `String`
+  literal type.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a
