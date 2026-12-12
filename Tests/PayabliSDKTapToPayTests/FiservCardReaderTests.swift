@@ -6,7 +6,7 @@ import XCTest
     import ProximityReader
 #endif
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 final class FiservCardReaderTests: XCTestCase {
     func testProviderId() {
         XCTAssertEqual(FiservCardReader.providerId, "fiserv")
@@ -66,20 +66,17 @@ final class FiservCardReaderTests: XCTestCase {
         }
     #endif
 
-    /// The test bundle cannot run below 16.7, so the refusal is checked on the version itself.
-    func testEligibilityRefusesAnOSBelow16Point7() {
-        let version = { (minor: Int, patch: Int) in
-            OperatingSystemVersion(majorVersion: 16, minorVersion: minor, patchVersion: patch)
+    /// The test bundle cannot run below 18.0, so the refusal is checked on the version itself.
+    func testEligibilityRefusesAnOSBelow18() {
+        let version = { (major: Int, minor: Int) in
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
         }
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(0, 0)))
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(6, 9)))
-        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(7, 0)))
-        XCTAssertTrue(FiservCardReader.supportsTapToPay(
-            OperatingSystemVersion(majorVersion: 17, minorVersion: 0, patchVersion: 0)
-        ))
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(
-            OperatingSystemVersion(majorVersion: 15, minorVersion: 8, patchVersion: 0)
-        ))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(15, 8)))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(16, 7)))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(17, 6)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(18, 0)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(18, 1)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(26, 0)))
     }
 
     /// Eligibility is platform/hardware-only and is called before

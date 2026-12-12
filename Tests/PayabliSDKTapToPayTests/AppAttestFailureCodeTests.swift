@@ -359,7 +359,7 @@ final class AppAttestFailureCodeTests: XCTestCase {
 
     /// A code that is not six digits is refused before anything is sent, and the
     /// session still waits for a valid one.
-    @available(iOS 16.7, *)
+    @available(iOS 18.0, *)
     @MainActor
     func testAnActivationCodeThatIsNotSixDigitsIsRefusedBeforeTheServiceSeesIt() async throws {
         for code in ["12345", "1234567", "12345a", "abcdef", ""] {
@@ -457,7 +457,7 @@ final class AppAttestFailureCodeTests: XCTestCase {
     }
 
     /// A facade waiting for an activation code, the state `activateDevice` runs from.
-    @available(iOS 16.7, *)
+    @available(iOS 18.0, *)
     @MainActor
     private func makePendingActivationTTP() async throws -> (PayabliTTP, MockDeviceAttestationService) {
         let config = try PayabliConfig(entryPoint: "myEntry", environment: .sandbox, tokenProvider: { "seed" })

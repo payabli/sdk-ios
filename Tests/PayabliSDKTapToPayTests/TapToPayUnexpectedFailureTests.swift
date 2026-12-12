@@ -6,7 +6,7 @@ import XCTest
 /// Every public card-present call hands a host an error the SDK did not expect as `UNKNOWN`, or as the SDK's internal
 /// error when a setup run converts it, naming the failing type in `underlying` and never its message. A cancellation
 /// and an error the SDK already classified pass through as they were.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TapToPayUnexpectedFailureTests: XCTestCase {
     /// A collaborator's error whose message must never reach a host.

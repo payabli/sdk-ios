@@ -7,7 +7,7 @@ import XCTest
 /// When a device route refuses a session sequence's token, the sequence renews it and reruns from its first call, a
 /// single time: `initialize()`, the activation, and the repair a charge runs first. The first refusal lands nowhere, a
 /// second reaches the caller as 1002, and a binding the service no longer holds is not renewed at all.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class SessionTokenRenewalTests: XCTestCase {
     /// The service's words for a binding it no longer holds.

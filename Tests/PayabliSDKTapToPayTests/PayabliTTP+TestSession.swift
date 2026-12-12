@@ -3,7 +3,7 @@ import Foundation
 @testable import PayabliSDKTapToPay
 import PayabliSDKTestUtils
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension PayabliTTP {
     /// A facade on a session of its own, outside the installed one, so a test needs no session reset. Its channel stays
     /// installed in the process recorder until the next install or clear, so a test whose transport reaches a stub

@@ -3,7 +3,7 @@
 import PayabliSDKTestUtils
 import XCTest
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPInstalledSessionTests: XCTestCase {
     override func tearDown() {

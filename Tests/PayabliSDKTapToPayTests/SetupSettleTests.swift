@@ -5,7 +5,7 @@ import XCTest
 
 /// Card-present setup settles every failure in one step: an error the SDK did not expect is its internal error naming the
 /// type, a re-arm reports its start and success, and `ttp.initialize.failed` carries the service's code when it had one.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class SetupSettleTests: XCTestCase {
     private struct HostThrew: LocalizedError {

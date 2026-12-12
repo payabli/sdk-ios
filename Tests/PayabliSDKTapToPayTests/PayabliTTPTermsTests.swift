@@ -3,7 +3,7 @@ import PayabliSDKCore
 import PayabliSDKTestUtils
 import XCTest
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPTermsTests: XCTestCase {
     override func setUp() {

@@ -56,7 +56,7 @@ enum NoRecordRefusal {
     }
 }
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 extension PayabliTTP {
     /// Charges a sale.

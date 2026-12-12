@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 // MARK: - Contactless payment terms
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 public extension PayabliTTP {
     /// Checks whether the merchant has accepted the terms required before this

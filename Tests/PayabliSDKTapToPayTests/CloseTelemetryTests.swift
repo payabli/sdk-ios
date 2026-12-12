@@ -5,7 +5,7 @@ import XCTest
 
 /// Every close reports `ttp.close.started`, then `ttp.close.succeeded` or `ttp.close.failed`, as a charge's own close
 /// (`origin` `charge`) or through `closeCapturedCharge` (`origin` `retry`). A failure says what the host was told.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class CloseTelemetryTests: XCTestCase {
     private static let wire = CloseWire()

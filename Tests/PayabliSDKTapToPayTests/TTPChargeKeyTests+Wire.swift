@@ -4,7 +4,7 @@ import PayabliSDKTestUtils
 
 // MARK: - The stub service
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     final class Wire: @unchecked Sendable {
         private let lock = NSLock()

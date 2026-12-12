@@ -4,7 +4,7 @@ import XCTest
 #if canImport(PayabliCardReaderCore)
     import PayabliCardReaderCore
 
-    @available(iOS 16.7, *)
+    @available(iOS 18.0, *)
     final class FiservCardReaderChargeTests: XCTestCase {
         /// Each charge carries a new id, as the uppercase text of a UUID, and its answer is read from the response.
         func testEachChargeCarriesANewUUIDAndReadsTheResponse() async throws {

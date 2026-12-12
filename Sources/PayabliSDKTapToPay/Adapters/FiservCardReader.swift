@@ -8,7 +8,7 @@ import PayabliSDKCore
 /// `TapToPayProvider` adapter over the vendored `PayabliCardReaderCore`. `charges(amount:)` reads and charges
 /// in one call, so `startReading` returns the processor response as `providerResponseJSON`, forwarded verbatim.
 /// `/config` credentials live in RAM only, dropped once `buildReader` hands them over; a retry refetches them.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package static var providerId: String {
         "fiserv"
@@ -214,13 +214,13 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// Whether an OS version can run Tap to Pay.
     ///
     /// - Parameter version: The OS version to check.
-    /// - Returns: `true` for iOS 16.7 or later.
+    /// - Returns: `true` for iOS 18.0 or later.
     static func supportsTapToPay(_ version: OperatingSystemVersion) -> Bool {
-        (version.majorVersion, version.minorVersion) >= (16, 7)
+        (version.majorVersion, version.minorVersion) >= (18, 0)
     }
 
     /// Platform and `PaymentCardReader` check, run before `/config`, so it needs no credentials. It checks
-    /// the OS too, because an Objective-C caller below 16.7 gets only a compiler warning.
+    /// the OS too, because an Objective-C caller below 18.0 gets only a compiler warning.
     ///
     /// - Returns: whether this device is eligible to read cards, as success or the refusal naming why it is not.
     package func checkEligibility() async -> Result<Void, PayabliTTPError> {

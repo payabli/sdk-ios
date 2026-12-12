@@ -56,9 +56,9 @@ GitHub metadata — not needed for our use case.
 | Vendored at | (see `git log` for `ThirdParty/PayabliCardReaderCoreSource/`) |
 
 Upstream declares iOS 18.0 from 1.0.8, up from 16.7 at 1.0.7. This SDK runs the
-reader from iOS 16.7. The vendored source builds at the package's iOS 16.0 floor, so the
-compiler refuses any call to API newer than 16.0 that has no `@available` guard. Fiserv has not confirmed
-1.0.8 on iOS 16.7 through 17.x.
+reader from iOS 18.0 too: `PayabliTTP` and the card-reader adapter carry `@available(iOS 18.0, *)`, and the
+eligibility check refuses an older OS at run time. The vendored source builds at the package's iOS 16.0 floor,
+so the compiler refuses any call to API newer than 16.0 that has no `@available` guard.
 
 ## Refreshing from upstream
 

@@ -3,7 +3,7 @@
 import XCTest
 
 /// A card-present failure keeps the type of an error the SDK did not expect, and none of that error's message.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 final class TapToPayErrorUnderlyingTests: XCTestCase {
     private struct HostThrew: Error, CustomStringConvertible {
         let message = "SENSITIVE-MARKER-4111"

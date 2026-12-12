@@ -11,14 +11,28 @@ external reader. This guide is part of the [Payabli iOS SDK](../../README.md); s
 
 ### Your app
 
-- iOS 16.0 or later as the deployment target. Tap to Pay needs iOS 16.7, so below that target every
-  `PayabliTTP` call goes behind `if #available(iOS 16.7, *)`.
+- iOS 16.0 or later as the deployment target. Tap to Pay needs iOS 18.0, so below that target every
+  `PayabliTTP` call goes behind `if #available(iOS 18.0, *)`, and the compiler refuses a call that isn't.
+  Card-not-present still runs from 16.0:
+
+  ```swift
+  if #available(iOS 18.0, *) {
+      let ttp = try await PayabliTTP.create()
+      // Offer Tap to Pay.
+  } else {
+      // Hide Tap to Pay. Card-not-present payments still work.
+  }
+  ```
+
+- From Objective-C the compiler only warns, so the SDK checks the version again when it runs. On an iPhone below
+  iOS 18.0, `initialize()` throws a `TapToPayError` with code 3011 and the session lands
+  `.failed(reason: .deviceIneligible)`.
 - Apple's Tap to Pay entitlement and the App Attest environment entitlement, in
   [Request Apple's entitlement](#request-apples-entitlement).
 
 ### The phone
 
-- A physical iPhone XS or newer on iOS 16.7 or later, in a region where Apple supports Tap to Pay on
+- A physical iPhone XS or newer on iOS 18.0 or later, in a region where Apple supports Tap to Pay on
   iPhone. The simulator can't take a Tap to Pay payment.
 
 ### Your account
@@ -334,7 +348,7 @@ From Objective-C, these errors arrive as `NSError`. See
 | `.configurationRejected` | The paypoint, the app, the device or its setup is missing something, such as the app's Keychain entitlement. Retrying won't help; contact Payabli. A token, network or service failure while fetching the configuration lands on `.serviceUnavailable` instead. |
 | `.deviceSetupRequired` | This device must be set up again: its setup was refused or revoked, its registration was replaced, or its key is gone. Check the entitlements, then initialize again. |
 | `.serviceUnavailable` | The service, Apple's attestation service or the reader wasn't available, or the token was refused again after the SDK renewed it. If the error thrown was `.tokenExpired`, waiting won't help: fix the credential, then call `initialize()` again. If that fails at once and your token provider isn't called, the session's credential is finished: call `PayabliSession.initialize`, then create the terminal again with `PayabliTTP.create()`. Otherwise try again when someone asks to, or wait longer before each attempt. |
-| `.deviceIneligible` | This iPhone or iOS version can't take Tap to Pay payments, the card reader refused it, or the app has no bundle identifier. If an iPhone that meets the requirements lands here, contact Payabli before replacing it. |
+| `.deviceIneligible` | This iPhone, or its iOS version (below 18.0, code 3011), can't take Tap to Pay payments, the card reader refused it, or the app has no bundle identifier. If an iPhone that meets the requirements lands here, contact Payabli before replacing it. |
 | `.sdkInternalError` | Report it to Payabli. |
 | `.deviceKeyUnavailable` | This device's secure storage is unavailable, for example before the first unlock after a restart. Initialize again. If it keeps failing, the phone is the cause. |
 | `.sessionEnded` | This `PayabliTTP`'s `PayabliSession` was replaced or ended. Create a new one with `PayabliTTP.create()`. |

@@ -5,7 +5,7 @@ import XCTest
 
 /// `closeCapturedCharge` for a payment whose card was read and whose close was not confirmed: what it settles, what a
 /// failure reports, and which terminals share it.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class HeldPaymentCloseTests: XCTestCase {
     private static let wire = CloseWire()

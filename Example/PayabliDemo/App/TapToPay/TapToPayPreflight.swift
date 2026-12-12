@@ -92,10 +92,7 @@ enum TapToPayPreflight {
     /// against `runtimeEnvironment`.
     static var tapToPayHardwareSupported: Bool? {
         #if canImport(ProximityReader)
-            if #available(iOS 16.7, *) {
-                return PaymentCardReader.isSupported
-            }
-            return false
+            return PaymentCardReader.isSupported
         #else
             return nil
         #endif
@@ -209,7 +206,7 @@ enum TapToPayPreflight {
                 title: "Host: \(environment.label)",
                 detail: environment == .simulator
                     ? "uname reports \(machineIdentifier). Tap to Pay needs a physical iPhone XS "
-                    + "or later on iOS 16.7+; a Simulator cannot attest or read a card even "
+                    + "or later on iOS 18.0+; a Simulator cannot attest or read a card even "
                     + "with a valid team, token, and entitlement."
                     : "uname reports \(machineIdentifier).",
                 status: environment == .simulator ? .fail : .pass

@@ -5,7 +5,7 @@ import XCTest
 
 /// A refused payer at the opening: the payment is not opened, whatever the status, and nothing else
 /// is asked.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TapToPayPayerRefusalTests: XCTestCase {
     private let wire = RefusalWire()
