@@ -216,7 +216,7 @@ final class ChargeTelemetryTests: XCTestCase {
     func testADismissedTapWhoseCloseTheProcessorHasNoRecordOfReportsNoFailure() async throws {
         let dismissed = PayabliTTPError.nfcFailed(reason: "\(PayabliTTPError.cancellationReasonPrefix) dismissed")
         let (terminal, _, transport) = try await makeReadyTerminal(readFailure: dismissed)
-        Self.wire.script(updates: [400], detail: "Unable to locate the transaction with the payment processor")
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
 
@@ -227,7 +227,7 @@ final class ChargeTelemetryTests: XCTestCase {
 
     func testACancelledReadWhoseCloseTheProcessorHasNoRecordOfReportsOnlyTheClose() async throws {
         let (terminal, _, transport) = try await makeReadyTerminal(readFailure: CancellationError())
-        Self.wire.script(updates: [400], detail: "Unable to locate the transaction with the payment processor")
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
 

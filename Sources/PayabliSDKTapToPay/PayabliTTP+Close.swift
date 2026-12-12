@@ -75,7 +75,7 @@ public extension PayabliTTP {
                 error,
                 origin: .retry,
                 capture: capture,
-                processorHasNoRecord: Self.saysTheProcessorHasNoRecord(error),
+                processorHasNoRecord: NoRecordRefusal(error) != nil,
                 type: type,
                 after: clock.now - start
             )

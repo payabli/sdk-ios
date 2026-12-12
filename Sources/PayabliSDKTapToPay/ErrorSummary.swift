@@ -81,6 +81,7 @@ enum ErrorSummary {
         case .outcomeUnknown: return "outcomeUnknown"
         case .openingOutcomeUnknown: return "openingOutcomeUnknown"
         case .paymentNotTaken: return "paymentNotTaken"
+        case .merchantCredentialsRefused: return "merchantCredentialsRefused"
         }
     }
 

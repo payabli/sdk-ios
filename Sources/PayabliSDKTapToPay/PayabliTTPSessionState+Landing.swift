@@ -78,7 +78,7 @@ extension PayabliTTPSessionState {
 
         case .nfcFailed, .paymentNotOpened, .updateFailed, .activationFailed, .activationCodeMalformed,
              .cardDeclined, .outcomeUnknown, .openingOutcomeUnknown,
-             .paymentNotTaken:
+             .paymentNotTaken, .merchantCredentialsRefused:
             // A tap or an activation failed and the session did not. Nothing
             // about the session changed.
             return nil
