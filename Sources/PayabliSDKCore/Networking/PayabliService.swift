@@ -368,6 +368,60 @@ package func carriesOpenOutcomeCode(_ response: PayabliResponse) -> Bool {
     openOutcomeType(of: response) != nil
 }
 
+/// Whether an answer is read as refusing the request's idempotency key rather than the payment: a `409` that does not
+/// name the earlier payment at `responseData.referenceId`, or a `422`. A payer refusal or an open-outcome code is not.
+///
+/// - Parameter response: the answer to a money-moving request.
+/// - Returns: true when the answer refuses the key.
+package func refusesTheKey(_ response: PayabliResponse) -> Bool {
+    guard payerRefusalCode(of: response) == nil, !carriesOpenOutcomeCode(response) else { return false }
+    switch response.statusCode {
+    case 409:
+        return !namesEarlierPayment(response)
+    case 422:
+        return true
+    default:
+        return false
+    }
+}
+
+/// Whether a refused answer names the earlier payment at `responseData.referenceId`.
+///
+/// - Parameter response: the refused answer.
+/// - Returns: true when that field is a string that is not blank.
+private func namesEarlierPayment(_ response: PayabliResponse) -> Bool {
+    let named = (try? JSONDecoder().decode(EarlierPaymentBody.self, from: response.body))?.responseData?.referenceId
+    return named.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+}
+
+/// The one field that names the earlier payment, each level decoded on its own.
+private struct EarlierPaymentBody: Decodable {
+    let responseData: EarlierPaymentReference?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        responseData = try? container.decodeIfPresent(EarlierPaymentReference.self, forKey: .responseData)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case responseData
+    }
+}
+
+/// The `responseData` level of ``EarlierPaymentBody``.
+private struct EarlierPaymentReference: Decodable {
+    let referenceId: String?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        referenceId = try? container.decodeIfPresent(String.self, forKey: .referenceId)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case referenceId
+    }
+}
+
 /// Whether a 401 leaves the payment's outcome open, which a refresh cannot settle and a replay would send again. A
 /// payment request declares it as its open outcome.
 ///

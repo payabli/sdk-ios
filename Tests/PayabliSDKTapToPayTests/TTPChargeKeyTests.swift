@@ -11,7 +11,7 @@ import XCTest
 @MainActor
 final class TTPChargeKeyTests: XCTestCase {
     static let wire = Wire()
-    private let clock = ManualChargeClock()
+    let clock = ManualChargeClock()
 
     override func tearDown() {
         StubURLProtocol.handler = nil

@@ -12,6 +12,8 @@ final class ScriptedTransport: PayabliTransport, @unchecked Sendable {
         case duplicate
         case duplicatePayment
         case conflict(String)
+        /// A 422 carrying the given body.
+        case unprocessable(String)
         case lost
         case unauthorized
         /// A 401 carrying a payer refusal's code, which lowers the mark as every 401 does.
@@ -80,6 +82,8 @@ final class ScriptedTransport: PayabliTransport, @unchecked Sendable {
             return PayabliResponse(statusCode: 409, headers: [:], body: Self.duplicatePayment)
         case let .conflict(body):
             return PayabliResponse(statusCode: 409, headers: [:], body: Data(body.utf8))
+        case let .unprocessable(body):
+            return PayabliResponse(statusCode: 422, headers: [:], body: Data(body.utf8))
         case .tokenFetchFailed:
             throw PayabliGenericError(type: .tokenProviderFailed, reason: "No token")
         case .lost, .lostBeforeHandOff:

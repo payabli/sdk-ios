@@ -14,6 +14,7 @@ extension TTPChargeKeyTests {
         private var refusal: String?
         private var refusalCode: String?
         private var duplicateSale = false
+        private var refusalBody: String?
         private var closeFails = false
         private var notApproved = false
         private var refusesCustomer = false
@@ -46,6 +47,12 @@ extension TTPChargeKeyTests {
             set { lock.withLock { duplicateSale = newValue } }
         }
 
+        /// The JSON body a refused opening answers with, at `initiateStatus`.
+        var initiateRefusalBody: String? {
+            get { lock.withLock { refusalBody } }
+            set { lock.withLock { refusalBody = newValue } }
+        }
+
         var initiateNotApproved: Bool {
             get { lock.withLock { notApproved } }
             set { lock.withLock { notApproved = newValue } }
@@ -76,6 +83,7 @@ extension TTPChargeKeyTests {
                 initiate = 200
                 refusal = nil
                 duplicateSale = false
+                refusalBody = nil
                 closeFails = false
                 notApproved = false
                 refusesCustomer = false
@@ -102,7 +110,13 @@ extension TTPChargeKeyTests {
                     "errors": ["customerData": [["message": message, "suggestion": ""]]]
                 ])
             } else if status == 409, wire.conflictIsDuplicateSale {
-                data = try JSONSerialization.data(withJSONObject: ["isSuccess": false, "responseText": "Duplicated transaction"])
+                data = try JSONSerialization.data(withJSONObject: [
+                    "isSuccess": false,
+                    "responseText": "Duplicated transaction",
+                    "responseData": ["resultCode": 3, "referenceId": "TXN-EARLIER", "resultText": "Approved"]
+                ])
+            } else if let body = wire.initiateRefusalBody {
+                data = Data(body.utf8)
             } else if wire.initiateNotApproved {
                 data = try JSONSerialization.data(withJSONObject: ["code": "D01", "reason": "Refused"])
             } else if status == 409 {
