@@ -71,9 +71,12 @@ have none; they build as dependencies of the products and the test targets.
   strings passed as `safe:` (a constant the SDK declares) or `identifier:` (a value from the service, written
   only when it has an identifier's shape), so any other `String` does not compile. Conform a type
   to `PayabliLoggable` only when every value it can hold may be logged. `UnifiedLogSink` is the one
-  writer to the unified log. Custom lint rules fail, anywhere else in `Sources/`, a `.public` privacy, an `os`
-  import or another log writer, a hand-built message, and a conformance or interpolation outside the files that
-  declare what may be logged. The `sensitive_field_in_log` custom rule fails the build on the field names besides.
+  writer to the unified log. Custom lint rules fail, anywhere else in `Sources/`, a `.public` privacy, another
+  log writer, a hand-built message, and a conformance or interpolation outside the files that declare what may be
+  logged. `Scripts/check-log-imports.py` asks the compiler for each file's imports and fails an `os` or `OSLog`
+  import outside the sink, in any spelling, and a re-export from the sink; run its tests,
+  `Scripts/tests/check-log-imports-test.py --mutate`, after changing it. The `sensitive_field_in_log` custom rule
+  fails the build on the field names besides.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a

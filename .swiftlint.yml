@@ -204,12 +204,14 @@ custom_rules:
     severity: error
 
 
-  # The privacy rule above covers one spelling. This one covers the writers: `os` and
-  # `OSLog` are imported by the sink alone, and `os_log`, `NSLog` and `print` are not used.
+  # The writers reachable without `os`, matched as identifiers, so a call, a reference and a
+  # backticked name all count and a comment or string does not. Scripts/check-log-imports.py
+  # refuses every spelling of an `os` or `OSLog` import outside the sink.
   unified_log_writer_outside_sink:
     name: "Unified log writer outside the sink"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
-    regex: '^\s*(@\w+\s+)*import\s+((struct|class|enum|func|var|let|typealias|protocol)\s+)?(os|OSLog)\b|\b(os_log|NSLog|print)\s*\('
+    regex: '\b(os_log|NSLogv?|vsyslog|print|debugPrint|dump)\b'
+    match_kinds: [identifier]
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error

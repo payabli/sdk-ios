@@ -75,6 +75,13 @@ jobs:
           swiftlint --strict --baseline .swiftlint-baseline.json
           swiftformat --lint .
 
+      # A SwiftLint rule matches text, so the `os` import guard asks the compiler which modules each
+      # file imports. The tests break each line of it and of the writer rule, and expect a case to fail.
+      - name: Log guards
+        run: |
+          python3 Scripts/check-log-imports.py
+          python3 Scripts/tests/check-log-imports-test.py --mutate
+
   # Reports, never judges. A branch that runs `swiftformat .` puts hundreds of
   # files in the diff, and the file count alone does not say which of them
   # changed what the code does.
