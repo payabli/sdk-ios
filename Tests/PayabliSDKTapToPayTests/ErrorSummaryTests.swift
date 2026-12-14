@@ -76,7 +76,9 @@ final class ErrorSummaryTests: XCTestCase {
             (.termsNotAccepted, "termsNotAccepted"),
             (.readerOSVersionNotSupported(), "readerOSVersionNotSupported"),
             (.cardDeclined(paymentTransId: "TXN"), "cardDeclined"),
-            (.outcomeUnknown(paymentTransId: "TXN"), "outcomeUnknown")
+            (.outcomeUnknown(paymentTransId: "TXN"), "outcomeUnknown"),
+            (.paymentNotTaken(paymentTransId: "TXN", detail: reason), "paymentNotTaken"),
+            (.merchantCredentialsRefused(paymentTransId: "TXN", detail: reason), "merchantCredentialsRefused")
         ]
 
         for (error, published) in expected {

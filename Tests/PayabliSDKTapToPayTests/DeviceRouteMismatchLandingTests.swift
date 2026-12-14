@@ -6,7 +6,7 @@ import XCTest
 /// A refusal whose envelope names another code than its HTTP status, through the whole path a host's takes. On
 /// `/activate` it is an activation refusal with no words, and the session keeps waiting for its code. On the cold
 /// routes, a 403 lands pending activation only when a registration is held.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class DeviceRouteMismatchLandingTests: XCTestCase {
     override func tearDown() {

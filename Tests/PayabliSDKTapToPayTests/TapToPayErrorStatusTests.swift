@@ -3,7 +3,7 @@
 import XCTest
 
 /// A card-present failure read from an answer reaches a host carrying that answer's status and code.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 final class TapToPayErrorStatusTests: XCTestCase {
     func testARefusedOpeningCarriesItsAnswersStatusAndCode() async throws {
         let host = try await initiateFailure(status: 200, body: #"{"code":"E3001","reason":"Not allowed","data":null}"#)

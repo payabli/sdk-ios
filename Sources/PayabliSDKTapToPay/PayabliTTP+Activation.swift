@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 // MARK: - Device activation
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 public extension PayabliTTP {
     /// Activate a pending device using an activation code supplied by the

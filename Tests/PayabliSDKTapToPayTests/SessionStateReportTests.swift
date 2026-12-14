@@ -5,7 +5,7 @@ import XCTest
 
 /// Every move of the card-present session goes through one writer, which reports `ttp.session.stateChanged` with
 /// `from` and `to`, and `reason` only when the move was to failed.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class SessionStateReportTests: XCTestCase {
     func testEachMoveIsReportedWithBothEnds() throws {

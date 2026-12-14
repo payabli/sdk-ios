@@ -4,7 +4,7 @@ import PayabliSDKTestUtils
 import XCTest
 
 /// A charge made while another runs anywhere in the process: what it is told, and what it leaves behind.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TTPOverlappingChargeTests: XCTestCase {
     private static let wire = Wire()

@@ -91,8 +91,19 @@ package enum PayabliTTPError: Error, Sendable {
     case outcomeUnknown(paymentTransId: String, processorState: String? = nil)
 
     /// The processor has no record of the payment, so the card was not charged. Only the close of
-    /// a failed read raises it, and only for a key this run minted. `httpStatus` and `rawCode` are that close's answer's.
-    case paymentNotTaken(paymentTransId: String, httpStatus: Int? = nil, rawCode: String? = nil)
+    /// a failed read raises it, and only for a key this run minted. `httpStatus`, `rawCode` and `detail` are that
+    /// close's answer's.
+    case paymentNotTaken(paymentTransId: String, httpStatus: Int? = nil, rawCode: String? = nil, detail: String? = nil)
+
+    /// The processor refused the merchant's account, so the card was not charged. Raised where
+    /// ``paymentNotTaken`` is, by a close refused for the merchant. `httpStatus`, `rawCode` and `detail` are that
+    /// close's answer's.
+    case merchantCredentialsRefused(
+        paymentTransId: String,
+        httpStatus: Int? = nil,
+        rawCode: String? = nil,
+        detail: String? = nil
+    )
 }
 
 package extension PayabliTTPError {
@@ -114,7 +125,7 @@ package extension PayabliTTPError {
              .attestationFailed, .deviceSetupRequired, .deviceSetupRefused, .entryPointRefused, .configFailed,
              .cardPresentNotEnabled, .readerSetupFailed, .readerCredentialsUnusable, .readerHardwareUnsupported,
              .guardFailed, .paymentNotOpened, .tokenExpired, .activationFailed, .activationCodeMalformed,
-             .networkError, .termsNotAccepted, .cardDeclined, .paymentNotTaken:
+             .networkError, .termsNotAccepted, .cardDeclined, .paymentNotTaken, .merchantCredentialsRefused:
             return .notCharged
         }
     }
@@ -134,7 +145,8 @@ package extension PayabliTTPError {
         case let .updateFailed(_, paymentTransId, _, _, _, _),
              let .cardDeclined(paymentTransId, _),
              let .outcomeUnknown(paymentTransId, _),
-             let .paymentNotTaken(paymentTransId, _, _):
+             let .paymentNotTaken(paymentTransId, _, _, _),
+             let .merchantCredentialsRefused(paymentTransId, _, _, _):
             return paymentTransId
         case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .attestationRevoked,
              .attestationFailed, .deviceSetupRequired, .deviceSetupRefused, .entryPointRefused, .configFailed,
@@ -179,7 +191,8 @@ package extension PayabliTTPError {
         case let .cardPresentNotEnabled(httpStatus, rawCode),
              let .paymentNotOpened(_, httpStatus, rawCode),
              let .updateFailed(_, _, _, _, httpStatus, rawCode),
-             let .paymentNotTaken(_, httpStatus, rawCode):
+             let .paymentNotTaken(_, httpStatus, rawCode, _),
+             let .merchantCredentialsRefused(_, httpStatus, rawCode, _):
             return (httpStatus, rawCode)
         case let .openingOutcomeUnknown(_, _, httpStatus, rawCode):
             return (httpStatus, rawCode)
@@ -237,6 +250,8 @@ extension PayabliTTPError: LocalizedError {
             return "The payment outcome is not known"
         case .paymentNotTaken:
             return "The processor has no record of the payment, so the card was not charged"
+        case .merchantCredentialsRefused:
+            return "The processor refused this merchant's account, so the card was not charged"
         case .readerHardwareUnsupported:
             return "This device cannot take contactless payments"
         case .readerSessionExpired:

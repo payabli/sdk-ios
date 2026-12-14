@@ -2,7 +2,7 @@
 // project file, where they are neither diffable nor reviewable.
 
 PRODUCT_BUNDLE_IDENTIFIER = com.payabli.example.app
-IPHONEOS_DEPLOYMENT_TARGET = 16.7
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
 INFOPLIST_FILE = Resources/Info.plist
 CODE_SIGN_ENTITLEMENTS = Resources/PayabliDemo.entitlements
 

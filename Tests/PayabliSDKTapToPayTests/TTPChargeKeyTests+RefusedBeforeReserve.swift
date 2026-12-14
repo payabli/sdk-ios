@@ -5,7 +5,7 @@ import XCTest
 
 // MARK: - A retry refused before its key is reserved
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     func testARetryRefusedAsNotReadyWhileItsSaleIsHeldStaysUnknownAndKeepsTheKey() async throws {
         let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)

@@ -6,7 +6,7 @@ import XCTest
 /// A charge reports `ttp.charge.started`, then `ttp.charge.succeeded` or `ttp.charge.failed`; the read inside it
 /// reports `ttp.nfc.started`, then `ttp.nfc.succeeded` or `ttp.nfc.failed`. A failure says what the host was told; a
 /// caller's withdrawal or a dismissed tap reports no end.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class ChargeTelemetryTests: XCTestCase {
     private static let wire = CloseWire()
@@ -216,7 +216,7 @@ final class ChargeTelemetryTests: XCTestCase {
     func testADismissedTapWhoseCloseTheProcessorHasNoRecordOfReportsNoFailure() async throws {
         let dismissed = PayabliTTPError.nfcFailed(reason: "\(PayabliTTPError.cancellationReasonPrefix) dismissed")
         let (terminal, _, transport) = try await makeReadyTerminal(readFailure: dismissed)
-        Self.wire.script(updates: [400], detail: "Unable to locate the transaction with the payment processor")
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
 
@@ -227,7 +227,7 @@ final class ChargeTelemetryTests: XCTestCase {
 
     func testACancelledReadWhoseCloseTheProcessorHasNoRecordOfReportsOnlyTheClose() async throws {
         let (terminal, _, transport) = try await makeReadyTerminal(readFailure: CancellationError())
-        Self.wire.script(updates: [400], detail: "Unable to locate the transaction with the payment processor")
+        Self.wire.script(updates: [400], refusal: "E9070", detail: "Reworded for E9070")
 
         let told = await Self.failure { _ = try await terminal.charge(paymentDetails: Self.sale) }
 

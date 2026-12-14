@@ -5,7 +5,7 @@ import XCTest
 
 /// A terminal belongs to the session it was built from. Once that session is replaced or ended, the terminal refuses
 /// setup, repair, activation and a new charge with 1019 before the reader is touched, and lands `.failed(.sessionEnded)`.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class RetiredTerminalTests: XCTestCase {
     private static let paymentTransId = "TXN-RETIRED"
