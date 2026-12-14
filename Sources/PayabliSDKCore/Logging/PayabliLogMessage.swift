@@ -18,7 +18,7 @@ package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, R
 /// The text of one log record, built only from values known to be safe to write.
 ///
 /// An interpolated value is a number, a flag, a `PayabliLoggable`, or a string passed as `safe:` or `identifier:`.
-/// Neither an overload nor a literal part, which is a `StaticString`, takes an arbitrary `String`.
+/// A literal part is a `StaticString`, so a runtime `String` enters only through those two labels.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String

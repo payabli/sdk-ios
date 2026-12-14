@@ -69,17 +69,19 @@ have none; they build as dependencies of the products and the test targets.
 - **Never log a PAN, token, CVV, expiry, cardholder name or account number.** Use `PayabliLogger`. Its
   records are `PayabliLogMessage`s, which interpolate only numbers, flags, `PayabliLoggable` values and
   strings passed as `safe:` (a constant the SDK declares) or `identifier:` (a value from the service, written
-  only when it has an identifier's shape), and its literal parts are `StaticString`s, so any other `String` does
-  not compile. Conform a type to `PayabliLoggable` only when every value it can hold may be logged.
-  `UnifiedLogSink` is the one writer to the unified log; it takes a `PayabliLogMessage` and imports `os`
-  privately, so nothing in it can hand an `os` type to the rest of the module. Custom lint rules fail, anywhere
-  else in `Sources/`, a `.public` privacy, another log or console writer, a function bound by its symbol name, a
-  hand-built message, and a conformance or interpolation outside the files that declare what may be logged.
-  `Scripts/check-log-imports.py` asks the compiler for the imports of each Swift file in `Sources/` and the
-  vendored reader, and fails any module outside a list its tests show reaches no log writer, `os` and `OSLog`
-  among them, and a sink whose `os` import is not private; run its tests,
-  `Scripts/tests/check-log-imports-test.py --mutate`, after changing it. The `sensitive_field_in_log` custom rule
-  fails the build on the field names besides.
+  only when it has an identifier's shape). Its literal parts are `StaticString`s, so a runtime `String` enters
+  only through those two labels, where a reviewer sees it. Conform a type to `PayabliLoggable` only when every
+  value it can hold may be logged. `UnifiedLogSink` is the one writer to the unified log.
+  `Scripts/check-log-symbols.py` reads the object files the SDK build leaves, so no spelling in the source hides
+  a call from it. It fails when a file other than the sink calls the unified log or `os`, when any file calls
+  another log or console writer or finds a function by its name, when a file other than
+  `PayabliLogMessage.swift`, `PayabliError.swift` and `LoggableVocabularies.swift` declares a conformance, a
+  `logDescription` or a message member, and when the sink's text changes without the check. CI runs it after
+  the SDK tests. Locally, build `PayabliSDK-Package` with `-derivedDataPath DerivedData` and run
+  `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
+  `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
+  file or the message of a crash. The `sensitive_field_in_log` custom rule fails the build on the field names
+  besides.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a

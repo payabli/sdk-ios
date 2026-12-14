@@ -75,14 +75,6 @@ jobs:
           swiftlint --strict --baseline .swiftlint-baseline.json
           swiftformat --lint .
 
-      # A SwiftLint rule matches text, so the `os` import guard asks the compiler which modules each file
-      # imports. The tests break each guarantee of it and of the two lint rules, and expect a case to fail.
-      - name: Log guards
-        timeout-minutes: 20
-        run: |
-          python3 Scripts/check-log-imports.py
-          python3 Scripts/tests/check-log-imports-test.py --mutate
-
   # Reports, never judges. A branch that runs `swiftformat .` puts hundreds of
   # files in the diff, and the file count alone does not say which of them
   # changed what the code does.
@@ -166,11 +158,21 @@ jobs:
             -scheme PayabliSDK-Package \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -clonedSourcePackagesDirPath .build/checkouts \
+            -derivedDataPath DerivedData \
             -enableCodeCoverage YES \
             -resultBundlePath SDKTests.xcresult \
             ${skips[@]+"${skips[@]}"} \
             -quiet \
             CODE_SIGNING_ALLOWED=NO
+
+      # Reads the objects the step above compiled, so it runs whether or not a test failed. Its tests compile
+      # their own fixtures and break each rule of the check in turn.
+      - name: Log guard
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          python3 Scripts/check-log-symbols.py DerivedData
+          python3 Scripts/tests/check-log-symbols-test.py --mutate
 
       # -quiet names the failing tests and stops there, so the assertion comes
       # back out of the result bundle.

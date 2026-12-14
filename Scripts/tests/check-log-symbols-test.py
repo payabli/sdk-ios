@@ -1,0 +1,625 @@
+#!/usr/bin/env python3
+"""Test Scripts/check-log-symbols.py against object files compiled from fixture sources.
+
+A small stand-in for each shipped target is compiled once, against the iOS simulator SDK and with the coverage
+instrumentation CI builds with, into the folders a Debug build leaves. Each case compiles one more file into that
+tree: a refused case must be refused with its reason, and an allowed case must draw no refusal at all. Beside the
+cases written out, one case per name the check refuses calls that name: a C name bound with `@_silgen_name`, and a Swift
+one through C naming a symbol the iOS SDK exports for it, which is checked to demangle to that name. A few cases
+need a tree of their own, such as one with no sink, and run separately. `--mutate` then breaks each guarantee
+listed in MUTATIONS, one at a time and in a copy of the check, and fails unless some case changes its verdict.
+
+    python3 Scripts/tests/check-log-symbols-test.py [--mutate]
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().parents[1] / "check-log-symbols.py"
+REPO = CHECK.parents[1]
+SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
+CONFIGURATION = "Build/Intermediates.noindex/PayabliSDK.build/Debug-iphonesimulator"
+SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
+          "-parse-as-library", "-profile-generate", "-profile-coverage-mapping"]
+WRITES = "which writes to the log or the console"
+UNIFIED = f"Only {SINK_SOURCE} writes to the unified log"
+VOCABULARY = "What a log record may hold is declared"
+MEMBER = "Build a PayabliLogMessage from a literal"
+LOOKS_UP = "which finds a function or a class by its name"
+
+CORE = {
+    "PayabliLogMessage.swift": '''
+public protocol PayabliLoggable {
+    var logDescription: String { get }
+}
+
+public struct PayabliLogMessage: ExpressibleByStringInterpolation {
+    public typealias StringLiteralType = StaticString
+    public let rendered: String
+
+    public init(stringLiteral value: StaticString) { rendered = value.description }
+    public init(stringInterpolation: StringInterpolation) { rendered = stringInterpolation.text }
+    public init(unchecked text: String) { rendered = text }
+
+    public static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
+        PayabliLogMessage(unchecked: lhs.rendered + rhs.rendered)
+    }
+
+    public struct StringInterpolation: StringInterpolationProtocol {
+        var text = ""
+        public init(literalCapacity: Int, interpolationCount: Int) {}
+        public mutating func appendLiteral(_ literal: StaticString) { text += literal.description }
+        public mutating func appendInterpolation(_ value: Int) { text += String(value) }
+        public mutating func appendInterpolation(_ value: some PayabliLoggable) { text += value.logDescription }
+    }
+}
+
+public struct Amount {
+    public init() {}
+    public var logDescription: String { "1" }
+}
+
+public func printReceipt() {}
+''',
+    "PayabliError.swift": '''
+public enum PayabliError: Error, PayabliLoggable {
+    case failed
+    public var logDescription: String { "failed" }
+}
+''',
+    "UnifiedLogSink.swift": '''
+import os
+
+public struct UnifiedLogSink {
+    public init() {}
+    public func write(_ message: PayabliLogMessage) {
+        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .public)")
+    }
+}
+''',
+    "PayabliLogger.swift": '''
+public func logCount(_ count: Int) {
+    UnifiedLogSink().write("count \\(count) \\(PayabliError.failed)")
+}
+''',
+}
+BASE = {
+    "PayabliSDKTapToPay": {
+        "LoggableVocabularies.swift": '''
+import PayabliSDKCore
+
+public struct Reading: PayabliLoggable {
+    public init() {}
+    public var logDescription: String { "reading" }
+}
+''',
+        "Charge.swift": '''
+import PayabliSDKCore
+
+public func charged(_ count: Int) {
+    UnifiedLogSink().write("charged \\(count)")
+}
+''',
+    },
+    "PayabliSDKPayIn": {
+        "Form.swift": '''
+import Foundation
+import PayabliSDKCore
+
+public func submitted(_ count: Int) {
+    let message: PayabliLogMessage = "form \\(count)"
+    UnifiedLogSink().write(message + "sent")
+}
+''',
+    },
+    "PayabliSDKTelemetry": {"Version.swift": "public let version = 1\n"},
+    "PayabliCardReaderCore": {"Reader.swift": "import Foundation\n\npublic func read() -> Int { 1 }\n"},
+}
+# Stand-ins for the sink, each in a tree of its own.
+QUIET_SINK = "public struct UnifiedLogSink { public init() {} }\n"
+NSLOG_SINK = 'import Foundation\nimport os\n\npublic func write() {\n    Logger().info("x")\n    NSLog("x")\n}\n'
+
+
+@dataclass
+class Case:
+    label: str
+    source: str
+    refused: str | None
+    target: str = "PayabliSDKPayIn"
+    folder: str | None = None
+    file: str | None = None
+    arch: str = "arm64"
+    language: str = "swift"
+
+
+def refused(label: str, source: str, reason: str = WRITES, **where: str) -> Case:
+    return Case(label, source, reason, **where)
+
+
+def allowed(label: str, source: str, **where: str) -> Case:
+    return Case(label, source, None, **where)
+
+
+CORE_IMPORT = "import PayabliSDKCore\n\n"
+SUBSTRING_CONFORMANCE = (CORE_IMPORT + "extension Substring: PayabliLoggable {\n"
+                         "    public var logDescription: String { String(self) }\n}\n")
+CASES = [
+    refused("refuses print", 'public func f() { print("x") }\n'),
+    refused("refuses debugPrint", 'public func f() { debugPrint("x") }\n'),
+    refused("refuses dump", "public func f() { dump(1) }\n"),
+    refused("refuses print into a stream", 'public func f() { var text = ""; print("x", to: &text) }\n'),
+    refused("refuses print taken as a value", "public func f() { let write = print; _ = write }\n"),
+    refused("refuses NSLog", 'import Foundation\n\npublic func f() { NSLog("x") }\n'),
+    refused("refuses NSLogv", 'import Foundation\n\npublic func f() { NSLogv("x", getVaList([])) }\n'),
+    refused("refuses NSLogv bound by its symbol name",
+            '@_silgen_name("NSLogv") func rawLog(_ format: UnsafeRawPointer?, _ arguments: CVaListPointer)\n'
+            "public func f() { rawLog(nil, getVaList([])) }\n"),
+    refused("refuses an asl function bound by its symbol name",
+            '@_silgen_name("asl_log") func rawASL(_ client: OpaquePointer?)\npublic func f() { rawASL(nil) }\n'),
+    refused("refuses syscall bound by its symbol name",
+            '@_silgen_name("syscall") func rawSyscall(_ number: Int32) -> Int32\n'
+            "public func f() { _ = rawSyscall(4) }\n"),
+    refused("refuses a Swift runtime report bound by its symbol name",
+            '@_silgen_name("swift_reportError") func rawReport(_ flags: UInt32, _ text: UnsafePointer<CChar>)\n'
+            'public func f() { rawReport(0, "x") }\n'),
+    refused("refuses the unified log bound by its symbol name",
+            '@_silgen_name("_os_log_impl") func rawOSLog()\npublic func f() { rawOSLog() }\n', UNIFIED),
+    refused("refuses vsyslog", 'import Darwin\n\npublic func f() { vsyslog(3, "x", getVaList([])) }\n'),
+    refused("refuses a write to stderr", 'import Darwin\n\npublic func f() { fputs("x", stderr) }\n'),
+    refused("refuses a write to stdout", 'import Darwin\n\npublic func f() { fputs("x", stdout) }\n'),
+    refused("refuses putchar_unlocked", "import Darwin\n\npublic func f() { _ = putchar_unlocked(65) }\n"),
+    refused("refuses puts", 'import Darwin\n\npublic func f() { puts("x") }\n'),
+    refused("refuses vprintf", 'import Darwin\n\npublic func f() { vprintf("x", getVaList([])) }\n'),
+    refused("refuses write to a descriptor", "import Darwin\n\npublic func f() { _ = write(2, nil, 0) }\n"),
+    refused("refuses perror", 'import Darwin\n\npublic func f() { perror("x") }\n'),
+    refused("refuses CFShow", "import CoreFoundation\n\npublic func f() { CFShow(nil) }\n"),
+    refused("refuses a standard stream's file handle",
+            "import Foundation\n\npublic func f() { FileHandle.standardError.write(Data()) }\n"),
+    refused("refuses dlsym", 'import Darwin\n\npublic func f() { _ = dlsym(nil, "NSLog") }\n', LOOKS_UP),
+    refused("refuses dlopen", "import Darwin\n\npublic func f() { _ = dlopen(nil, 0) }\n", LOOKS_UP),
+    refused("refuses a selector built from a string",
+            'import Foundation\n\npublic func f() { _ = NSSelectorFromString("x") }\n', LOOKS_UP),
+    refused("refuses performSelector",
+            'import Foundation\n\npublic func f() { _ = NSObject().perform(Selector(("description"))) }\n'),
+    refused("refuses MetricKit's signpost",
+            "import MetricKit\n\npublic func f() {\n"
+            '    mxSignpost(.event, log: MXMetricManager.makeLogHandle(category: "c"),'
+            ' name: "n") }\n'),
+    refused("refuses Combine's print operator",
+            "import Combine\n\npublic func f() -> AnyCancellable { Just(1).print().sink { _ in } }\n"),
+    refused("refuses SwiftUI's change printer", "import SwiftUI\n\npublic func f() { Text._printChanges() }\n"),
+    refused("refuses Logger", 'import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses os_log", 'import os\n\npublic func f() { os_log("x") }\n', UNIFIED),
+    refused("refuses OSSignposter", "import os\n\npublic func f() { _ = OSSignposter() }\n", UNIFIED),
+    refused("refuses Logger through OSLog", 'import OSLog\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses Logger through a module that re-exports os",
+            'import MetricKit\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses a private import of os outside the sink",
+            'private import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses a Logger in a type position",
+            "import os\n\npublic struct Holder {\n    var logger: Logger?\n    public init() { logger = nil }\n}\n",
+            UNIFIED),
+    refused("refuses a Logger handed out as Any", "import os\n\npublic func f() -> Any { Logger() }\n", UNIFIED),
+    refused("refuses Logger in the vendored reader", 'import os\n\npublic func f() { Logger().info("x") }\n',
+            UNIFIED, target="PayabliCardReaderCore"),
+    refused("refuses Logger in Core outside the sink", 'import os\n\npublic func f() { Logger().info("x") }\n',
+            UNIFIED, target="PayabliSDKCore"),
+    refused("refuses a file named for the sink in another target",
+            'import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED, file="UnifiedLogSink.o"),
+    refused("reads a target the check does not name", 'public func f() { print("x") }\n',
+            target="PayabliSDKNew"),
+    refused("reads a target whose name ends in Tests but is not a test bundle",
+            'public func f() { print("x") }\n', target="PayabliSDKNewTests"),
+    refused("reads every architecture", 'public func f() { print("x") }\n', arch="x86_64"),
+    refused("refuses a conformance outside the vocabulary files",
+            SUBSTRING_CONFORMANCE,
+            VOCABULARY),
+    refused("refuses a private type's conformance",
+            CORE_IMPORT + 'private struct Token: PayabliLoggable {\n    var logDescription: String { "t" }\n}\n'
+            "public func f() -> Any { Token() }\n", VOCABULARY),
+    refused("refuses a conditional conformance",
+            CORE_IMPORT + "extension Optional: PayabliLoggable where Wrapped == String {\n"
+            '    public var logDescription: String { self ?? "" }\n}\n', VOCABULARY),
+    refused("refuses a conformance through a refining protocol",
+            CORE_IMPORT + "public protocol Printable: PayabliLoggable {}\n"
+            "extension Int8: Printable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses an interpolation added outside the vocabulary files",
+            CORE_IMPORT + "extension PayabliLogMessage.StringInterpolation {\n"
+            "    public mutating func appendInterpolation(raw value: String) { appendLiteral(\"\") }\n}\n", VOCABULARY),
+    refused("refuses a private interpolation added outside the vocabulary files",
+            CORE_IMPORT + "private extension PayabliLogMessage.StringInterpolation {\n"
+            "    mutating func appendInterpolation(raw value: String) { appendLiteral(\"\") }\n}\n"
+            "public func f(_ text: String) -> PayabliLogMessage { \"\\(raw: text)\" }\n", VOCABULARY),
+    refused("refuses a logDescription declared outside the vocabulary files",
+            'public struct Card {\n    public var logDescription: String { "4111" }\n}\n', VOCABULARY,
+            target="PayabliSDKTapToPay"),
+    refused("refuses a vocabulary file's name in another target",
+            SUBSTRING_CONFORMANCE,
+            VOCABULARY, file="PayabliLogMessage.o"),
+    refused("refuses a message built from a runtime string",
+            CORE_IMPORT + "public func f(_ text: String) -> PayabliLogMessage { PayabliLogMessage(unchecked: text) }\n",
+            MEMBER),
+    refused("refuses fputs to a file it is handed",
+            "import Darwin\n\npublic func f(_ file: UnsafeMutablePointer<FILE>) { fputs(\"x\", file) }\n"),
+    refused("refuses stderr by its C name",
+            "import Darwin\n\npublic func f() -> UnsafeMutablePointer<FILE>? { __stderrp }\n"),
+    refused("refuses stderr handed out", "import Darwin\n\npublic func f() -> UnsafeMutablePointer<FILE> { stderr }\n"),
+    refused("refuses a file handle opened on a descriptor",
+            "import Foundation\n\npublic func f() -> FileHandle { FileHandle(fileDescriptor: 2) }\n"),
+    refused("refuses writing through a file handle it is handed",
+            "import Foundation\n\npublic func f(_ handle: FileHandle) throws {\n"
+            "    try handle.write(contentsOf: Data())\n}\n"),
+    refused("refuses a conformance whose implementation is elsewhere",
+            CORE_IMPORT + "extension Amount: @retroactive PayabliLoggable {}\n", VOCABULARY),
+    refused("refuses a static member added outside the vocabulary files",
+            CORE_IMPORT + 'extension PayabliLogMessage {\n    public static var blank: PayabliLogMessage { "" }\n}\n',
+            VOCABULARY),
+    allowed("allows a message from a literal with interpolation, joined and read",
+            CORE_IMPORT + "public func f(_ count: Int) -> String {\n"
+            '    let message: PayabliLogMessage = "n \\(count)"\n'
+            '    return (message + "m").rendered\n}\n'),
+    allowed("allows an interpolated vocabulary value",
+            CORE_IMPORT + 'public func f() -> PayabliLogMessage { "e \\(PayabliError.failed)" }\n'),
+    allowed("allows a writer in a test bundle", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayInTests-p.build"),
+    allowed("allows a writer in the test fixtures", 'public func f() { print("x") }\n',
+            folder="PayabliSDKTestUtils-t.build"),
+    allowed("allows a function of the SDK's whose name contains print",
+            CORE_IMPORT + "public func f() { printReceipt() }\n"),
+    allowed("allows a class looked up by its name",
+            'import Foundation\n\npublic func f() -> Bool { NSClassFromString("X") != nil }\n'),
+    allowed("allows the stub for an initializer a view does not override",
+            "import UIKit\n\npublic final class Field: UIView {\n    public init() { super.init(frame: .zero) }\n"
+            "    public required init?(coder: NSCoder) { nil }\n}\n"),
+    allowed("allows ordinary Foundation work",
+            "import Foundation\n\npublic func f() throws -> Any {\n    let lock = NSLock()\n    lock.lock()\n"
+            "    defer { lock.unlock() }\n    _ = URLSession(configuration: .ephemeral)\n"
+            '    return try JSONSerialization.jsonObject(with: Data("{}".utf8))\n}\n'),
+]
+
+# Each name the check refuses, written out here rather than read from it, so a name dropped from the check fails.
+C_NAMES = [
+    "NSLog", "NSLogv", "CFLog", "CFLogv", "syslog", "vsyslog", "puts", "putc", "putchar", "putc_unlocked",
+    "putchar_unlocked", "printf", "vprintf", "fprintf", "vfprintf", "fputs", "fputc", "fwrite", "perror", "CFShow",
+    "CFShowStr", "write", "pwrite", "writev", "dprintf", "vdprintf", "fdopen", "funopen", "__stdoutp", "__stderrp",
+    "syscall", "__syscall", "OBJC_CLASS_$_NSFileHandle",
+]
+C_PREFIXED = ["asl_log", "_simple_asl_log", "_CFLogvEx2", "swift_reportError", "_swift_stdlib_reportFatalError",
+              "objc_msgSend$performSelector:withObject:"]
+C_VARIANTS = ["fputs$UNIX2003", "syslog$DARWIN_EXTSN", "write$NOCANCEL", "dprintf$INODE64", "vsyslog$1050"]
+LOOKUP_NAMES = [
+    "dlsym", "dlvsym", "dlopen", "NSAddressOfSymbol", "NSLookupSymbolInImage", "NSLookupAndBindSymbol",
+    "CFBundleGetFunctionPointerForName", "CFBundleGetFunctionPointersForNames", "CFBundleGetDataPointerForName",
+    "CFBundleGetDataPointersForNames", "NSSelectorFromString", "sel_registerName", "sel_getUid", "objc_getClass",
+    "objc_lookUpClass", "objc_getRequiredClass", "objc_msgSend",
+]
+UNIFIED_NAMES = ["os_log_create", "os_signpost_enabled", "_os_activity_create", "os_trace_info_enabled",
+                 "os_state_add_handler"]
+# Each Swift name with one symbol the iOS SDK exports for it, so each name is shown to be real.
+SWIFT_SYMBOLS = {
+    "Swift.print": "$ss5print_9separator10terminator2toyypd_S2Sxzts16TextOutputStreamRzlF",
+    "Swift.debugPrint": "$ss10debugPrint_9separator10terminator2toyypd_S2Sxzts16TextOutputStreamRzlF",
+    "Swift.dump": "$ss4dump_2to4name6indent8maxDepth0E5Itemsxx_q_zSSSgS3its16TextOutputStreamR_r0_lF",
+    "Swift._print_unlocked": "$ss15_print_unlockedyyx_q_zts16TextOutputStreamR_r0_lF",
+    "Swift._debugPrint_unlocked": "$ss20_debugPrint_unlockedyyx_q_zts16TextOutputStreamR_r0_lF",
+    "Foundation.NSLog": "$s10Foundation5NSLogyySS_s7CVarArg_pdtF",
+    "Darwin.stdout": "$s6Darwin6stdoutSpySo7__sFILEVGvM",
+    "Darwin.stderr": "$s6Darwin6stderrSpySo7__sFILEVGvM",
+    "MetricKit.mxSignpost": "$s9MetricKit10mxSignpost_3dso3log4name10signpostID__ySo03os_H7_type_ta_SVSo03OS_j1_F0Cs1"
+                            "2StaticStringV0J0010OSSignpostI0VALSays7CVarArg_pGtF",
+    "SwiftUI.View._printChanges": "$s7SwiftUI4ViewPAAE13_printChangesyyFZ",
+    "SwiftUI.ViewModifier._printChanges": "$s7SwiftUI12ViewModifierPAAE13_printChangesyyFZ",
+    "SwiftUI.ViewModifier._logChanges": "$s7SwiftUI12ViewModifierPAAE11_logChangesyyFZ",
+    "Combine.Publishers.Print": "$s7Combine10PublishersO5PrintV6prefixSSvg",
+    "__C.NSFileHandle": "$sSo12NSFileHandleC10FoundationE10AsyncBytesV04makeD8IteratorAE0G0VyF",
+}
+SWIFT_NAMES = list(SWIFT_SYMBOLS)
+
+
+def bound(name: str) -> str:
+    return f'@_silgen_name("{name}") func probe()\npublic func f() {{ probe() }}\n'
+
+
+def named_in_c(symbol: str) -> str:
+    """Return C that calls `symbol` by its exact name. Swift cannot bind a standard library function by its mangled
+    name with another signature: the compiler stops. C names any symbol, as a C file in a target would.
+
+    - Parameter symbol: a symbol, without its Mach-O underscore.
+    - Returns: the C source.
+    """
+    return f'extern void probe(void) __asm__("_{symbol}");\nvoid f(void) {{ probe(); }}\n'
+
+
+def names_its_symbol(name: str, symbol: str) -> bool:
+    text = subprocess.run(["xcrun", "swift-demangle", "--compact", symbol], capture_output=True, text=True, check=True,
+                          timeout=60).stdout
+    return bool(re.search(rf"(?<![\w.]){re.escape(name)}(?=[(<.\s]|$)", text))
+
+
+def generated_cases() -> list[Case]:
+    cases = [refused(f"refuses {name} bound by its symbol name", bound(name)) for name in C_NAMES + C_PREFIXED]
+    cases += [refused(f"refuses the Darwin variant {name}", bound(name)) for name in C_VARIANTS]
+    cases += [refused(f"refuses {name}", bound(name), LOOKS_UP) for name in LOOKUP_NAMES]
+    cases += [refused(f"refuses {name} outside the sink", bound(name), UNIFIED) for name in UNIFIED_NAMES]
+    cases += [Case(f"refuses {name} through {symbol}", named_in_c(symbol), WRITES, language="c")
+              for name, symbol in SWIFT_SYMBOLS.items()]
+    return cases
+
+
+@dataclass
+class TreeCase:
+    label: str
+    refused: str | None
+    sink_object: str = "base"
+    omit: str | None = None
+    sink_text: str | None = "real"
+
+
+TREE_CASES = [
+    TreeCase("passes a tree with no probe", None),
+    TreeCase("refuses a sink whose text changed", "its text is not the one", sink_text="import os\n"),
+    TreeCase("refuses a repository with no sink", "its text is not the one", sink_text=None),
+    TreeCase("refuses a build with a shipped target missing", "no Debug objects for PayabliSDKTelemetry",
+             omit="PayabliSDKTelemetry"),
+    TreeCase("refuses a build with no sink object", "no Debug objects for PayabliSDKCore/UnifiedLogSink.o",
+             sink_object="none"),
+    TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
+    TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
+             sink_object="nslog"),
+]
+
+
+def compile_swift(module: str, sources: dict[str, str], folder: Path, modules: Path, *,
+                  emit_module: bool = False) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in sources.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    command = [*SWIFTC, "-module-name", module, "-I", str(modules), "-c", *sources]
+    if emit_module:
+        command += ["-emit-module", "-emit-module-path", str(modules / f"{module}.swiftmodule")]
+    run = subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False, timeout=600)
+    if run.returncode:
+        raise SystemExit(f"error: {module} {', '.join(sources)} did not compile\n{run.stderr}")
+
+
+def compile_c(name: str, text: str, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.c").write_text(text, encoding="utf-8")
+    run = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "clang", "-target", "arm64-apple-ios18.0-simulator",
+                          "-c", f"{name}.c", "-o", f"{name}.o"], cwd=folder, capture_output=True, text=True,
+                         check=False, timeout=300)
+    if run.returncode:
+        raise SystemExit(f"error: {name}.c did not compile\n{run.stderr}")
+
+
+def folder_of(case: Case) -> str:
+    return case.folder or f"{case.target}-t.build"
+
+
+def object_of(index: int, case: Case) -> str:
+    return case.file or f"Probe{index:02}.o"
+
+
+def build_objects(work: Path) -> dict[str, Path]:
+    """Compile the base targets and every probe once.
+
+    - Parameter work: an empty folder.
+    - Returns: each compiled object by its key: `<target>/<file>` for the base, `probe<n>` and `sink-<kind>` otherwise.
+    """
+    modules = work / "modules"
+    modules.mkdir()
+    compile_swift("PayabliSDKCore", CORE, work / "src" / "PayabliSDKCore", modules, emit_module=True)
+    jobs = [lambda target=target, sources=sources: compile_swift(target, sources, work / "src" / target, modules)
+            for target, sources in BASE.items()]
+    for index, case in enumerate(CASES):
+        folder = work / "src" / f"probe{index:02}"
+        if case.language == "c":
+            jobs.append(lambda folder=folder, case=case, index=index:
+                        compile_c(f"Probe{index:02}", case.source, folder))
+        else:
+            module = case.target if not case.folder else "Probe"
+            jobs.append(lambda folder=folder, case=case, index=index, module=module:
+                        compile_swift(module, {f"Probe{index:02}.swift": case.source}, folder, modules))
+    for kind, text in (("quiet", QUIET_SINK), ("nslog", NSLOG_SINK)):
+        jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
+                                                               work / "src" / f"sink-{kind}", modules))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda job: job(), jobs))
+    objects = {f"PayabliSDKCore/{name[:-6]}.o": work / "src" / "PayabliSDKCore" / f"{name[:-6]}.o" for name in CORE}
+    for target, sources in BASE.items():
+        objects |= {f"{target}/{name[:-6]}.o": work / "src" / target / f"{name[:-6]}.o" for name in sources}
+    objects |= {f"probe{index:02}": work / "src" / f"probe{index:02}" / f"Probe{index:02}.o"
+                for index in range(len(CASES))}
+    objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o" for kind in ("quiet", "nslog")}
+    return objects
+
+
+def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]]) -> None:
+    for folder, arch, name, source in placed:
+        target = derived / CONFIGURATION / folder / "Objects-normal" / arch / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(source, target)
+
+
+def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
+    placed = []
+    for key, path in objects.items():
+        if "/" not in key:
+            continue
+        target, name = key.split("/")
+        if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")):
+            continue
+        placed.append((f"{target}-t.build", "arm64", name, path))
+    if case and case.sink_object in ("quiet", "nslog"):
+        placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
+    return placed
+
+
+def run_check(check: Path, derived: Path, root: Path) -> tuple[int, str]:
+    try:
+        run = subprocess.run([sys.executable, str(check), str(derived), str(root)], capture_output=True, text=True,
+                             check=False, timeout=300)
+    except subprocess.TimeoutExpired:
+        return -1, "the check ran past 300 seconds"
+    return run.returncode, run.stdout + run.stderr
+
+
+def target_name(folder: str) -> str:
+    return folder.rsplit("-", 1)[0]
+
+
+def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[str, bool, str]]:
+    """Run the check on one tree holding every probe, then on each tree case.
+
+    - Parameter check: the check script to run.
+    - Parameter objects: what `build_objects` compiled.
+    - Parameter work: a folder for the trees.
+    - Returns: each case's label, whether its verdict was the expected one, and the output behind it.
+    """
+    tree = Path(tempfile.mkdtemp(dir=work))
+    probes = [(folder_of(case), case.arch, object_of(index, case), objects[f"probe{index:02}"])
+              for index, case in enumerate(CASES)]
+    lay_out(tree, base_objects(objects) + probes)
+    _, output = run_check(check, tree, REPO)
+    lines = output.splitlines()
+    results = []
+    for index, case in enumerate(CASES):
+        prefix = f"{target_name(folder_of(case))}/{object_of(index, case)}: error:"
+        own = [line for line in lines if line.startswith(prefix)]
+        ok = any(case.refused in line for line in own) if case.refused else not own
+        results.append((case.label, ok, "\n".join(own) or output))
+
+    for case in TREE_CASES:
+        tree = Path(tempfile.mkdtemp(dir=work))
+        lay_out(tree / "derived", base_objects(objects, case))
+        root = tree / "root"
+        sink = root / SINK_SOURCE
+        sink.parent.mkdir(parents=True)
+        if case.sink_text == "real":
+            shutil.copyfile(REPO / SINK_SOURCE, sink)
+        elif case.sink_text is not None:
+            sink.write_text(case.sink_text, encoding="utf-8")
+        status, output = run_check(check, tree / "derived", root)
+        ok = (status == 1 and case.refused in output) if case.refused else (status == 0 and not output.strip())
+        results.append((case.label, ok, output))
+    return results
+
+
+# Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
+MUTATIONS = [
+    ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
+    ("a missing target fails the run", "    if missing:", "    if False:"),
+    ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
+    ("the sink must call the unified log", "        if name == SINK and not any(", "        if False and not any("),
+    ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
+     "        if False:"),
+    ("a C name loses its Mach-O underscore", 'symbol[1:] if symbol.startswith("_") else symbol', "symbol"),
+    ("a Swift symbol is no C name", 'if symbol.startswith(("_$s", "$s")):\n        return None\n', ""),
+    ("the initializer stub is allowed", 'C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile"}',
+     "C_ALLOWED = set()"),
+    ("a lookup is refused", "        if function in LOOKUPS:", "        if False:"),
+    ("a Swift writer is refused", "    if WRITER.search(demangled):", "    if False:"),
+    ("the unified log is refused outside the sink", "    if name != SINK and ((function",
+     "    if False and ((function"),
+    ("the sink may call the unified log", "    if name != SINK and ((function", "    if ((function"),
+    ("a unified-log function keeps its own underscores", '(function or "").lstrip("_")', '(function or "")'),
+    ("the os module", 'UNIFIED_LOG_MODULE = re.compile(r"(?<![\\w.])os\\.|\\(extension in os\\)")',
+     'UNIFIED_LOG_MODULE = re.compile(r"$^")'),
+    ("every architecture is read", "/Objects-normal/*/*.o", "/Objects-normal/arm64/*.o"),
+    ("only a test bundle is skipped", 'r".+Tests-p\\.build|', 'r".+Tests-.\\.build|'),
+    ("the test fixtures are skipped", '|PayabliSDKTestUtils-t\\.build")', '")'),
+    ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',
+     '        path, _, symbol = line.rpartition(": ")'),
+    ("a conformance is a declaration", ': PayabliSDKCore\\.PayabliLoggable in "', ': PayabliSDKCore\\.Nothing in "'),
+    ("a logDescription is a declaration", 'or bool(re.search(r"\\.logDescription(?:\\.|$)", entity)) or', "or"),
+    ("a PayabliLogMessage member is a declaration", "        entity.startswith(MESSAGE)", "        False"),
+    ("an extension's members are read", '(?:\\(extension in [^)]*\\):)?(?P<entity>', "(?P<entity>"),
+    ("a static member is read", 'ENTITY = re.compile(r"^(?:static )?', 'ENTITY = re.compile(r"^'),
+    ("private declarations are read", 'defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])',
+     'defined = symbols(paths, ["-u"]), symbols(paths, ["-g", "-U"])'),
+    ("vocabulary outside its files is refused", "    if name not in VOCABULARY:\n        problems +=",
+     "    if False:\n        problems +="),
+    ("a message member outside the allowed ones is refused",
+     "    if name not in VOCABULARY and member and not", "    if False and member and not"),
+    ("only the literal initializers are allowed", 'r"init\\((?:stringLiteral|stringInterpolation):"', 'r"init\\("'),
+    ("the literal initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringInterpolation):"),
+    ("the interpolation initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringLiteral):"),
+    ("an interpolation's start is allowed", "init\\(literalCapacity:|", ""),
+    ("a literal part is allowed", "appendLiteral\\(|", ""),
+    ("an interpolation is allowed", "|appendInterpolation[(<]", ""),
+    ("joining is allowed", '|\\+ infix\\("', '"'),
+    ("prefix asl_", '"asl_", ', ""),
+    ("prefix _simple_asl", '"_simple_asl", ', ""),
+    ("prefix _CFLog", '"_CFLog", ', ""),
+    ("prefix swift_report", '"swift_report", ', ""),
+    ("prefix _swift_stdlib_report", '"_swift_stdlib_report", ', ""),
+    ("prefix objc_msgSend$performSelector", ', "objc_msgSend$performSelector"', ""),
+    ("prefix os_log", '"os_log", ', ""),
+    ("prefix os_signpost", '"os_signpost", ', ""),
+    ("prefix os_activity", '"os_activity", ', ""),
+    ("prefix os_trace", '"os_trace", ', ""),
+    ("prefix os_state", ', "os_state"', ""),
+    ("variant UNIX2003", "UNIX2003|", ""),
+    ("variant DARWIN_EXTSN", "DARWIN_EXTSN|", ""),
+    ("variant NOCANCEL", "NOCANCEL|", ""),
+    ("variant INODE64", "INODE64|", ""),
+    ("variant 1050", "|1050", ""),
+] + [(f"name {name}", f'"{name}",', "") for name in C_NAMES + LOOKUP_NAMES + SWIFT_NAMES]
+
+
+def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> list[str]:
+    source = CHECK.read_text(encoding="utf-8")
+
+    def one(mutation: tuple[str, str, str]) -> str | None:
+        guarantee, text, replacement = mutation
+        if source.count(text) != 1:
+            return f"{guarantee}: its text occurs {source.count(text)} times in the check"
+        folder = Path(tempfile.mkdtemp(dir=work))
+        check = folder / CHECK.name
+        check.write_text(source.replace(text, replacement), encoding="utf-8")
+        results = run_cases(check, objects, folder)
+        if all(ok == baseline[label] for label, ok, _ in results):
+            return f"{guarantee}: no case noticed"
+        return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return [problem for problem in pool.map(one, MUTATIONS) if problem]
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        CASES.extend(generated_cases())
+        objects = build_objects(work)
+        results = run_cases(CHECK, objects, work)
+        results += [(f"{symbol} demangles to {name}", names_its_symbol(name, symbol), symbol)
+                    for name, symbol in SWIFT_SYMBOLS.items()]
+        failed = [(label, output) for label, ok, output in results if not ok]
+        for label, ok, _ in results:
+            print(f"{'ok  ' if ok else 'FAIL'} {label}")
+        for label, output in failed:
+            print(f"\n--- {label}\n{output}")
+        if failed:
+            print(f"\n{len(failed)} of {len(results)} cases failed")
+            return 1
+        print(f"\n{len(results)} cases passed")
+        if "--mutate" in sys.argv:
+            problems = mutate(objects, work, {label: ok for label, ok, _ in results})
+            for problem in problems:
+                print(f"SURVIVED {problem}")
+            print(f"{len(MUTATIONS) - len(problems)} of {len(MUTATIONS)} mutations caught")
+            return 1 if problems else 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
