@@ -108,6 +108,24 @@ final class TTPChargeKeyTests: XCTestCase {
         XCTAssertEqual(refused?.type, .conflict)
         XCTAssertEqual(refused?.code, 1011)
         XCTAssertEqual(refused?.capture, .unknown, "a resent key never reports not charged")
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+        XCTAssertEqual(Set(Self.wire.keys).count, 1, "the duplicate-sale answer released the key")
+    }
+
+    func testAResendRefusedAsADuplicateSaleRestartsItsKeysClock() async throws {
+        let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
+        clock.advance(by: .seconds(180))
+        Self.wire.initiateStatus = 409
+        Self.wire.conflictIsDuplicateSale = true
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+        clock.advance(by: .seconds(120))
+        Self.wire.initiateStatus = 200
+        Self.wire.conflictIsDuplicateSale = false
+
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+
+        XCTAssertEqual(Self.wire.keys[2], Self.wire.keys[0], "the duplicate-sale answer did not restart the clock")
     }
 
     func testAFreshKeyRefusedAsARepeatStaysAConflictAndIsReleased() async throws {
