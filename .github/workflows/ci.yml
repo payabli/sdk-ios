@@ -75,9 +75,10 @@ jobs:
           swiftlint --strict --baseline .swiftlint-baseline.json
           swiftformat --lint .
 
-      # A SwiftLint rule matches text, so the `os` import guard asks the compiler which modules each
-      # file imports. The tests break each line of it and of the writer rule, and expect a case to fail.
+      # A SwiftLint rule matches text, so the `os` import guard asks the compiler which modules each file
+      # imports. The tests break each guarantee of it and of the two lint rules, and expect a case to fail.
       - name: Log guards
+        timeout-minutes: 20
         run: |
           python3 Scripts/check-log-imports.py
           python3 Scripts/tests/check-log-imports-test.py --mutate

@@ -204,14 +204,23 @@ custom_rules:
     severity: error
 
 
-  # The writers reachable without `os`, matched as identifiers, so a call, a reference and a
-  # backticked name all count and a comment or string does not. Scripts/check-log-imports.py
-  # refuses every spelling of an `os` or `OSLog` import outside the sink.
+  # The log and console writers, matched as identifiers: a call, a reference or a backticked name counts, and a
+  # comment or string does not. The `os` and MetricKit names are refused however a module reaches them. A write
+  # to a raw descriptor number names none of these; it reaches the console, never the unified log.
   unified_log_writer_outside_sink:
-    name: "Unified log writer outside the sink"
+    name: "Log or console writer outside the sink"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
-    regex: '\b(os_log|NSLogv?|vsyslog|print|debugPrint|dump)\b'
+    regex: '\b(os_log|os_signpost|Logger|OSLog|OSSignposter|NSLog|NSLogv|vsyslog|print|debugPrint|dump|puts|putchar|perror|vprintf|CFShow|CFShowStr|stdout|stderr|standardOutput|standardError|STDOUT_FILENO|STDERR_FILENO|mxSignpost)\b'
     match_kinds: [identifier]
-    message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
+    message: "Only UnifiedLogSink writes to the unified log, and nothing in Sources/ writes to the console. Log through PayabliLogger with a PayabliLogMessage."
+    severity: error
+
+  # Binding a function by its symbol name, as `@_silgen_name("NSLog")` or `dlsym` does, reaches a log writer with
+  # no import for Scripts/check-log-imports.py to see. Matched as text, so a comment naming one counts too.
+  function_bound_by_symbol_name:
+    name: "Function bound by its symbol name"
+    included: '/Sources/'
+    regex: '\b(_silgen_name|_extern|dlopen|dlsym|CFBundleGetFunctionPointerForName|CFBundleGetFunctionPointersForNames|CFBundleGetDataPointerForName|CFBundleGetDataPointersForNames)\b'
+    message: "Call a function through the module that declares it, never by its symbol name."
     severity: error
