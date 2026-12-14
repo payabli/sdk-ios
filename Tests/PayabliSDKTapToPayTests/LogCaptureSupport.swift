@@ -15,8 +15,8 @@ final class LogLineSink: LogSink, @unchecked Sendable {
         PayabliLogger(category: .taptopay, sink: self)
     }
 
-    func write(level _: PayabliLogger.Level, category _: PayabliLogger.Category, message: String) {
-        lock.withLock { recorded.append(message) }
+    func write(level _: PayabliLogger.Level, category _: PayabliLogger.Category, message: PayabliLogMessage) {
+        lock.withLock { recorded.append(message.rendered) }
     }
 }
 

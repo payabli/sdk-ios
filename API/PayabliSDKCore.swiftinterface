@@ -13,7 +13,6 @@ import UIKit
 import _Concurrency
 import _StringProcessing
 import _SwiftConcurrencyShims
-import os
 @objc public enum PayabliAttempt : Swift::Int, Swift::Sendable, Swift::CaseIterable {
   case newPayment = 0
   case retry = 1

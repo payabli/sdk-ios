@@ -18,7 +18,7 @@ package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, R
 /// The text of one log record, built only from values known to be safe to write.
 ///
 /// An interpolated value is a number, a flag, a `PayabliLoggable`, or a string passed as `safe:` or `identifier:`.
-/// No overload takes an arbitrary `String`, so `"\(someString)"` does not compile.
+/// Neither an overload nor a literal part, which is a `StaticString`, takes an arbitrary `String`.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String
@@ -27,8 +27,8 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
         rendered
     }
 
-    package init(stringLiteral value: String) {
-        rendered = value
+    package init(stringLiteral value: StaticString) {
+        rendered = value.description
     }
 
     package init(stringInterpolation: StringInterpolation) {
@@ -41,7 +41,11 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
     /// - Parameter rhs: the text that follows it.
     /// - Returns: the two texts, one after the other.
     package static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
-        PayabliLogMessage(stringLiteral: lhs.rendered + rhs.rendered)
+        PayabliLogMessage(rendered: lhs.rendered + rhs.rendered)
+    }
+
+    private init(rendered: String) {
+        self.rendered = rendered
     }
 
     /// A last check on a value the call site already knows to be an identifier: 1 to 64 ASCII letters, digits, `.`,
@@ -69,8 +73,8 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
             rendered.reserveCapacity(literalCapacity)
         }
 
-        package mutating func appendLiteral(_ literal: String) {
-            rendered += literal
+        package mutating func appendLiteral(_ literal: StaticString) {
+            rendered += literal.description
         }
 
         /// - Parameter value: a count, a status or a code.

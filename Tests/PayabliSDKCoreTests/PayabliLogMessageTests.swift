@@ -11,6 +11,18 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "session_state state=ready")
     }
 
+    /// A runtime `String` cannot become a literal part, so no reference to an initializer builds a record from one.
+    func testTheLiteralPartsAreStaticStrings() {
+        XCTAssertTrue(PayabliLogMessage.StringLiteralType.self == StaticString.self)
+        XCTAssertTrue(PayabliLogMessage.StringInterpolation.StringLiteralType.self == StaticString.self)
+    }
+
+    func testJoinedMessagesKeepBothTexts() {
+        let message: PayabliLogMessage = "count=\(2)" + " state=\(SdkState.reinitializeRequired)"
+
+        XCTAssertEqual(message.rendered, "count=2 state=reinitialize_required")
+    }
+
     func testNumbersAndFlagsRenderAsTheirValues() {
         let count = 3
         let missing: Int? = nil

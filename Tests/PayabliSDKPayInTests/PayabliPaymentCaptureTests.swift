@@ -673,10 +673,10 @@ private final class RecordingLogSink: LogSink, @unchecked Sendable {
         return recorded
     }
 
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: String) {
+    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
         lock.lock()
         defer { lock.unlock() }
-        recorded.append("\(level) \(category.rawValue): \(message)")
+        recorded.append("\(level) \(category.rawValue): \(message.rendered)")
     }
 }
 
