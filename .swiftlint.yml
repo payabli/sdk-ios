@@ -174,11 +174,12 @@ custom_rules:
   # The SDK writes to the unified log in one file, and every record reaching it is a
   # `PayabliLogMessage`, which only vetted values can build. A `.public` anywhere else
   # in `Sources/` is a write that bypasses that type. `Scripts/check-log-symbols.py`
-  # refuses the write itself in the built objects; this names it at lint time.
+  # refuses the write itself in the built objects; this names the common spellings at lint
+  # time. A level held in a variable is the check's alone.
   os_log_privacy_outside_sink:
     name: "Unified log privacy outside the sink"
     included: '/Sources/'
     excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'
-    regex: 'privacy\s*:\s*(os\.)?(OSLogPrivacy)?\.public\b|%\{public\}'
+    regex: 'privacy\s*:\s*(/\*[^*]*\*/\s*)?(os\.)?(OSLogPrivacy)?\s*\.public\b|%\{\s*public\b'
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error

@@ -27,11 +27,18 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().parents[1] / "check-log-symbols.py"
 REPO = CHECK.parents[1]
 SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
-CONFIGURATION = "Build/Intermediates.noindex/PayabliSDK.build/Debug-iphonesimulator"
+ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
+INTERMEDIATES = "Build/Intermediates.noindex/PayabliSDK.build"
+CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
 SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
           "-parse-as-library", "-profile-generate", "-profile-coverage-mapping"]
 WRITES = "which writes to the log or the console"
-UNIFIED = f"Only {SINK_SOURCE} writes to the unified log"
+UNIFIED = f"Only {SINK_SOURCE} uses it"
+UNLISTED = f"which {ALLOWED_FILE} does not list"
+MODULE = "Add a module to MODULES"
+# Symbols the fixtures emit and the SDK build does not: the fixtures target iOS 18 and subclass UIView.
+FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_msgSend$initWithCoder:",
+                   "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2"]
 VOCABULARY = "What a log record may hold is declared"
 MEMBER = "Build a PayabliLogMessage from a literal"
 LOOKS_UP = "which finds a function or a class by its name"
@@ -139,6 +146,7 @@ class Case:
     file: str | None = None
     arch: str = "arm64"
     language: str = "swift"
+    configurations: tuple[str, ...] = CONFIGURATIONS
 
 
 def refused(label: str, source: str, reason: str = WRITES, **where: str) -> Case:
@@ -219,7 +227,32 @@ CASES = [
             target="PayabliSDKNew"),
     refused("reads a target whose name ends in Tests but is not a test bundle",
             'public func f() { print("x") }\n', target="PayabliSDKNewTests"),
-    refused("reads every architecture", 'public func f() { print("x") }\n', arch="x86_64"),
+    refused("reads code only a Release device build compiles", 'public func f() { print("x") }\n',
+            configurations=("Release-iphoneos",)),
+    refused("reads code only a Release simulator build compiles", 'public func f() { print("x") }\n',
+            configurations=("Release-iphonesimulator",)),
+    refused("reads code only a Debug build compiles", 'public func f() { print("x") }\n',
+            configurations=("Debug-iphonesimulator",)),
+    allowed("does not read x86_64, whose calls name no selector", 'public func f() { print("x") }\n', arch="x86_64"),
+    allowed("allows a register variant of a release, which the allowed list does not name",
+            "import Foundation\n\npublic func f() -> Any {\n    NotificationCenter.default.addObserver("
+            'forName: Notification.Name("x"), object: nil, queue: nil) { _ in }\n}\n'),
+    refused("refuses a C function the allowed list does not name",
+            '@_silgen_name("putwchar") func wide(_ c: Int32) -> Int32\npublic func f() { _ = wide(65) }\n', UNLISTED),
+    refused("refuses a method looked up by name with no listed selector",
+            "import Foundation\n\npublic func f() {\n"
+            '    let h = (NSClassFromString("NSFileHandle") as AnyObject)\n'
+            '        .value(forKey: "fileHandleWithStandardError")\n'
+            '    (h as AnyObject).write("x".data(using: .utf8)!)\n}\n', UNLISTED),
+    refused("refuses a module the check has not measured",
+            "import System\n\npublic func f() { _ = try? FileDescriptor.standardError.writeAll([65]) }\n", MODULE),
+    refused("refuses DispatchIO, whose class the allowed list does not name",
+            "import Dispatch\n\npublic func f() {\n"
+            "    DispatchIO.write(toFileDescriptor: 2, data: .empty, runningHandlerOn: .main) { _, _ in }\n}\n",
+            UNLISTED),
+    refused("refuses a view's _logChanges",
+            "import SwiftUI\n\npublic struct V: View {\n    public var body: some View {\n"
+            "        let _ = Self._logChanges()\n        Text(\"x\")\n    }\n}\n"),
     refused("refuses a conformance outside the vocabulary files",
             SUBSTRING_CONFORMANCE,
             VOCABULARY),
@@ -362,16 +395,27 @@ class TreeCase:
     sink_object: str = "base"
     omit: str | None = None
     sink_text: str | None = "real"
+    configurations: tuple[str, ...] = CONFIGURATIONS
+    allowed_file: bool = True
+    short_demangler: bool = False
 
 
 TREE_CASES = [
     TreeCase("passes a tree with no probe", None),
     TreeCase("refuses a sink whose text changed", "its text is not the one", sink_text="import os\n"),
     TreeCase("refuses a repository with no sink", "its text is not the one", sink_text=None),
-    TreeCase("refuses a build with a shipped target missing", "no Debug objects for PayabliSDKTelemetry",
+    TreeCase("refuses a build with a shipped target missing", "Debug-iphonesimulator PayabliSDKTelemetry",
              omit="PayabliSDKTelemetry"),
-    TreeCase("refuses a build with no sink object", "no Debug objects for PayabliSDKCore/UnifiedLogSink.o",
+    TreeCase("refuses a build with no sink object", "Debug-iphonesimulator PayabliSDKCore/UnifiedLogSink.o",
              sink_object="none"),
+    TreeCase("refuses a tree with no Release device build", "no objects for Release-iphoneos",
+             configurations=("Debug-iphonesimulator", "Release-iphonesimulator")),
+    TreeCase("refuses a tree with no Release simulator build", "no objects for Release-iphonesimulator",
+             configurations=("Debug-iphonesimulator", "Release-iphoneos")),
+    TreeCase("refuses a tree with no Debug build", "no objects for Debug-iphonesimulator",
+             configurations=("Release-iphoneos", "Release-iphonesimulator")),
+    TreeCase("refuses a repository with no allowed list", f"{ALLOWED_FILE} is missing", allowed_file=False),
+    TreeCase("refuses a demangler that answers short", "the demangler returned", short_demangler=True),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
              sink_object="nslog"),
@@ -443,11 +487,29 @@ def build_objects(work: Path) -> dict[str, Path]:
     return objects
 
 
-def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]]) -> None:
+def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]],
+            configurations: tuple[str, ...] = CONFIGURATIONS, only: dict[str, tuple[str, ...]] | None = None) -> None:
+    """Link each object into the Debug layout of each configuration.
+
+    - Parameter derived: the derived data folder to fill.
+    - Parameter placed: each object's target folder, architecture, file name and compiled path.
+    - Parameter configurations: the configurations to fill.
+    - Parameter only: for an object's compiled path, the configurations it alone goes in.
+    """
     for folder, arch, name, source in placed:
-        target = derived / CONFIGURATION / folder / "Objects-normal" / arch / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(source, target)
+        for configuration in (only or {}).get(str(source), configurations):
+            target = derived / INTERMEDIATES / configuration / folder / "Objects-normal" / arch / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(source, target)
+
+
+SHORT_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --compact ]; then
+    /usr/bin/xcrun "$@" | sed '$d'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
 
 
 def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
@@ -464,10 +526,26 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
     return placed
 
 
-def run_check(check: Path, derived: Path, root: Path) -> tuple[int, str]:
+def fixture_root(root: Path, sink: bool = True) -> Path:
+    """Fill a repository root with the real sink and the real allowed list, plus FIXTURE_ALLOWED.
+
+    - Parameter root: the folder to fill.
+    - Parameter sink: whether to copy the sink's source.
+    - Returns: the root.
+    """
+    if sink:
+        (root / SINK_SOURCE).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / SINK_SOURCE, root / SINK_SOURCE)
+    (root / ALLOWED_FILE).parent.mkdir(parents=True, exist_ok=True)
+    text = (REPO / ALLOWED_FILE).read_text(encoding="utf-8")
+    (root / ALLOWED_FILE).write_text(text + "".join(f"{symbol}\n" for symbol in FIXTURE_ALLOWED), encoding="utf-8")
+    return root
+
+
+def run_check(check: Path, derived: Path, root: Path, env: dict[str, str] | None = None) -> tuple[int, str]:
     try:
         run = subprocess.run([sys.executable, str(check), str(derived), str(root)], capture_output=True, text=True,
-                             check=False, timeout=300)
+                             check=False, timeout=300, env=env)
     except subprocess.TimeoutExpired:
         return -1, "the check ran past 300 seconds"
     return run.returncode, run.stdout + run.stderr
@@ -488,8 +566,9 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
     tree = Path(tempfile.mkdtemp(dir=work))
     probes = [(folder_of(case), case.arch, object_of(index, case), objects[f"probe{index:02}"])
               for index, case in enumerate(CASES)]
-    lay_out(tree, base_objects(objects) + probes)
-    _, output = run_check(check, tree, REPO)
+    lay_out(tree, base_objects(objects) + probes,
+            only={str(objects[f"probe{index:02}"]): case.configurations for index, case in enumerate(CASES)})
+    _, output = run_check(check, tree, fixture_root(tree / "root"))
     lines = output.splitlines()
     results = []
     for index, case in enumerate(CASES):
@@ -500,7 +579,7 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 
     for case in TREE_CASES:
         tree = Path(tempfile.mkdtemp(dir=work))
-        lay_out(tree / "derived", base_objects(objects, case))
+        lay_out(tree / "derived", base_objects(objects, case), case.configurations)
         root = tree / "root"
         sink = root / SINK_SOURCE
         sink.parent.mkdir(parents=True)
@@ -508,7 +587,15 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
             shutil.copyfile(REPO / SINK_SOURCE, sink)
         elif case.sink_text is not None:
             sink.write_text(case.sink_text, encoding="utf-8")
-        status, output = run_check(check, tree / "derived", root)
+        if case.allowed_file:
+            fixture_root(root, sink=False)
+        env = None
+        if case.short_demangler:
+            (tree / "bin").mkdir()
+            (tree / "bin" / "xcrun").write_text(SHORT_DEMANGLER, encoding="utf-8")
+            (tree / "bin" / "xcrun").chmod(0o755)
+            env = {**os.environ, "PATH": f"{tree / 'bin'}:{os.environ['PATH']}"}
+        status, output = run_check(check, tree / "derived", root, env)
         ok = (status == 1 and case.refused in output) if case.refused else (status == 0 and not output.strip())
         results.append((case.label, ok, output))
     return results
@@ -517,15 +604,27 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 # Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
 MUTATIONS = [
     ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
-    ("a missing target fails the run", "    if missing:", "    if False:"),
+    ("a missing target fails the run", "    if missing:\n        print(f\"error: no objects", "    if False:\n        print(f\""),
     ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
     ("the sink must call the unified log", "        if name == SINK and not any(", "        if False and not any("),
     ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
      "        if False:"),
     ("a C name loses its Mach-O underscore", 'symbol[1:] if symbol.startswith("_") else symbol', "symbol"),
     ("a Swift symbol is no C name", 'if symbol.startswith(("_$s", "$s")):\n        return None\n', ""),
-    ("the initializer stub is allowed", 'C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile"}',
-     "C_ALLOWED = set()"),
+    ("the initializer stub is allowed", '"_swift_stdlib_reportUnimplementedInitializerInFile", ', ""),
+    ("a symbol the allowed list does not name is refused",
+     "    if function is not None and raw not in context.allowed and", "    if False and"),
+    ("a retain or release register variant is allowed by shape", r'_objc_(?:retain|release)_x\d+|', ""),
+    ("a module outside MODULES is refused", "    if unknown:", "    if False:"),
+    ("the SDK's own modules are allowed", "frozenset(name.split(\"/\")[0] for name, _ in shipped)", "frozenset()"),
+    ("Swift is a measured module", '"Swift", "SwiftUI"', '"SwiftUI"'),
+    ("Foundation is a measured module", '"Dispatch", "Foundation"', '"Dispatch"'),
+    ("Debug is read", '"Debug-iphonesimulator", "Release-iphoneos"', '"Release-iphoneos"'),
+    ("Release for a device is read", '"Release-iphoneos", "Release-iphonesimulator")', '"Release-iphonesimulator")'),
+    ("Release for the simulator is read", ', "Release-iphonesimulator")', ")"),
+    ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
+    ("the demangler's count is compared", "    if len(demangled) != len(raw):", "    if False:"),
+    ("name SwiftUI.View._logChanges", '"SwiftUI.View._logChanges", ', ""),
     ("a lookup is refused", "        if function in LOOKUPS:", "        if False:"),
     ("a Swift writer is refused", "    if WRITER.search(demangled):", "    if False:"),
     ("the unified log is refused outside the sink", "    if name != SINK and ((function",
@@ -534,7 +633,6 @@ MUTATIONS = [
     ("a unified-log function keeps its own underscores", '(function or "").lstrip("_")', '(function or "")'),
     ("the os module", 'UNIFIED_LOG_MODULE = re.compile(r"(?<![\\w.])os\\.|\\(extension in os\\)")',
      'UNIFIED_LOG_MODULE = re.compile(r"$^")'),
-    ("every architecture is read", "/Objects-normal/*/*.o", "/Objects-normal/arm64/*.o"),
     ("only a test bundle is skipped", 'r".+Tests-p\\.build|', 'r".+Tests-.\\.build|'),
     ("the test fixtures are skipped", '|PayabliSDKTestUtils-t\\.build")', '")'),
     ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',

@@ -72,17 +72,21 @@ have none; they build as dependencies of the products and the test targets.
   only when it has an identifier's shape). Its literal parts are `StaticString`s, so a runtime `String` enters
   only through those two labels, where a reviewer sees it. Conform a type to `PayabliLoggable` only when every
   value it can hold may be logged. `UnifiedLogSink` is the one writer to the unified log.
-  `Scripts/check-log-symbols.py` reads the object files the SDK build leaves, so no spelling in the source hides
-  a call from it. It fails when a file other than the sink calls the unified log or `os`, when any file calls
-  another log or console writer or finds a function by its name, when a file other than
-  `PayabliLogMessage.swift`, `PayabliError.swift` and `LoggableVocabularies.swift` declares a conformance, a
-  `logDescription` or a message member, and when the sink's text changes without the check. CI runs it after
-  the SDK tests. Locally, build `PayabliSDK-Package` with `-derivedDataPath DerivedData` and run
-  `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
+  `Scripts/check-log-symbols.py` reads the arm64 object files of three builds: the Debug simulator build the
+  tests use, and Release builds for a device and the simulator made without optimization, so code only one of
+  them compiles is read too. It fails when a file other than the sink calls the unified log or `os`; when any
+  file calls a listed log or console writer or a listed way to find a function by its name; when any file calls a
+  symbol that is not Swift's and `Scripts/log-symbols-allowed.txt` does not list, or a Swift symbol from a module
+  outside the check's `MODULES`; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and
+  `LoggableVocabularies.swift` declares a conformance, a `logDescription` or a message member; and when the sink's
+  text changes without the check. Add to the allowed list or `MODULES` only after reading what the symbol or
+  module does. CI runs it after the SDK tests; the step's commands are the ones to run locally, with
+  `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
   `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
-  file or the message of a crash. At lint time, the `os_log_privacy_outside_sink` custom rule names a `.public`
-  privacy anywhere in `Sources/` but the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py
-  --mutate`), and `sensitive_field_in_log` names the fields that must never be logged.
+  file, the message of a crash, a function pointer forged with `unsafeBitCast`, or code compiled only for x86_64.
+  At lint time, the `os_log_privacy_outside_sink` custom rule names the common spellings of a `.public` privacy
+  in `Sources/` outside the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py --mutate`), and
+  `sensitive_field_in_log` names the fields that must never be logged.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a
