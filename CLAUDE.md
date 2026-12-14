@@ -77,13 +77,15 @@ have none; they build as dependencies of the products and the test targets.
   them compiles is read too. It fails when a file other than the sink calls the unified log or `os`; when any
   file calls a listed log or console writer or a listed way to find a function by its name; when any file calls a
   symbol that is not Swift's and `Scripts/log-symbols-allowed.txt` does not list, or a Swift symbol from a module
-  outside the check's `MODULES`; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and
+  outside the check's `MODULES`; when anything but the standard library's stub for an unimplemented initializer
+  calls the two symbols that report one; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and
   `LoggableVocabularies.swift` declares a conformance, a `logDescription` or a message member; and when the sink's
   text changes without the check. Add to the allowed list or `MODULES` only after reading what the symbol or
   module does. CI runs it after the SDK tests; the step's commands are the ones to run locally, with
   `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
   `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
-  file, the message of a crash, a function pointer forged with `unsafeBitCast`, or code compiled only for x86_64.
+  file, the message of a crash, a value or a function pointer forged with `unsafeBitCast`, a manifest that compiles
+  another file as the sink, or code compiled only for x86_64.
   At lint time, the `os_log_privacy_outside_sink` custom rule names the common spellings of a `.public` privacy
   in `Sources/` outside the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py --mutate`), and
   `sensitive_field_in_log` names the fields that must never be logged.

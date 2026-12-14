@@ -3,29 +3,33 @@
 outside the three that declare it widens what a log record may hold.
 
 It reads the arm64 object files the builds in CONFIGURATIONS leave, one per source file, so code that only a device,
-the simulator, Debug or Release compiles is read too. A call into another file or module is an
-undefined symbol of the caller's object, and a declaration is a defined one, so no spelling in the source hides
-either: not an attribute, an access level, a re-exporting import, a comment that switches a lint rule off, a symbol
-binding, or a vendored or linked folder.
+the simulator, Debug or Release compiles is read too. A call into another file or module is an undefined symbol of
+the caller's object, and a declaration is a defined one, so an attribute, an access level, a re-exporting import, a
+comment that switches a lint rule off, or a vendored or linked folder hides neither. A symbol binding reaches only
+the symbols allowed below, and the two that report an unimplemented initializer may be called only from the
+standard library's stub for one, which takes static strings alone.
 
 The checks:
   * no object but the sink's calls a unified-log function or the `os` module;
   * no object calls a function in WRITERS, C_WRITERS or LOOKUPS, or one starting with a prefix in C_PREFIXES;
   * no object calls a symbol that is not Swift's unless log-symbols-allowed.txt lists it, nor a Swift symbol of a
     module outside MODULES, so a writer this file does not name is refused until someone looks at it;
+  * only the standard library's stub for an unimplemented initializer calls a symbol in C_ALLOWED;
   * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription` or a
     `PayabliLogMessage` member;
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
   * the sink's text is the one this check was last changed against.
 
-What it does not see: a write to a file, such as one opened at `/dev/stderr`, the message of a crash, a function
-pointer forged with `unsafeBitCast`, and code compiled only for x86_64.
+What it does not see: a write to a file, such as one opened at `/dev/stderr`, the message of a crash, a value or a
+function pointer forged with `unsafeBitCast`, a manifest that compiles another file as the sink, and code compiled
+only for x86_64.
 
     python3 Scripts/check-log-symbols.py <derived data path> [repository root]
 """
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import re
 import subprocess
@@ -55,7 +59,6 @@ TEST_ONLY = re.compile(r".+Tests-p\.build|PayabliSDKTestUtils-t\.build")
 
 # The unified log's C functions, by prefix, and its Swift module. Only the sink calls them.
 UNIFIED_LOG_PREFIXES = ("os_log", "os_signpost", "os_activity", "os_trace", "os_state")
-UNIFIED_LOG_MODULE = re.compile(r"(?<![\w.])os\.|\(extension in os\)")
 # C names, without the leading underscore Mach-O adds. A C function answers to `@_silgen_name` whether or not any
 # module declares it, so these are refused in every object, the sink's included.
 C_WRITERS = {
@@ -65,8 +68,11 @@ C_WRITERS = {
     "syscall", "__syscall", "OBJC_CLASS_$_NSFileHandle",
 }
 C_PREFIXES = ("asl_", "_simple_asl", "_CFLog", "swift_report", "_swift_stdlib_report", "objc_msgSend$performSelector")
-# The compiler emits these for a class that does not override an initializer, with only constants.
+# These report an initializer a class inherits and does not implement. The calls the compiler emits come from STUB,
+# whose arguments are static strings, and `reporter_callers` holds every call to that.
 C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile", "_swift_stdlib_reportUnimplementedInitializer"}
+STUB = re.compile(r"(?:^| in )Swift\._unimplementedInitializer\(className: Swift\.StaticString, ")
+STUB_VISIBILITY = "weak private external"
 # Every symbol that is not Swift's, measured from the builds above. A register variant of a retain or release, and a
 # module's autolink marker, differ by compiler and are allowed by shape.
 ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
@@ -135,12 +141,67 @@ def symbols(objects: list[Path], flags: list[str]) -> dict[Path, list[tuple[str,
         path, _, symbol = line.partition(": ")
         if path and symbol:
             listed[Path(path)].append(symbol)
-    raw = sorted({symbol for path in objects for symbol in listed[path]})
-    demangled = run(["xcrun", "swift-demangle", "--compact"], "\n".join(raw) + "\n").splitlines()
-    if len(demangled) != len(raw):
-        raise SystemExit(f"error: the demangler returned {len(demangled)} names for {len(raw)} symbols")
-    names = dict(zip(raw, demangled))
-    return {path: [(symbol, names.get(symbol, symbol)) for symbol in listed[path]] for path in objects}
+    names = demangle([symbol for path in objects for symbol in listed[path]])
+    return {path: [(symbol, names[symbol]) for symbol in listed[path]] for path in objects}
+
+
+def demangle(raw: list[str]) -> dict[str, str]:
+    """Demangle symbols, failing the check when the demangler does not answer one line for each.
+
+    - Parameter raw: raw symbols.
+    - Returns: each symbol's demangled name.
+    """
+    unique = sorted(set(raw))
+    if not unique:
+        return {}
+    demangled = run(["xcrun", "swift-demangle", "--compact"], "\n".join(unique) + "\n").splitlines()
+    if len(demangled) != len(unique):
+        raise SystemExit(f"error: the demangler returned {len(demangled)} names for {len(unique)} symbols")
+    return dict(zip(unique, demangled))
+
+
+def reporter_callers(objects: list[Path]) -> dict[Path, list[tuple[str, str, str]]]:
+    """Find the function around each call to a symbol in C_ALLOWED, from the objects' relocations.
+
+    - Parameter objects: the objects that call one.
+    - Returns: for each object, the symbol called, and the raw name and `nm -m` visibility of the function calling it.
+    """
+    if not objects:
+        return {}
+    files = {str(path): path for path in objects}
+    base: dict[Path, int] = {}
+    current, in_text = None, False
+    for line in run(["xcrun", "otool", "-l", *files]).splitlines():
+        stripped = line.strip()
+        if line.endswith(":") and line[:-1] in files:
+            current = files[line[:-1]]
+        elif stripped.startswith("sectname "):
+            in_text = stripped == "sectname __text"
+        elif in_text and stripped.startswith("addr ") and current not in base:
+            base[current] = int(stripped.split()[1], 16)
+    calls: dict[Path, list[tuple[int, str]]] = {path: [] for path in objects}
+    current, section = None, ""
+    for line in run(["xcrun", "objdump", "--macho", "--reloc", *files]).splitlines():
+        if line.endswith(":") and line[:-1] in files:
+            current = files[line[:-1]]
+        elif match := re.match(r"Relocation information \((\S+)\)", line):
+            section = match[1]
+        elif section == "__TEXT,__text" and line.split() and c_name(line.split()[-1]) in C_ALLOWED:
+            calls[current].append((base.get(current, 0) + int(line.split()[0], 16), c_name(line.split()[-1])))
+    functions: dict[Path, list[tuple[int, str, str]]] = {path: [] for path in objects}
+    for line in run(["xcrun", "nm", "-A", "-n", "-m", "--defined-only", *files]).splitlines():
+        match = re.match(r"(?P<path>.+?): (?P<address>[0-9a-f]+) \(__TEXT,__text\) (?P<visibility>.+) (?P<name>\S+)$",
+                         line)
+        if match and match["path"] in files and not match["name"].startswith(("ltmp", "l_", "L")):
+            functions[files[match["path"]]].append((int(match["address"], 16), match["visibility"], match["name"]))
+    callers: dict[Path, list[tuple[str, str, str]]] = {}
+    for path in objects:
+        starts = [address for address, _, _ in functions[path]]
+        for address, called in calls[path]:
+            index = bisect.bisect_right(starts, address) - 1
+            _, visibility, name = functions[path][index] if index >= 0 else (0, "", "")
+            callers.setdefault(path, []).append((called, name, visibility))
+    return callers
 
 
 def modules(raw: list[str]) -> dict[str, set[str]]:
@@ -197,7 +258,7 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     if WRITER.search(demangled):
         return f"calls {demangled}, which writes to the log or the console"
     if name != SINK and ((function or "").lstrip("_").startswith(UNIFIED_LOG_PREFIXES)
-                         or UNIFIED_LOG_MODULE.search(demangled)):
+                         or "os" in context.modules.get(raw, set())):
         return (f"calls {demangled}, from the unified log's module. Only {SINK_SOURCE} uses it; log through "
                 "PayabliLogger")
     member = MESSAGE_MEMBER.search(demangled)
@@ -250,6 +311,10 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
 
 
 def main() -> int:
+    """Check the objects under the derived data path in the first argument, against the repository root in the second.
+
+    - Returns: 0 when nothing is refused, 1 when something is, 2 without a derived data path.
+    """
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
@@ -290,6 +355,16 @@ def main() -> int:
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped))
     problems: set[str] = set()
+    reporting = [path for _, path in shipped if any(c_name(raw) in C_ALLOWED for raw, _ in undefined[path])]
+    callers = reporter_callers(reporting)
+    caller_names = demangle([caller for found in callers.values() for _, caller, _ in found])
+    for name, path in shipped:
+        if path in reporting and not callers.get(path):
+            problems.add(f"{name}: error: calls a symbol in C_ALLOWED from no function this check can find")
+        problems |= {f"{name}: error: calls {called} from {caller_names.get(caller, caller) or 'no function'}. Only "
+                     "the standard library's stub for an unimplemented initializer may call it"
+                     for called, caller, visibility in callers.get(path, [])
+                     if visibility != STUB_VISIBILITY or not STUB.search(caller_names.get(caller, ""))}
     for name, path in shipped:
         if name == SINK and not any(raw.lstrip("_").startswith(UNIFIED_LOG_PREFIXES) for raw, _ in undefined[path]):
             problems.add(f"{SINK}: error: calls no unified-log function in {path.parents[3].name}, so the symbols "
