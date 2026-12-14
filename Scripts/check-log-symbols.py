@@ -11,9 +11,13 @@ both need an attribute that binds or defines a symbol by name, so shipped source
 
 The checks:
   * no object but the sink's calls a unified-log function or the `os` module;
-  * no object calls a function in WRITERS, C_WRITERS or LOOKUPS, or one starting with a prefix in C_PREFIXES;
-  * no object calls a symbol that is not Swift's unless log-symbols-allowed.txt lists it, nor a Swift symbol of a
-    module outside MODULES, so a writer this file does not name is refused until someone looks at it.;
+  * no object calls a function in WRITERS, C_WRITERS, LOOKUPS or SWIFT_LOOKUPS, or one starting with a prefix in
+    C_PREFIXES;
+  * no object calls a symbol that is not Swift's unless log-symbols-allowed.txt lists it, so a C function or a
+    selector this file does not name is refused until someone reads it. A selector in an object's
+    `__objc_selrefs`, which a `super` call or a `#selector` names, counts as a call of its stub;
+  * no object calls a Swift symbol of a module outside MODULES. A Swift writer inside those modules is refused only
+    when WRITERS names it, so a module joins MODULES after its writers are listed;
   * no Swift file under SOURCE_FOLDERS holds a BINDING attribute, even in a comment;
   * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription` or a
     `PayabliLogMessage` member;
@@ -21,8 +25,8 @@ The checks:
   * the sink's text is the one this check was last changed against.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, the message of a crash, a value or a
-function pointer forged with `unsafeBitCast`, a manifest that compiles another file as the sink, and code compiled
-only for x86_64.
+function pointer forged with `unsafeBitCast`, a manifest that compiles another file as the sink or adds a target in
+another language, and code compiled only for x86_64.
 
     python3 Scripts/check-log-symbols.py <derived data path> [repository root]
 """
@@ -98,6 +102,9 @@ WRITERS = (
     "SwiftUI.View._logChanges", "SwiftUI.ViewModifier._printChanges", "SwiftUI.ViewModifier._logChanges",
     "Combine.Publishers.Print", "__C.NSFileHandle",
 )
+# These make a selector from a runtime string, as `sel_registerName` does.
+SWIFT_LOOKUPS = ("ObjectiveC.Selector.init",)
+SWIFT_LOOKUP = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in SWIFT_LOOKUPS)})(?=[(<.\s]|$)")
 WRITER = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in WRITERS)})(?=[(<.\s]|$)")
 
 # A declaration, as the demangler prints it. A compiler helper about a type, such as `outlined destroy of`, is none.
@@ -159,6 +166,23 @@ def demangle(raw: list[str]) -> dict[str, str]:
     return dict(zip(unique, demangled))
 
 
+def selectors(objects: list[Path]) -> dict[Path, list[str]]:
+    """List the selectors each object references, from its `__objc_selrefs` section.
+
+    - Parameter objects: the object files.
+    - Returns: each object's selectors.
+    """
+    files = {str(path): path for path in objects}
+    found: dict[Path, list[str]] = {path: [] for path in objects}
+    current = None
+    for line in run(["xcrun", "otool", "-V", "-s", "__DATA", "__objc_selrefs", *files]).splitlines():
+        if line.endswith(":") and line[:-1] in files:
+            current = files[line[:-1]]
+        elif current and (match := re.search(r"L_selector_data\((.+)\)$", line)):
+            found[current].append(match[1])
+    return found
+
+
 def modules(raw: list[str]) -> dict[str, set[str]]:
     """Return the modules each Swift symbol names, from the demangler's tree. A structural type such as `Any` or `()`
     names none.
@@ -212,6 +236,8 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
             return f"calls {function}, which finds a function or a class by its name"
     if WRITER.search(demangled):
         return f"calls {demangled}, which writes to the log or the console"
+    if SWIFT_LOOKUP.search(demangled):
+        return f"calls {demangled}, which finds a method by its name"
     if name != SINK and ((function or "").lstrip("_").startswith(UNIFIED_LOG_PREFIXES)
                          or "os" in context.modules.get(raw, set())):
         return (f"calls {demangled}, from the unified log's module. Only {SINK_SOURCE} uses it; log through "
@@ -314,9 +340,15 @@ def main() -> int:
                         if line.strip() and not line.startswith("#"))
     paths = [path for _, path in shipped]
     undefined, defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])
+    unread: set[Path] = set()
+    for path, names in selectors(paths).items():
+        if not names and any(raw.startswith("_objc_msgSendSuper") for raw, _ in undefined[path]):
+            unread.add(path)
+        undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped))
-    problems: set[str] = set()
+    problems: set[str] = {f"{name}: error: sends to a superclass, and no selector was read from it"
+                          for name, path in shipped if path in unread}
     for name, path in shipped:
         if name == SINK and not any(raw.lstrip("_").startswith(UNIFIED_LOG_PREFIXES) for raw, _ in undefined[path]):
             problems.add(f"{SINK}: error: calls no unified-log function in {path.parents[3].name}, so the symbols "

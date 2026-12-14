@@ -1,7 +1,9 @@
 # Every symbol that is not Swift's which the SDK's objects may call, as `nm` prints it. Scripts/check-log-symbols.py
 # refuses any other. Add one only after reading what it does: it must write nothing to the log, the console or a
 # standard stream, and must not find a function, a class or a method by its name. The unified-log functions are
-# here because the sink calls them; the check refuses them in every other file.
+# here because the sink calls them; the check refuses them in every other file. `_NSClassFromString` is here because
+# the SDK asks whether a class is linked: a class found that way can be sent only the selectors listed here. A
+# selector an object names for a `super` call or a `#selector` is read as its `_objc_msgSend$` name.
 _CFBooleanGetTypeID
 _CFGetTypeID
 _NSClassFromString
@@ -119,13 +121,16 @@ _objc_msgSend$constraintGreaterThanOrEqualToConstant:
 _objc_msgSend$currentDevice
 _objc_msgSend$dataWithJSONObject:options:error:
 _objc_msgSend$dateFromString:
+_objc_msgSend$dealloc
 _objc_msgSend$decimalValue
 _objc_msgSend$defaultCenter
 _objc_msgSend$defaultSessionConfiguration
 _objc_msgSend$domain
 _objc_msgSend$doubleValue
+_objc_msgSend$editingChanged:
 _objc_msgSend$effectWithStyle:
 _objc_msgSend$endBackgroundTask:
+_objc_msgSend$endEditing
 _objc_msgSend$environment
 _objc_msgSend$ephemeralSessionConfiguration
 _objc_msgSend$finishTasksAndInvalidate
