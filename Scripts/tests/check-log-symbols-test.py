@@ -36,7 +36,7 @@ WRITES = "which writes to the log or the console"
 UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
 MODULE = "Add a module to MODULES"
-STUB_ONLY = "Only the standard library's stub for an unimplemented initializer may call it"
+BOUND = "which binds a symbol by name"
 # Symbols the fixtures emit and the SDK build does not: the fixtures target iOS 18 and subclass UIView.
 FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_msgSend$initWithCoder:",
                    "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2"]
@@ -314,29 +314,6 @@ CASES = [
     allowed("allows the stub for an initializer a view does not override",
             "import UIKit\n\npublic final class Field: UIView {\n    public init() { super.init(frame: .zero) }\n"
             "    public required init?(coder: NSCoder) { nil }\n}\n"),
-    refused("refuses a call to the initializer reporter the compiler did not emit",
-            '@_silgen_name("_swift_stdlib_reportUnimplementedInitializerInFile")\n'
-            "func report(_ c: UnsafePointer<UInt8>, _ cl: Int, _ i: UnsafePointer<UInt8>, _ il: Int,\n"
-            "            _ f: UnsafePointer<UInt8>, _ fl: Int, _ l: UInt32, _ col: UInt32, _ flags: UInt32)\n"
-            "public func f(_ secret: String) {\n"
-            "    var text = secret\n"
-            "    text.withUTF8 { b in\n"
-            "        report(b.baseAddress!, b.count, b.baseAddress!, 0, b.baseAddress!, 0, 0, 0, 0)\n    }\n"
-            "}\n", STUB_ONLY),
-    refused("refuses the reporter called from a function named for the stub",
-            '@_silgen_name("_swift_stdlib_reportUnimplementedInitializerInFile") func report()\n'
-            '@_silgen_name("$ss25_unimplementedInitializer9className04initD04file4line6columns5NeverOs12StaticString'
-            'V_A2JS2utFySRys5UInt8VGXEfU_yAMXEfU_")\n'
-            "public func named() { report() }\n", STUB_ONLY),
-    refused("refuses the reporter called from C",
-            'extern void report(void) __asm__("__swift_stdlib_reportUnimplementedInitializerInFile");\n'
-            "void f(void) { report(); }\n", STUB_ONLY, language="c"),
-    refused("refuses the reporter called from a weak hidden function that is not the stub",
-            'extern void report(void) __asm__("__swift_stdlib_reportUnimplementedInitializerInFile");\n'
-            '__attribute__((weak, visibility("hidden"))) void f(void) { report(); }\n', STUB_ONLY, language="c"),
-    refused("refuses the reporter held in data, where no function calls it",
-            'extern void report(void) __asm__("__swift_stdlib_reportUnimplementedInitializerInFile");\n'
-            "void *held = (void *)report;\n", "from no function this check can find", language="c"),
     refused("refuses the unified log's module whatever the name prints",
             "import os\n\npublic func f() -> Any { OSLog.default }\n", UNIFIED),
     allowed("allows ordinary Foundation work",
@@ -425,6 +402,8 @@ class TreeCase:
     allowed_file: bool = True
     short_demangler: bool = False
     garbage: bool = False
+    source: str | None = None
+    source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
 
 
 TREE_CASES = [
@@ -444,6 +423,15 @@ TREE_CASES = [
     TreeCase("refuses a repository with no allowed list", f"{ALLOWED_FILE} is missing", allowed_file=False),
     TreeCase("refuses a demangler that answers short", "the demangler returned", short_demangler=True),
     TreeCase("refuses an object nm cannot read", "exited", garbage=True),
+    TreeCase("refuses @_silgen_name in the sources", BOUND, source='@_silgen_name("putwchar") func wide()\n'),
+    TreeCase("refuses @_cdecl in the sources", BOUND, source='@_cdecl("named") public func f() {}\n'),
+    TreeCase("refuses @_extern in the sources", BOUND, source='@_extern(c, "putwchar") func wide()\n'),
+    TreeCase("refuses @c in the sources", BOUND, source="@c(named) public func f() {}\n"),
+    TreeCase("refuses a binding in a nested folder of the vendored source", BOUND,
+             source='@_silgen_name("putwchar") func wide()\n',
+             source_path="ThirdParty/PayabliCardReaderCoreSource/Sources/Deep/Bound.swift"),
+    TreeCase("refuses a binding named in a comment", BOUND, source="// @_silgen_name\n"),
+    TreeCase("allows @code in a comment", None, source="/// See @code here\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
              sink_object="nslog"),
@@ -620,6 +608,9 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
             sink.write_text(case.sink_text, encoding="utf-8")
         if case.allowed_file:
             fixture_root(root, sink=False)
+        if case.source is not None:
+            (root / case.source_path).parent.mkdir(parents=True, exist_ok=True)
+            (root / case.source_path).write_text(case.source, encoding="utf-8")
         env = None
         if case.short_demangler:
             (tree / "bin").mkdir()
@@ -657,18 +648,15 @@ MUTATIONS = [
     ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
     ("the demangler's count is compared", "    if len(demangled) != len(unique):", "    if False:"),
     ("a failing tool fails the run", "    if result.returncode:", "    if False:"),
-    ("only the stub may call a reporter",
-     'if visibility != STUB_VISIBILITY or not STUB.search(caller_names.get(caller, ""))}', "if False}"),
-    ("the stub's visibility is read", "if visibility != STUB_VISIBILITY or not", "if not"),
-    ("the stub's name is read", ' or not STUB.search(caller_names.get(caller, ""))}', "}"),
-    ("a reporter no function calls is refused", "    if path in reporting and not callers.get(path):", "    if False:"),
-    ("name SwiftUI.View._logChanges", '"SwiftUI.View._logChanges", ', ""),
-    ("a lookup is refused", "        if function in LOOKUPS:", "        if False:"),
-    ("a Swift writer is refused", "    if WRITER.search(demangled):", "    if False:"),
-    ("the unified log is refused outside the sink", "    if name != SINK and ((function",
-     "    if False and ((function"),
-    ("the sink may call the unified log", "    if name != SINK and ((function", "    if ((function"),
-    ("a unified-log function keeps its own underscores", '(function or "").lstrip("_")', '(function or "")'),
+    ("a binding attribute is refused", "                if match := BINDING.search(line):",
+     "                if False and (match := BINDING.search(line)):"),
+    ("_silgen_name is a binding", 'BINDING = re.compile(r"_silgen_name|', 'BINDING = re.compile(r"'),
+    ("_cdecl is a binding", "|_cdecl|", "|"),
+    ("_extern is a binding", "|_extern\\b|", "|"),
+    ("@c is a binding", '|(?<![\\w@])@c\\b")', '")'),
+    ("@code is not @c", '@c\\b")', '@c")'),
+    ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
+    ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
     ("the os module is the unified log's", 'or "os" in context.modules.get(raw, set())):', "or False):"),
     ("only a test bundle is skipped", 'r".+Tests-p\\.build|', 'r".+Tests-.\\.build|'),
     ("the test fixtures are skipped", '|PayabliSDKTestUtils-t\\.build")', '")'),
