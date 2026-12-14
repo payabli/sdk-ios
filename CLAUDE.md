@@ -80,8 +80,9 @@ have none; they build as dependencies of the products and the test targets.
   the SDK tests. Locally, build `PayabliSDK-Package` with `-derivedDataPath DerivedData` and run
   `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
   `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
-  file or the message of a crash. The `sensitive_field_in_log` custom rule fails the build on the field names
-  besides.
+  file or the message of a crash. At lint time, the `os_log_privacy_outside_sink` custom rule names a `.public`
+  privacy anywhere in `Sources/` but the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py
+  --mutate`), and `sensitive_field_in_log` names the fields that must never be logged.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a
