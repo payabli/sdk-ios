@@ -52,6 +52,18 @@ extension TTPChargeKeyTests {
         }
     }
 
+    func testAResendRefusedWithACodeCarriesThatCode() async throws {
+        let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
+        Self.wire.initiateStatus = 409
+        Self.wire.initiateRefusalBody = #"{"isSuccess":false,"code":"X0001","responseText":"Conflict"}"#
+
+        let refused = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+
+        XCTAssertEqual(refused?.code, 3034)
+        XCTAssertEqual(refused?.rawCode, "X0001")
+    }
+
     func testAnOpenCodeAtA409OnAResendLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
         let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
         _ = await failure { try await ttp.charge(paymentDetails: Self.details) }

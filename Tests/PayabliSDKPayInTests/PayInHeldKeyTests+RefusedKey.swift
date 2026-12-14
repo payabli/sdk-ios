@@ -97,6 +97,20 @@ extension PayInHeldKeyTests {
         XCTAssertEqual(transport.sentKeys, ["k1", "k2"])
     }
 
+    func testARefusedRetryCarriesTheRefusingAnswersCodeAndTransaction() async {
+        transport.script = [.lost, .conflict(#"{"code":"X0001","reason":"Busy","data":{"paymentTransId":"trans-0"}}"#)]
+
+        _ = await failure { try await self.flow.capture(self.request(.newPayment)) }
+        let refused = await failure { try await self.flow.capture(self.request(.retry)) }
+
+        let unsettled = refused as? PayabliPayInError.Unsettled
+        XCTAssertEqual(unsettled?.type, .retryRefused)
+        XCTAssertEqual(unsettled?.httpStatus, 409)
+        XCTAssertEqual(unsettled?.rawCode, "X0001")
+        XCTAssertEqual(unsettled?.detail, "Busy")
+        XCTAssertEqual(unsettled?.paymentTransId, "trans-0")
+    }
+
     func testAnOpenCodeAtA409OnAResentKeyLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
         transport.script = [.lost, .conflict(#"{"code":"E9999","reason":"Error"}"#), .approved]
 
