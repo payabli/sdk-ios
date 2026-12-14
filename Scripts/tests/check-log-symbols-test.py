@@ -325,6 +325,10 @@ CASES = [
     refused("refuses a superclass send whose selectors cannot be read",
             "extern void send(void) __asm__(\"_objc_msgSendSuper2\");\nvoid f(void) { send(); }\n",
             "no selector was read", language="c"),
+    refused("refuses DispatchIO reached through a class found by its name",
+            "import Dispatch\nimport Foundation\n\npublic func f() {\n"
+            '    guard let io = NSClassFromString("OS_dispatch_io") as Any as? DispatchIO.Type else { return }\n'
+            "    io.write(toFileDescriptor: 2, data: .empty, runningHandlerOn: .main) { _, _ in }\n}\n"),
     refused("refuses a selector made from a runtime string",
             "import ObjectiveC\n\npublic func f(_ name: String) -> Selector { Selector(name) }\n",
             "which finds a method by its name"),
@@ -674,6 +678,7 @@ MUTATIONS = [
     ("@code is not @c", '@c\\b")', '@c")'),
     ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
     ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
+    ("name __C.OS_dispatch_io", ', "__C.OS_dispatch_io",', ","),
     ("a selector made from a string is refused", "    if SWIFT_LOOKUP.search(demangled):", "    if False:"),
     ("a referenced selector counts as a call",
      '        undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]\n', ""),

@@ -24,7 +24,8 @@ The checks:
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
   * the sink's text is the one this check was last changed against.
 
-What it does not see: a write to a file, such as one opened at `/dev/stderr`, the message of a crash, a value or a
+What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
+about a misuse, such as a crash or a checked continuation never resumed, with a string the caller passed, a value or a
 function pointer forged with `unsafeBitCast`, a manifest that compiles another file as the sink or adds a target in
 another language, and code compiled only for x86_64.
 
@@ -94,13 +95,16 @@ LOOKUPS = {
 }
 # A Darwin variant of a C function carries one of these after its name.
 DARWIN_VARIANT = re.compile(r"(?:\$(?:UNIX2003|DARWIN_EXTSN|NOCANCEL|INODE64|1050))+$")
-# Swift declarations, as the demangler names them. Combine's `print` operator returns a `Publishers.Print`.
+# Swift declarations, as the demangler names them, that write to the log, the console or a file descriptor: every one
+# in the public interfaces of the modules in MODULES. A write to a file by its path is a stated limit, and a network
+# send is not a write to the log. Combine's `print` operator returns a `Publishers.Print`, and `DispatchIO` is
+# `__C.OS_dispatch_io`.
 WRITERS = (
     "Swift.print", "Swift.debugPrint", "Swift.dump", "Swift._print_unlocked", "Swift._debugPrint_unlocked",
     "Foundation.NSLog", "Darwin.stdout", "Darwin.stderr",
     "MetricKit.mxSignpost", "SwiftUI.View._printChanges",
     "SwiftUI.View._logChanges", "SwiftUI.ViewModifier._printChanges", "SwiftUI.ViewModifier._logChanges",
-    "Combine.Publishers.Print", "__C.NSFileHandle",
+    "Combine.Publishers.Print", "__C.NSFileHandle", "__C.OS_dispatch_io",
 )
 # These make a selector from a runtime string, as `sel_registerName` does.
 SWIFT_LOOKUPS = ("ObjectiveC.Selector.init",)
@@ -268,6 +272,9 @@ def declares_vocabulary(demangled: str) -> bool:
 
 @dataclass(frozen=True)
 class Context:
+    """What `call_problem` reads besides the symbol: the allowed symbols, the modules each Swift symbol names, and the
+    SDK's own modules."""
+
     allowed: frozenset[str]
     modules: dict[str, set[str]]
     own: frozenset[str]

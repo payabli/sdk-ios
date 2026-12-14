@@ -86,7 +86,8 @@ have none; they build as dependencies of the products and the test targets.
   the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run locally,
   with `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
   `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
-  file, the message of a crash, a value or a function pointer forged with `unsafeBitCast`, a manifest that
+  file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never resumed) with a
+  string the caller passed, a value or a function pointer forged with `unsafeBitCast`, a manifest that
   compiles another file as the sink or adds a target in another language, or code compiled only for x86_64.
   At lint time, the `os_log_privacy_outside_sink` custom rule names the common spellings of a `.public` privacy
   in `Sources/` outside the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py --mutate`), and
