@@ -68,6 +68,35 @@ extension PayInHeldKeyTests {
         XCTAssertEqual(transport.sentKeys, ["k1", "k1"])
     }
 
+    /// A 422 whose body reads as a decline.
+    static let declinedAt422 = #"{"code":"D0001","reason":"Declined","explanation":"Declined by the issuer."}"#
+
+    func testA422ReadingAsADeclineOnAResentKeyIsARefusedRetryAndKeepsTheKey() async throws {
+        transport.script = [.lost, .unprocessable(Self.declinedAt422), .approved]
+
+        _ = await failure { try await self.flow.capture(self.request(.newPayment)) }
+        let refused = await failure { try await self.flow.capture(self.request(.retry)) }
+        _ = try await flow.capture(request(.retry))
+
+        let error = refused as? any PayabliError
+        XCTAssertEqual(PayInFixture.interruption(refused)?.type, .retryRefused)
+        XCTAssertEqual(error?.httpStatus, 422)
+        XCTAssertEqual(error?.rawCode, "D0001")
+        XCTAssertEqual(error?.detail, "Declined by the issuer.")
+        XCTAssertEqual(transport.sentKeys, ["k1", "k1", "k1"], "the refusal let the key go")
+    }
+
+    func testA422ReadingAsADeclineOnANewKeyIsTheDeclineAndForgetsTheKey() async throws {
+        transport.script = [.unprocessable(Self.declinedAt422), .approved]
+
+        let answered = await failure { try await self.flow.capture(self.request(.newPayment)) }
+        _ = try await flow.capture(request(.retry))
+
+        XCTAssertTrue(answered is PayabliPayInError.Refused, "\(String(describing: answered))")
+        XCTAssertEqual((answered as? any PayabliError)?.httpStatus, 422)
+        XCTAssertEqual(transport.sentKeys, ["k1", "k2"])
+    }
+
     func testAnOpenCodeAtA409OnAResentKeyLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
         transport.script = [.lost, .conflict(#"{"code":"E9999","reason":"Error"}"#), .approved]
 
