@@ -23,6 +23,20 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "count=2 state=reinitialize_required")
     }
 
+    func testEachSdkStateIsLoggedByItsName() {
+        let states: [(SdkState, String)] = [
+            (.uninitialized, "uninitialized"),
+            (.ready, "ready"),
+            (.reinitializeRequired, "reinitialize_required")
+        ]
+
+        for (state, name) in states {
+            let message: PayabliLogMessage = "state=\(state)"
+
+            XCTAssertEqual(message.rendered, "state=\(name)")
+        }
+    }
+
     func testNumbersAndFlagsRenderAsTheirValues() {
         let count = 3
         let missing: Int? = nil

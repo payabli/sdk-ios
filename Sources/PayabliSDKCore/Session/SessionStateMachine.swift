@@ -5,15 +5,6 @@ enum SdkState: Sendable, Equatable {
     case uninitialized
     case ready
     case reinitializeRequired
-
-    /// The name for a log record or a report, from a closed set.
-    var diagnosticName: String {
-        switch self {
-        case .uninitialized: "uninitialized"
-        case .ready: "ready"
-        case .reinitializeRequired: "reinitialize_required"
-        }
-    }
 }
 
 /// Where the one `SdkState` lives. It outlives every session, so each session's machine is handed it.

@@ -130,6 +130,10 @@ extension HTTPMethod: PayabliLoggable {}
 
 extension SdkState: PayabliLoggable {
     package var logDescription: String {
-        diagnosticName
+        switch self {
+        case .uninitialized: "uninitialized"
+        case .ready: "ready"
+        case .reinitializeRequired: "reinitialize_required"
+        }
     }
 }

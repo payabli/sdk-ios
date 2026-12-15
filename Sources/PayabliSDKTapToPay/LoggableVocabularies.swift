@@ -6,6 +6,18 @@ extension DeviceRoute: PayabliLoggable {}
 
 extension PayabliTTPSessionState: PayabliLoggable {
     package var logDescription: String {
-        diagnosticName
+        switch self {
+        case .idle: "idle"
+        case .attestingDevice: "attesting_device"
+        case .fetchingConfig: "fetching_config"
+        case .initializingReader: "initializing_reader"
+        case .ready: "ready"
+        case .charging: "charging"
+        case .sessionExpired: "session_expired"
+        case .reinitializing: "reinitializing"
+        case .pendingActivation: "pending_activation"
+        case .pendingTerms: "pending_terms"
+        case .failed: "failed"
+        }
     }
 }
