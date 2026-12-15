@@ -183,3 +183,15 @@ custom_rules:
     regex: 'privacy\s*:\s*(/\*[^*]*\*/\s*)?(os\.)?(OSLogPrivacy)?\s*\.public\b|%\{\s*public\b'
     message: "Only UnifiedLogSink writes to the unified log. Log through PayabliLogger with a PayabliLogMessage."
     severity: error
+
+  # What a log record may hold is decided in three files. A conformance, a `logDescription` or an
+  # interpolation anywhere else widens what may be logged without a reviewer seeing those files change.
+  # No other file needs to name any of the three, so a mention is refused whatever comes before or after
+  # it. The object check refuses the declarations themselves, however they are spelled.
+  log_vocabulary_outside_its_files:
+    name: "Loggable vocabulary outside its files"
+    included: '/Sources/'
+    excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
+    regex: '\b(PayabliLoggable|logDescription|appendInterpolation)\b'
+    message: "Declare what may be logged in PayabliLogMessage.swift, LoggableVocabularies.swift or, for the error type, PayabliError.swift."
+    severity: error

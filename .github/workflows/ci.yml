@@ -75,10 +75,10 @@ jobs:
           swiftlint --strict --baseline .swiftlint-baseline.json
           swiftformat --lint .
 
-      # Lints probe files with the repository's configuration and breaks the rule in turn.
-      - name: Public privacy rule
+      # Lints probe files with the repository's configuration and breaks each logging rule in turn.
+      - name: Logging lint rules
         timeout-minutes: 5
-        run: python3 Scripts/tests/public-privacy-rule-test.py --mutate
+        run: python3 Scripts/tests/log-lint-rules-test.py --mutate
 
   # Reports, never judges. A branch that runs `swiftformat .` puts hundreds of
   # files in the diff, and the file count alone does not say which of them

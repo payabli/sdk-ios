@@ -89,9 +89,11 @@ have none; they build as dependencies of the products and the test targets.
   file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never resumed) with a
   string the caller passed, a value or a function pointer forged with `unsafeBitCast`, a manifest that
   compiles another file as the sink or adds a target in another language, or code compiled only for x86_64.
-  At lint time, the `os_log_privacy_outside_sink` custom rule names the common spellings of a `.public` privacy
-  in `Sources/` outside the sink (its tests: `python3 Scripts/tests/public-privacy-rule-test.py --mutate`), and
-  `sensitive_field_in_log` names the fields that must never be logged.
+  At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
+  outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
+  `appendInterpolation` outside the three vocabulary files (tests for both: `python3
+  Scripts/tests/log-lint-rules-test.py --mutate`), and `sensitive_field_in_log` names the fields that must never be
+  logged.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a

@@ -31,7 +31,7 @@ ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
 INTERMEDIATES = "Build/Intermediates.noindex/PayabliSDK.build"
 CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
 SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
-          "-parse-as-library", "-profile-generate", "-profile-coverage-mapping"]
+          "-parse-as-library", "-profile-generate", "-profile-coverage-mapping", "-package-name", "PayabliSDK"]
 WRITES = "which writes to the log or the console"
 UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
@@ -46,7 +46,7 @@ LOOKS_UP = "which finds a function or a class by its name"
 
 CORE = {
     "PayabliLogMessage.swift": '''
-public protocol PayabliLoggable {
+package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
@@ -67,7 +67,7 @@ public struct PayabliLogMessage: ExpressibleByStringInterpolation {
         public init(literalCapacity: Int, interpolationCount: Int) {}
         public mutating func appendLiteral(_ literal: StaticString) { text += literal.description }
         public mutating func appendInterpolation(_ value: Int) { text += String(value) }
-        public mutating func appendInterpolation(_ value: some PayabliLoggable) { text += value.logDescription }
+        package mutating func appendInterpolation(_ value: some PayabliLoggable) { text += value.logDescription }
     }
 }
 
@@ -263,8 +263,32 @@ CASES = [
     refused("refuses a conditional conformance",
             CORE_IMPORT + "extension Optional: PayabliLoggable where Wrapped == String {\n"
             '    public var logDescription: String { self ?? "" }\n}\n', VOCABULARY),
+    refused("refuses a conditional conformance with a package member, as a review spelled it",
+            CORE_IMPORT + "extension Optional: PayabliLoggable where Wrapped == String { "
+            'package var logDescription: String { self ?? "" } }\n', VOCABULARY),
+    refused("refuses a conditional conformance whose where clause spans lines",
+            CORE_IMPORT + "extension Optional: PayabliLoggable\n    where\n    Wrapped == String\n{\n"
+            '    public var logDescription: String { self ?? "" }\n}\n', VOCABULARY),
+    refused("refuses a conformance through a typealias",
+            CORE_IMPORT + "typealias Loggable = PayabliLoggable\n"
+            "extension Substring: Loggable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses a conformance through a composition",
+            CORE_IMPORT + "package typealias Both = PayabliLoggable & Sendable\n"
+            'public struct Note: Both {\n    public var logDescription: String { "n" }\n}\n', VOCABULARY),
+    refused("refuses a nested type's conformance",
+            CORE_IMPORT + "public enum Outer {\n    public struct Inner: PayabliLoggable {\n"
+            '        public var logDescription: String { "i" }\n    }\n}\n', VOCABULARY),
+    refused("refuses a generic type's constrained conformance",
+            CORE_IMPORT + "extension Array: PayabliLoggable where Element == String {\n"
+            '    public var logDescription: String { joined() }\n}\n', VOCABULARY),
+    refused("refuses a logDescription given by a constrained protocol extension",
+            CORE_IMPORT + "extension PayabliLoggable where Self: StringProtocol {\n"
+            "    package var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses a logDescription in an extension constrained to a function type",
+            "extension Array where Element == () -> Void {\n"
+            '    public var logDescription: String { "f" }\n}\n', VOCABULARY),
     refused("refuses a conformance through a refining protocol",
-            CORE_IMPORT + "public protocol Printable: PayabliLoggable {}\n"
+            CORE_IMPORT + "package protocol Printable: PayabliLoggable {}\n"
             "extension Int8: Printable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
     refused("refuses an interpolation added outside the vocabulary files",
             CORE_IMPORT + "extension PayabliLogMessage.StringInterpolation {\n"
@@ -678,6 +702,10 @@ MUTATIONS = [
     ("@code is not @c", '@c\\b")', '@c")'),
     ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
     ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
+    ("a member's path reads past a generic clause", "ENTITY.match(without_generics(demangled))",
+     "ENTITY.match(demangled)"),
+    ("an arrow closes no generic clause", 'elif char == ">" and previous != "-" and depth:',
+     'elif char == ">" and depth:'),
     ("name __C.OS_dispatch_io", ', "__C.OS_dispatch_io",', ","),
     ("a selector made from a string is refused", "    if SWIFT_LOOKUP.search(demangled):", "    if False:"),
     ("a referenced selector counts as a call",

@@ -259,13 +259,31 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     return None
 
 
+def without_generics(text: str) -> str:
+    """Return a demangled symbol without its generic clauses, such as `< where A: Swift.StringProtocol>`.
+
+    - Parameter text: a demangled symbol.
+    - Returns: the symbol with each `<...>` clause removed, nested ones included. An arrow's `>` closes none.
+    """
+    kept, depth, previous = [], 0, ""
+    for char in text:
+        if char == "<":
+            depth += 1
+        elif char == ">" and previous != "-" and depth:
+            depth -= 1
+        elif not depth:
+            kept.append(char)
+        previous = char
+    return "".join(kept)
+
+
 def declares_vocabulary(demangled: str) -> bool:
     """Return whether a defined symbol declares what a log record may hold.
 
     - Parameter demangled: a demangled symbol.
     - Returns: true for a `PayabliLoggable` conformance, a `logDescription` or a `PayabliLogMessage` member.
     """
-    entity = ENTITY.match(demangled)["entity"]
+    entity = ENTITY.match(without_generics(demangled))["entity"]
     return bool(CONFORMANCE.search(demangled)) or bool(re.search(r"\.logDescription(?:\.|$)", entity)) or \
         entity.startswith(MESSAGE)
 
