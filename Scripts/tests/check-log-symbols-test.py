@@ -37,6 +37,9 @@ UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
 MODULE = "Add a module to MODULES"
 BOUND = "which binds a symbol by name"
+SHIMMED = "a runtime shims module"
+RUNTIME_FOUND = "which finds a type by its mangled name through a runtime function"
+FOUND_BY_NAME = "which finds a method or a type by its name"
 # Symbols the fixtures emit and the SDK build does not: the fixtures target iOS 18 and subclass UIView.
 FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_msgSend$initWithCoder:",
                    "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2"]
@@ -353,12 +356,14 @@ CASES = [
             "import Dispatch\nimport Foundation\n\npublic func f() {\n"
             '    guard let io = NSClassFromString("OS_dispatch_io") as Any as? DispatchIO.Type else { return }\n'
             "    io.write(toFileDescriptor: 2, data: .empty, runningHandlerOn: .main) { _, _ in }\n}\n"),
+    refused("refuses a type found by its mangled name, such as the standard output stream's",
+            'public func f() -> Any.Type? { _typeByName("s7_StdoutV") }\n', FOUND_BY_NAME),
     refused("refuses a selector made from a runtime string",
             "import ObjectiveC\n\npublic func f(_ name: String) -> Selector { Selector(name) }\n",
-            "which finds a method by its name"),
+            FOUND_BY_NAME),
     refused("refuses a selector made from a string literal",
             'import ObjectiveC\n\npublic func f() -> Selector { Selector(stringLiteral: "x") }\n',
-            "which finds a method by its name"),
+            FOUND_BY_NAME),
     refused("refuses the unified log's module whatever the name prints",
             "import os\n\npublic func f() -> Any { OSLog.default }\n", UNIFIED),
     allowed("allows ordinary Foundation work",
@@ -477,6 +482,22 @@ TREE_CASES = [
              source_path="ThirdParty/PayabliCardReaderCoreSource/Sources/Deep/Bound.swift"),
     TreeCase("refuses a binding named in a comment", BOUND, source="// @_silgen_name\n"),
     TreeCase("allows @code in a comment", None, source="/// See @code here\n"),
+    TreeCase("refuses the runtime's shims calling the initializer reporter", SHIMMED,
+             source="import SwiftShims\n\npublic func f(_ secret: String) {\n    var text = secret\n"
+             "    text.withUTF8 { b in\n        _swift_stdlib_reportUnimplementedInitializerInFile(\n"
+             "            b.baseAddress!, Int32(b.count), b.baseAddress!, Int32(b.count), b.baseAddress!,\n"
+             "            Int32(b.count), 1, 1, 0)\n    }\n}\n"),
+    TreeCase("refuses an access-qualified import of another shims module", SHIMMED,
+             source="internal import _SwiftConcurrencyShims\n"),
+    TreeCase("refuses a shims module named in a comment", SHIMMED, source="// SwiftShims\n"),
+    TreeCase("allows a word that starts with shims", None, source="let ShimsCount = 0\n"),
+    TreeCase("refuses a type found by its mangled name in a context", RUNTIME_FOUND,
+             source="public func f(_ name: UnsafePointer<UInt8>, _ count: UInt) -> Any.Type? {\n"
+             "    _getTypeByMangledNameInContext(name, count, genericContext: nil, genericArguments: nil)\n}\n"),
+    TreeCase("refuses a type found by its mangled name in an environment", RUNTIME_FOUND,
+             source="public func f(_ name: UnsafePointer<UInt8>, _ count: UInt) -> Any.Type? {\n"
+             "    Swift.`_getTypeByMangledNameInEnvironment`(\n"
+             "        name, count, genericEnvironment: nil, genericArguments: nil)\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
              sink_object="nslog"),
@@ -693,12 +714,19 @@ MUTATIONS = [
     ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
     ("the demangler's count is compared", "    if len(demangled) != len(unique):", "    if False:"),
     ("a failing tool fails the run", "    if result.returncode:", "    if False:"),
-    ("a binding attribute is refused", "                if match := BINDING.search(line):",
-     "                if False and (match := BINDING.search(line)):"),
+    ("every source rule is applied", "for pattern, why in SOURCE_RULES:", "for pattern, why in SOURCE_RULES[:0]:"),
+    ("a binding attribute is refused", "    (BINDING, ", "    (re.compile(r\"(?!)\"), "),
     ("_silgen_name is a binding", 'BINDING = re.compile(r"_silgen_name|', 'BINDING = re.compile(r"'),
     ("_cdecl is a binding", "|_cdecl|", "|"),
     ("_extern is a binding", "|_extern\\b|", "|"),
     ("@c is a binding", '|(?<![\\w@])@c\\b")', '")'),
+    ("a shims module is refused", "    (SHIMS, ", "    (re.compile(r\"(?!)\"), "),
+    ("a runtime lookup is refused", "    (RUNTIME_LOOKUP, ", "    (re.compile(r\"(?!)\"), "),
+    ("every runtime lookup is refused", 'RUNTIME_LOOKUP = re.compile(r"\\b_getTypeByMangledNameIn\\w*")',
+     'RUNTIME_LOOKUP = re.compile(r"\\b_getTypeByMangledNameInContext")'),
+    ("a shims module's name ends the word", 'SHIMS = re.compile(r"\\b\\w*Shims\\b")',
+     'SHIMS = re.compile(r"\\b\\w*Shims")'),
+    ("_typeByName is a lookup", ', "Swift._typeByName")', ")"),
     ("@code is not @c", '@c\\b")', '@c")'),
     ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
     ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),

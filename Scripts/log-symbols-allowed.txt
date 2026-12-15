@@ -4,7 +4,8 @@
 # here because the sink calls them; the check refuses them in every other file. Two entries find a type by its name:
 # `_NSClassFromString`, because the SDK asks whether a class is linked, and a class found that way can be sent only the
 # selectors listed here and used only through a Swift API the check allows; and `_swift_getTypeByMangledNameInContext`,
-# which the compiler calls with names it emits, and which Swift code reaches only through a binding the check refuses. A
+# which the compiler calls with names it emits. Swift code reaches it only through a binding or the standard library's
+# `_getTypeByMangledNameInContext`, and the check refuses both in shipped source. A
 # selector an object names for a `super` call or a `#selector` is read as its `_objc_msgSend$` name.
 _CFBooleanGetTypeID
 _CFGetTypeID

@@ -6,8 +6,9 @@ It reads the arm64 object files the builds in CONFIGURATIONS leave, one per sour
 the simulator, Debug or Release compiles is read too. A call into another file or module is an undefined symbol of
 the caller's object, and a declaration is a defined one, so an attribute, an access level, a re-exporting import, a
 comment that switches a lint rule off, or a vendored or linked folder hides neither. What objects cannot show is a
-listed symbol called with arguments the compiler would not pass, or a function named after another module's, and
-both need an attribute that binds or defines a symbol by name, so shipped source may not use one.
+call that reaches an allowed runtime function from code that is not the compiler's: a listed symbol called with
+arguments the compiler would not pass, a function named after another module's, or a standard-library function bound
+to the runtime's symbol. Each needs a name in SOURCE_RULES, so shipped source may hold none of them.
 
 The checks:
   * no object but the sink's calls a unified-log function or the `os` module;
@@ -18,7 +19,7 @@ The checks:
     `__objc_selrefs`, which a `super` call or a `#selector` names, counts as a call of its stub;
   * no object calls a Swift symbol of a module outside MODULES. A Swift writer inside those modules is refused only
     when WRITERS names it, so a module joins MODULES after its writers are listed;
-  * no Swift file under SOURCE_FOLDERS holds a BINDING attribute, even in a comment;
+  * no Swift file under SOURCE_FOLDERS holds a name in SOURCE_RULES, even in a comment;
   * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription` or a
     `PayabliLogMessage` member;
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
@@ -73,9 +74,24 @@ C_WRITERS = {
 }
 C_PREFIXES = ("asl_", "_simple_asl", "_CFLog", "swift_report", "_swift_stdlib_report", "objc_msgSend$performSelector")
 # These report an initializer a class inherits and does not implement, from the standard library's stub for one, which
-# passes static strings. Swift code reaches them only through a BINDING attribute.
+# passes static strings. Swift code reaches them only through a BINDING attribute or a SHIMS module.
 C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile", "_swift_stdlib_reportUnimplementedInitializer"}
 BINDING = re.compile(r"_silgen_name|_cdecl|_extern\b|(?<![\w@])@c\b")
+# The runtime's shims modules, such as `SwiftShims`, declare functions the compiler's code calls, the reporters above
+# among them.
+SHIMS = re.compile(r"\b\w*Shims\b")
+# The standard library's functions bound to a runtime symbol the allowed list holds. These find a type by its mangled
+# name. The others in the interfaces of the modules in MODULES read or write a key path, report a throw, or run an
+# actor or a task.
+RUNTIME_LOOKUP = re.compile(r"\b_getTypeByMangledNameIn\w*")
+# What a Swift file under SOURCE_FOLDERS may not name, even in a comment, and why.
+SOURCE_RULES = (
+    (BINDING, "which binds a symbol by name past the checks on calls. Call a declaration instead"),
+    (SHIMS, "a runtime shims module, which declares functions only the compiler's code calls. Use the standard "
+            "library instead"),
+    (RUNTIME_LOOKUP, "which finds a type by its mangled name through a runtime function allowed for the compiler. "
+                     "Name the type in code instead"),
+)
 SOURCE_FOLDERS = ("Sources", "ThirdParty")
 # Every symbol that is not Swift's, measured from the builds above. A register variant of a retain or release, and a
 # module's autolink marker, differ by compiler and are allowed by shape.
@@ -106,8 +122,9 @@ WRITERS = (
     "SwiftUI.View._logChanges", "SwiftUI.ViewModifier._printChanges", "SwiftUI.ViewModifier._logChanges",
     "Combine.Publishers.Print", "__C.NSFileHandle", "__C.OS_dispatch_io",
 )
-# These make a selector from a runtime string, as `sel_registerName` does.
-SWIFT_LOOKUPS = ("ObjectiveC.Selector.init",)
+# These make a selector or find a type from a runtime string, as `sel_registerName` and `objc_getClass` do.
+# RUNTIME_LOOKUP names the others, which compile to a call of a runtime symbol.
+SWIFT_LOOKUPS = ("ObjectiveC.Selector.init", "Swift._typeByName")
 SWIFT_LOOKUP = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in SWIFT_LOOKUPS)})(?=[(<.\s]|$)")
 WRITER = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in WRITERS)})(?=[(<.\s]|$)")
 
@@ -241,7 +258,7 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     if WRITER.search(demangled):
         return f"calls {demangled}, which writes to the log or the console"
     if SWIFT_LOOKUP.search(demangled):
-        return f"calls {demangled}, which finds a method by its name"
+        return f"calls {demangled}, which finds a method or a type by its name"
     if name != SINK and ((function or "").lstrip("_").startswith(UNIFIED_LOG_PREFIXES)
                          or "os" in context.modules.get(raw, set())):
         return (f"calls {demangled}, from the unified log's module. Only {SINK_SOURCE} uses it; log through "
@@ -337,10 +354,10 @@ def main() -> int:
     for folder in SOURCE_FOLDERS:
         for source in sorted((root / folder).rglob("*.swift")):
             for number, line in enumerate(source.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if match := BINDING.search(line):
-                    print(f"{source.relative_to(root)}:{number}: error: uses {match[0]}, which binds a symbol by name "
-                          "past the checks on calls. Call a declaration instead", file=sys.stderr)
-                    failed = True
+                for pattern, why in SOURCE_RULES:
+                    if match := pattern.search(line):
+                        print(f"{source.relative_to(root)}:{number}: error: names {match[0]}, {why}", file=sys.stderr)
+                        failed = True
 
     shipped: list[tuple[str, Path]] = []
     missing: list[str] = []
