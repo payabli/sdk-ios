@@ -41,6 +41,8 @@ BUILT = "which makes a literal-only type"
 FLAGGED = "which passes the compiler a flag"
 BORROWED = "Write what a log record holds in the vocabulary files"
 UNREAD_TREE = "has a line this check cannot read"
+OTHER_SOURCE = "which compiles source these checks do not read"
+INLINED = "which copies a function's body into another file's object"
 SHIMMED = "a runtime shims module"
 RUNTIME_FOUND = "which finds a type by its mangled name through a runtime function"
 FOUND_BY_NAME = "which finds a method or a type by its name"
@@ -56,10 +58,6 @@ CORE = {
     "PayabliLogMessage.swift": '''
 package protocol PayabliLoggable {
     var logDescription: String { get }
-}
-
-package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, RawValue == String {
-    var logDescription: String { rawValue }
 }
 
 public struct PayabliLogMessage: ExpressibleByStringInterpolation {
@@ -90,10 +88,19 @@ public struct Amount {
 
 public func printReceipt() {}
 ''',
+    "PayabliErrorTypeCode.swift": '''
+public enum PayabliErrorTypeCode: Int {
+    case failed = 1001
+}
+''',
     "PayabliError.swift": '''
 public enum PayabliError: Error, PayabliLoggable {
     case failed
     public var logDescription: String { "failed" }
+}
+
+public extension PayabliError {
+    var number: Int { PayabliErrorTypeCode.failed.rawValue }
 }
 ''',
     "UnifiedLogSink.swift": '''
@@ -146,6 +153,8 @@ public func submitted(_ count: Int) {
 }
 # Another Tap to Pay file whose declarations a vocabulary file may reach.
 NAMES = '''
+public protocol Marked {}
+
 public enum Phase: String, CaseIterable {
     case idle, waiting
 
@@ -286,6 +295,23 @@ CASES = [
     refused("refuses a conformance outside the vocabulary files",
             SUBSTRING_CONFORMANCE,
             VOCABULARY),
+    refused("refuses a member whose own where clause makes it the message's",
+            CORE_IMPORT + "extension StringInterpolationProtocol {\n"
+            "    package mutating func appendInterpolation(leak value: some Any)\n"
+            "        where Self == PayabliLogMessage.StringInterpolation {}\n}\n", VOCABULARY),
+    refused("refuses a member of an extension constrained to loggable values",
+            CORE_IMPORT + "extension Optional where Wrapped: PayabliLoggable {\n    package var mark: Int { 1 }\n}\n",
+            VOCABULARY),
+    refused("refuses a function whose where clause names the message",
+            CORE_IMPORT + "package func f<T>(_ value: T) where T == PayabliLogMessage {}\n", VOCABULARY),
+    allowed("allows a function over loggable values outside the vocabulary files",
+            CORE_IMPORT + "package func f(_ value: some PayabliLoggable) -> PayabliLogMessage { \"\\(value)\" }\n"),
+    allowed("allows a parameter labelled logDescription outside the vocabulary files",
+            CORE_IMPORT + "package func f(logDescription value: Int) -> Int { value }\n"),
+    allowed("allows a generic type over loggable values outside the vocabulary files",
+            CORE_IMPORT + "package struct Row<T: PayabliLoggable & Hashable>: Hashable {\n    var t: T\n"
+            "    package init(_ t: T) { self.t = t }\n}\n"
+            "package func row(_ r: Row<PayabliError>) -> PayabliLogMessage { \"\\(r.t)\" }\n"),
     refused("refuses a private type's conformance",
             CORE_IMPORT + 'private struct Token: PayabliLoggable {\n    var logDescription: String { "t" }\n}\n'
             "public func f() -> Any { Token() }\n", VOCABULARY),
@@ -338,6 +364,11 @@ CASES = [
     refused("refuses _replPrintLiteralString", 'public func f(_ text: String) { _replPrintLiteralString(text) }\n'),
     refused("refuses _replDebugPrintln", "public func f(_ value: Int) { _replDebugPrintln(value) }\n"),
     refused("refuses String._dump", "public func f(_ text: String) { text._dump() }\n"),
+    refused("refuses a selector's type, which an opened literal existential needs",
+            "import ObjectiveC\n\npublic func f(_ value: Any) -> Bool { value is Selector }\n", FOUND_BY_NAME),
+    refused("refuses a literal initializer called through its protocol",
+            "public func make<T: ExpressibleByStringLiteral>(_ s: T.StringLiteralType) -> T { T(stringLiteral: s) }\n",
+            FOUND_BY_NAME),
     refused("refuses a selector made through its literal conformance",
             "import ObjectiveC\n\n"
             "func make<T: ExpressibleByStringLiteral>(_: T.Type, _ s: T.StringLiteralType) -> T {\n"
@@ -494,6 +525,24 @@ def generated_cases() -> list[Case]:
     return cases
 
 
+SHORT_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --compact ]; then
+    /usr/bin/xcrun "$@" | sed '$d'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
+
+
+# A demangler whose tree indents its first `Identifier` line at depth three by one space too few.
+ODD_TREE_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --tree-only ]; then
+    /usr/bin/xcrun "$@" | awk '!done && /^      kind=Identifier/ { sub(/^      /, "     "); done = 1 } { print }'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
+
 @dataclass
 class TreeCase:
     label: str
@@ -503,8 +552,7 @@ class TreeCase:
     sink_text: str | None = "real"
     configurations: tuple[str, ...] = CONFIGURATIONS
     allowed_file: bool = True
-    short_demangler: bool = False
-    odd_tree: bool = False
+    xcrun: str | None = None
     garbage: bool = False
     vocabulary: str | None = None
     source: str | None = None
@@ -526,7 +574,7 @@ TREE_CASES = [
     TreeCase("refuses a tree with no Debug build", "no objects for Debug-iphonesimulator",
              configurations=("Release-iphoneos", "Release-iphonesimulator")),
     TreeCase("refuses a repository with no allowed list", f"{ALLOWED_FILE} is missing", allowed_file=False),
-    TreeCase("refuses a demangler that answers short", "the demangler returned", short_demangler=True),
+    TreeCase("refuses a demangler that answers short", "the demangler returned", xcrun=SHORT_DEMANGLER),
     TreeCase("refuses an object nm cannot read", "exited", garbage=True),
     TreeCase("refuses @_silgen_name in the sources", BOUND, source='@_silgen_name("putwchar") func wide()\n'),
     TreeCase("refuses @_cdecl in the sources", BOUND, source='@_cdecl("named") public func f() {}\n'),
@@ -563,15 +611,48 @@ TREE_CASES = [
     TreeCase("refuses a builtin literal initializer", BUILT,
              source="public func f(_ s: Unicode.Scalar) -> StaticString {\n"
              "    StaticString(_builtinUnicodeScalarLiteral: s.value._value)\n}\n"),
-    TreeCase("refuses a builtin value", BUILT, source="public func f(_ p: UnsafeRawPointer) { _ = p._rawValue }\n"),
-    TreeCase("refuses a builtin integer", BUILT, source="public func f(_ n: UInt32) { _ = n._value }\n"),
+    TreeCase("allows a wrapped property's storage named _value or _rawValue", None,
+             source="@propertyWrapper public struct Box {\n    public var wrappedValue: Int\n"
+                    "    public init(wrappedValue: Int) { self.wrappedValue = wrappedValue }\n}\n"
+                    "public struct Holder {\n    @Box var value: Int\n    @Box var rawValue: Int\n"
+                    "    public init(_ start: Int) {\n        _value = Box(wrappedValue: start)\n"
+                    "        _rawValue = Box(wrappedValue: start)\n    }\n}\n"),
+    TreeCase("refuses a transparent function", INLINED, source="@_transparent public func f() {}\n"),
+    TreeCase("refuses a function emitted into its client", INLINED,
+             source="@_alwaysEmitIntoClient public func f() {}\n"),
+    TreeCase("refuses a function always inlined", INLINED, source="@inline(__always) public func f() {}\n"),
+    TreeCase("refuses the newer spelling of always inlined", INLINED, source="// @inline(always)\n"),
+    TreeCase("allows a function never inlined", None, source="@inline(never) public func f() {}\n"),
+    TreeCase("refuses another package in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.package(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a macro target in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='.macro(name: "M", dependencies: [])\n'),
+    TreeCase("refuses a build plugin in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='.plugin(name: "P", capability: .buildTool())\n'),
+    TreeCase("refuses the plugin support module in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source="import CompilerPluginSupport\n"),
+    TreeCase("refuses the plugin module in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source="import PackagePlugin\n"),
     TreeCase("refuses a builtin word", BUILT, source="public func f(_ n: Int) { _ = n._builtinWordValue }\n"),
     TreeCase("allows a name that ends in _value", None, source="let my_value = 1\nlet builtinCount = 2\n"),
     TreeCase("refuses compiler flags in the manifest", FLAGGED, source_path="Package.swift",
              source='swiftSettings: [.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "X"])]\n'),
     TreeCase("refuses a module alias in a versioned manifest", FLAGGED, source_path="Package@swift-6.0.swift",
              source='.product(name: "A", package: "a", moduleAliases: ["B": "C"])\n'),
-    TreeCase("refuses a demangler tree it cannot read", UNREAD_TREE, odd_tree=True),
+    TreeCase("refuses a demangler tree it cannot read", UNREAD_TREE, xcrun=ODD_TREE_DEMANGLER),
+    TreeCase("allows a vocabulary file to call another vocabulary file", None,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { PayabliError.failed.logDescription }\n}\n"),
+    TreeCase("allows a vocabulary type to conform to another file's protocol", None,
+             vocabulary="extension Phase: PayabliLoggable, Marked {\n    public var logDescription: String {\n"
+             '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
+             "    }\n}\n"),
+    TreeCase("refuses a logDescription that reads another file's member through a key path", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { read(\\.name) }\n"
+             "    private func read(_ path: KeyPath<Phase, String>) -> String { self[keyPath: path] }\n}\n"),
+    TreeCase("refuses a logDescription that describes another file's value by reflection", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { String(describing: self) }\n}\n"),
     TreeCase("refuses a logDescription that returns another file's name", BORROWED,
              vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { name }\n}\n"),
     TreeCase("refuses a logDescription that reaches another file through a function of its own", BORROWED,
@@ -581,9 +662,7 @@ TREE_CASES = [
     TreeCase("refuses a logDescription that takes another file's function as a value", BORROWED,
              vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
              "        let name = Namer.name(of:)\n        return name(self)\n    }\n}\n"),
-    TreeCase("allows a type that takes the default description from another file", None,
-             vocabulary="extension Phase: PayabliLoggable {}\n"),
-    TreeCase("allows a member a vocabulary file does not log to call another file", None,
+    TreeCase("refuses a member a vocabulary file does not log calling another file", BORROWED,
              vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
              '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
              "    }\n}\n\nextension Phase {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
@@ -683,25 +762,6 @@ def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]],
             os.symlink(source, target)
 
 
-SHORT_DEMANGLER = """#!/bin/sh
-if [ "$1" = swift-demangle ] && [ "$2" = --compact ]; then
-    /usr/bin/xcrun "$@" | sed '$d'
-else
-    exec /usr/bin/xcrun "$@"
-fi
-"""
-
-
-# A demangler whose tree indents its first `Identifier` line at depth three by one space too few.
-ODD_TREE_DEMANGLER = """#!/bin/sh
-if [ "$1" = swift-demangle ] && [ "$2" = --tree-only ]; then
-    /usr/bin/xcrun "$@" | awk '!done && /^      kind=Identifier/ { sub(/^      /, "     "); done = 1 } { print }'
-else
-    exec /usr/bin/xcrun "$@"
-fi
-"""
-
-
 def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
     placed = []
     for key, path in objects.items():
@@ -791,10 +851,9 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
             (root / case.source_path).parent.mkdir(parents=True, exist_ok=True)
             (root / case.source_path).write_text(case.source, encoding="utf-8")
         env = None
-        if case.short_demangler or case.odd_tree:
+        if case.xcrun:
             (tree / "bin").mkdir()
-            (tree / "bin" / "xcrun").write_text(SHORT_DEMANGLER if case.short_demangler else ODD_TREE_DEMANGLER,
-                                                encoding="utf-8")
+            (tree / "bin" / "xcrun").write_text(case.xcrun, encoding="utf-8")
             (tree / "bin" / "xcrun").chmod(0o755)
             env = {**os.environ, "PATH": f"{tree / 'bin'}:{os.environ['PATH']}"}
         status, output = run_check(check, tree / "derived", root, env)
@@ -807,12 +866,14 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 MUTATIONS = [
     ("a generic signature's requirements are context",
      'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
-    ("a declaration's own type is not its context", 'if in_signature or child.kind not in ("Type", "LabelList"):',
-     "if True:"),
-    ("an extension is context", 'child.kind not in ("Type", "LabelList")',
-     'child.kind not in ("Type", "LabelList", "Extension")'),
+    ("a declaration's own type is not its context",
+     'child.kind not in ("Type", "LabelList", "DependentGenericSignature") or',
+     'child.kind not in ("LabelList", "DependentGenericSignature") or'),
+    ("an extension is context", 'child.kind not in ("Type", "LabelList", "DependentGenericSignature") or',
+     'child.kind not in ("Type", "LabelList", "DependentGenericSignature", "Extension") or'),
     ("identifiers are read", 'names = {node.text} if node.kind == "Identifier" else set()', "names = set()"),
-    ("a context naming the vocabulary declares vocabulary", "bool(tree and context_names(tree) & VOCABULARY_NAMES)",
+    ("a context naming the vocabulary declares vocabulary",
+     "bool(tree and (context_names(tree) | requirement_names(tree)) & VOCABULARY_NAMES)",
      "False"),
     ("PayabliLoggable is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
      '{"PayabliLogMessage", "logDescription"}'),
@@ -824,13 +885,43 @@ MUTATIONS = [
     ("an unreadable tree line fails the check",
      '        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):',
      "        if False:"),
-    ("a vocabulary object's reach is read", "        if name in VOCABULARY:\n            problems |=",
-     "        if False:\n            problems |="),
-    ("a function a vocabulary declaration calls is read", "            if symbol in refers and symbol not in reached:",
-     "            if False:"),
+    ("a vocabulary object's references are read",
+     "problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())",
+     "pass"),
+    ("another file's symbol is refused", "        if raw in owners and demangled not in NUMBER_CALLS and \\",
+     "        if False and \\"),
+    ("a type's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}', '{"ProtocolDescriptor"}'),
+    ("a protocol's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}',
+     '{"NominalTypeDescriptor"}'),
+    ("the catalog's number may be called",
+     'NUMBER_CALLS = {"PayabliSDKCore.PayabliErrorTypeCode.rawValue.getter : Swift.Int"}', "NUMBER_CALLS = set()"),
+    ("another vocabulary file may be called", "for raw, _ in defined[path] if name not in VOCABULARY else ():",
+     "for raw, _ in defined[path]:"),
+    ("a member's own same-type requirement is read", "(context_names(tree) | requirement_names(tree))",
+     "context_names(tree)"),
+    ("only same-type requirements are read in a member's type",
+     'if node.kind == "DependentGenericSameTypeRequirement":',
+     'if node.kind.startswith("DependentGeneric") and node.kind.endswith("Requirement"):'),
+    ("a parameter label is not context", '("Type", "LabelList", "DependentGenericSignature") or',
+     '("Type", "DependentGenericSignature") or'),
+    ("a generic signature is context only in an extension", 'and node.kind == "Extension"', "and True"),
+    ("an extension's generic signature is context", 'and node.kind == "Extension"', "and False"),
     ("a builtin initializer is refused", '    (BUILTIN, "which makes', '    (re.compile("(?!)"), "which makes'),
-    ("a builtin value is refused", "|value|rawValue)", "|rawValue)"),
-    ("a builtin raw value is refused", "|rawValue)", ")"),
+    ("the builtin rule names only the builtin initializers", r'BUILTIN = re.compile(r"\b_builtin\w*")',
+     r'BUILTIN = re.compile(r"\b_(?:builtin\w*|value)\b")'),
+    ("inlining is refused", '    (INLINING, "which copies', '    (re.compile("(?!)"), "which copies'),
+    ("a transparent function is refused", r'\b_transparent\b|', ""),
+    ("a function emitted into its client is refused", r'|\b_alwaysEmitIntoClient\b', ""),
+    ("a function always inlined is refused", r'|@inline\s*\(\s*_*always\b', ""),
+    ("source of another package is refused", '    (OTHER_SOURCE, "which compiles',
+     '    (re.compile("(?!)"), "which compiles'),
+    ("the plugin modules are refused", r'\b(?:CompilerPluginSupport|PackagePlugin)\b|', ""),
+    ("another package is refused", "(?:package|macro|plugin)", "(?:macro|plugin)"),
+    ("a macro target is refused", "(?:package|macro|plugin)", "(?:package|plugin)"),
+    ("a build plugin is refused", "(?:package|macro|plugin)", "(?:package|macro)"),
+    ("a selector's type is refused", r'|^type metadata (?:accessor )?for "', '|(?!)"'),
+    ("a literal initializer called through its protocol is refused",
+     r'|^dispatch thunk of Swift\.ExpressibleBy\w*Literal\.init', ""),
     ("compiler flags are refused", '    (COMPILER_FLAGS, "which passes', '    (re.compile("(?!)"), "which passes'),
     ("a module alias is refused", "unsafeFlags|moduleAliases", "unsafeFlags"),
     ("the manifests are read", "for source in sources + sorted(root.glob(MANIFESTS)):", "for source in sources:"),

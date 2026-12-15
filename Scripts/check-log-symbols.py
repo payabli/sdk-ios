@@ -20,24 +20,26 @@ The checks:
   * no object calls a Swift symbol of a module outside MODULES. A Swift writer inside those modules is refused only
     when WRITERS names it, so a module joins MODULES after its writers are listed;
   * no Swift file under SOURCE_FOLDERS, and no package manifest, holds a name in SOURCE_RULES, even in a comment;
-  * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription` or a
-    `PayabliLogMessage` member, and what those declarations run calls no declaration of another SDK file;
+  * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription`, a member of
+    `PayabliLogMessage` or of its interpolation type, or a declaration whose `where` clause makes a type the same as
+    one of them; and those files refer to nothing another SDK file defines but a type's or a protocol's descriptor
+    and the numbers in NUMBER_CALLS, so what they log is written in them;
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
   * the sink's text is the one this check was last changed against.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
 about a misuse, such as a crash or a checked continuation never resumed, with a string the caller passed, a value or a
 function pointer made by reinterpreting memory (`unsafeBitCast`, `load(as:)`), a call a vocabulary declaration makes
-through a protocol, a class's method table or a function value, the raw value a type taking the default
-`logDescription` returns, compiler flags passed outside the manifest, a manifest that compiles another file as the
-sink or adds a target outside SOURCE_FOLDERS or in another language, and code compiled only for x86_64.
+through a protocol on a value whose type it does not name, a class's method table or a function value it did not
+make, a stored property of a type another file declares, which it reads with no call, compiler flags passed outside
+the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in another
+language, and code compiled only for x86_64.
 
     python3 Scripts/check-log-symbols.py <derived data path> [repository root]
 """
 
 from __future__ import annotations
 
-import bisect
 import hashlib
 import re
 import subprocess
@@ -90,11 +92,15 @@ SHIMS = re.compile(r"\b\w*Shims\b")
 # name. The others in the interfaces of the modules in MODULES read or write a key path, report a throw, or run an
 # actor or a task.
 RUNTIME_LOOKUP = re.compile(r"\b_getTypeByMangledNameIn\w*")
-# The standard library's builtin literal initializers, such as `StaticString(_builtinUnicodeScalarLiteral:)`, and the
-# accessors that hand out the builtin values they take, such as `UInt32._value`.
-BUILTIN = re.compile(r"\b_(?:builtin\w*|value|rawValue)\b")
+# The standard library's builtin literal initializers, such as `StaticString(_builtinUnicodeScalarLiteral:)`, the only
+# public way to make a literal-only type from a value.
+BUILTIN = re.compile(r"\b_builtin\w*")
+# Attributes that copy a function's body into its caller's object, so the call leaves no symbol behind.
+INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@inline\s*\(\s*_*always\b")
 # Settings that pass the compiler a flag or rename a module, past every rule above.
 COMPILER_FLAGS = re.compile(r"\b(?:unsafeFlags|moduleAliases)\b")
+# What compiles source these checks do not read: another package, a macro, or a plugin that writes source at build time.
+OTHER_SOURCE = re.compile(r"\b(?:CompilerPluginSupport|PackagePlugin)\b|\.(?:package|macro|plugin)\s*\(")
 # What a Swift file under SOURCE_FOLDERS may not name, even in a comment, and why.
 SOURCE_RULES = (
     (BINDING, "which binds a symbol by name, or names one differently from its source, past the checks. Use a "
@@ -104,8 +110,11 @@ SOURCE_RULES = (
     (RUNTIME_LOOKUP, "which finds a type by its mangled name through a runtime function allowed for the compiler. "
                      "Name the type in code instead"),
     (BUILTIN, "which makes a literal-only type, such as StaticString, from a runtime value. Write a literal instead"),
+    (INLINING, "which copies a function's body into another file's object, past the vocabulary check. Call it "
+               "instead"),
     (COMPILER_FLAGS, "which passes the compiler a flag or renames a module past these checks. Change the code "
                      "instead"),
+    (OTHER_SOURCE, "which compiles source these checks do not read. Write it in SOURCE_FOLDERS instead"),
 )
 SOURCE_FOLDERS = ("Sources", "ThirdParty")
 # The package manifests, read with SOURCE_RULES too.
@@ -144,18 +153,21 @@ WRITERS = (
 # RUNTIME_LOOKUP names the others, which compile to a call of a runtime symbol.
 SWIFT_LOOKUPS = ("ObjectiveC.Selector.init", "Swift._typeByName")
 SWIFT_LOOKUP = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in SWIFT_LOOKUPS)})(?=[(<.\s]|$)")
-# A selector made through its literal conformance, as `T(stringLiteral:)` in a generic function does.
-SELECTOR_LITERAL = re.compile(r"ObjectiveC\.Selector : Swift\.ExpressibleBy")
+# A selector made from a string through its literal conformance, as `T(stringLiteral:)` in a generic function or on
+# an opened existential does: the conformance, the selector's type, and the literal initializers called through a
+# protocol.
+SELECTOR_LITERAL = re.compile(r"ObjectiveC\.Selector : Swift\.ExpressibleBy|^type metadata (?:accessor )?for "
+                              r"ObjectiveC\.Selector$|^dispatch thunk of Swift\.ExpressibleBy\w*Literal\.init")
 WRITER = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in WRITERS)})(?=[(<.\s]|$)")
 
 # The names that say what a log record may hold. A declaration whose context names one, in a `where` clause too,
 # extends what may be logged.
 VOCABULARY_NAMES = {"PayabliLoggable", "PayabliLogMessage", "logDescription"}
-# Compiler helpers about a type, as the demangler's tree names them. Another file's object may define one a vocabulary
-# declaration calls, and none holds a decision of that file's.
-HELPER_KINDS = {"LazyProtocolWitnessTableAccessor", "TypeMetadataAccessFunction"}
-# A line of `objdump -r` naming a relocation: the address it patches and the symbol it names.
-RELOCATION = re.compile(r"\s+(?P<address>[0-9a-f]+):\s+ARM64_RELOC_\w+\s+(?P<symbol>\S+)")
+# What a vocabulary file may refer to that another SDK file defines: the descriptor of a type it conforms, or of a
+# protocol one of its types conforms to.
+DESCRIPTOR_KINDS = {"NominalTypeDescriptor", "ProtocolDescriptor"}
+# The functions of other files a vocabulary file may call. Each returns a number, which any log record may hold.
+NUMBER_CALLS = {"PayabliSDKCore.PayabliErrorTypeCode.rawValue.getter : Swift.Int"}
 # One line of the demangler's tree: its depth, its kind, and the name or index it holds.
 TREE_LINE = re.compile(r'(?P<indent>(?:  )*)kind=(?P<kind>\w+)(?:, text="(?P<text>.*)"|, index=-?\d+)?')
 MESSAGE = "PayabliSDKCore.PayabliLogMessage."
@@ -165,6 +177,7 @@ ALLOWED_MEMBER = re.compile(
     r"|StringInterpolation\.(?:init\(literalCapacity:|appendLiteral\(|appendInterpolation[(<])"
     r"|\+ infix\("
 )
+
 
 
 def run(command: list[str], stdin: str = "") -> str:
@@ -343,93 +356,56 @@ def trees(raw: list[str]) -> dict[str, Node]:
 
 def context_names(node: Node, in_signature: bool = False) -> set[str]:
     """Return the names a declaration's context holds: the types and members it is declared in, and the requirements
-    of a constrained extension. A declaration's own type, and the type a compiler helper such as `outlined copy of` is
-    about, are not its context.
+    of a constrained extension. A declaration's own type, the type a compiler helper such as `outlined copy of` is
+    about, and the generic signature of anything but an extension are not its context.
 
     - Parameter node: a node of the demangler's tree.
-    - Parameter in_signature: whether the node is inside a generic signature, whose requirements are context.
+    - Parameter in_signature: whether the node is inside an extension's generic signature, whose requirements are
+      context.
     - Returns: the text of every `Identifier` reached.
     """
     names = {node.text} if node.kind == "Identifier" else set()
     in_signature = in_signature or node.kind == "DependentGenericSignature"
     for child in node.children:
-        if in_signature or child.kind not in ("Type", "LabelList"):
+        if in_signature or child.kind not in ("Type", "LabelList", "DependentGenericSignature") or \
+                (child.kind == "DependentGenericSignature" and node.kind == "Extension"):
             names |= context_names(child, in_signature)
     return names
 
 
-def functions(path: Path) -> list[str]:
-    """Return the functions an object defines, in the order of their addresses.
+def requirement_names(node: Node) -> set[str]:
+    """Return the names the same-type requirements in a tree hold, wherever they are: in an extension's `where`
+    clause, or in a member's own, which sits in the member's type.
 
-    - Parameter path: the object file.
-    - Returns: each symbol `nm` lists in the object's code, with its address.
+    - Parameter node: a node of the demangler's tree.
+    - Returns: the text of every `Identifier` inside a same-type requirement.
     """
-    return [symbol for _, symbol in function_starts(path)]
+    if node.kind == "DependentGenericSameTypeRequirement":
+        return context_names(node, in_signature=True)
+    names: set[str] = set()
+    for child in node.children:
+        names |= requirement_names(child)
+    return names
 
 
-def function_starts(path: Path) -> list[tuple[int, str]]:
-    """Return the address and the symbol of each function an object defines.
-
-    - Parameter path: the object file.
-    - Returns: pairs of an address and a symbol `nm` lists in the object's code, in address order.
-    """
-    found = []
-    for line in run(["xcrun", "nm", "-n", "-U", str(path)]).splitlines():
-        address, kind, symbol = (line.split(maxsplit=2) + ["", "", ""])[:3]
-        if kind in ("t", "T"):
-            found.append((int(address, 16), symbol))
-    return found
-
-
-def references(path: Path) -> dict[str, set[str]]:
-    """Return the symbols each function of an object refers to, from its relocations: the ones it calls and the ones
-    whose address it takes.
-
-    - Parameter path: the object file.
-    - Returns: for each symbol at the start of a function, every symbol a relocation inside that function names.
-    """
-    starts: dict[int, list[str]] = {}
-    for address, symbol in function_starts(path):
-        starts.setdefault(address, []).append(symbol)
-    order = sorted(starts)
-    found: dict[str, set[str]] = {symbol: set() for symbols in starts.values() for symbol in symbols}
-    for line in run(["xcrun", "objdump", "-d", "-r", "--no-show-raw-insn", str(path)]).splitlines():
-        if (match := RELOCATION.fullmatch(line)) and order:
-            start = order[max(bisect.bisect_right(order, int(match["address"], 16)) - 1, 0)]
-            for symbol in starts[start]:
-                found[symbol].add(match["symbol"])
-    return found
-
-
-def borrowed_decisions(name: str, path: Path, defined: list[tuple[str, str]], owners: dict[str, set[str]],
+def foreign_references(name: str, undefined: list[tuple[str, str]], owners: dict[str, set[str]],
                        context: Context) -> list[str]:
-    """Return the functions of other SDK files that a vocabulary object's own declarations reach.
+    """Return what a vocabulary object refers to that another SDK file defines, past what its declarations need.
 
     - Parameter name: the vocabulary object, as `<target>/<file>.o`.
-    - Parameter path: its file.
-    - Parameter defined: the symbols it defines, raw and demangled.
-    - Parameter owners: for each function a shipped object outside the vocabulary defines, those objects.
-    - Parameter context: the trees of the symbols.
-    - Returns: one refusal for each declaration reached, from a conformance, a `logDescription` or a message member,
-      or from a function of the same object one of them calls.
+    - Parameter undefined: the symbols it refers to and does not define, raw and demangled.
+    - Parameter owners: for each symbol a shipped object outside the vocabulary defines, those objects.
+    - Parameter context: the trees of the symbols the SDK defines.
+    - Returns: one refusal for each symbol another file defines, unless it is a descriptor in DESCRIPTOR_KINDS or a
+      function in NUMBER_CALLS. A call, a key path, a function value, a conformance and a global all name one.
     """
-    refers = references(path)
-    names = dict(defined)
-    queue = [raw for raw, _ in defined
-             if raw in refers and declares_vocabulary(context.trees.get(raw))]
-    reached, problems = set(queue), []
-    while queue:
-        caller = queue.pop()
-        for symbol in sorted(refers[caller]):
-            tree = context.trees.get(symbol)
-            if symbol in refers and symbol not in reached:
-                reached.add(symbol)
-                queue.append(symbol)
-            elif symbol not in names and owners.get(symbol) and tree and tree.children and \
-                    tree.children[0].kind not in HELPER_KINDS:
-                problems.append(f"{names.get(caller, caller)} reaches {context.demangled.get(symbol, symbol)}, which "
-                                f"{', '.join(sorted(owners[symbol]))} declares. Write what a log record holds in the "
-                                "vocabulary files")
+    problems = []
+    for raw, demangled in undefined:
+        tree = context.trees.get(raw)
+        if raw in owners and demangled not in NUMBER_CALLS and \
+                not (tree and tree.children and tree.children[0].kind in DESCRIPTOR_KINDS):
+            problems.append(f"{name}: error: refers to {demangled}, which {', '.join(sorted(owners[raw]))} declares. "
+                            "Write what a log record holds in the vocabulary files")
     return problems
 
 
@@ -439,22 +415,21 @@ def declares_vocabulary(tree: Node | None) -> bool:
     - Parameter tree: the demangler's tree of a Swift symbol, nil for any other.
     - Returns: true for a declaration whose context names `PayabliLoggable`, `PayabliLogMessage` or `logDescription`:
       a member of either type, a `logDescription` itself, the witness of it every `PayabliLoggable` conformance
-      defines, or a member of an extension constrained to either type.
+      defines, or a member of an extension constrained to either type; or one whose same-type requirement names one,
+      such as a member whose own `where` clause makes `Self` the message's interpolation type.
     """
-    return bool(tree and context_names(tree) & VOCABULARY_NAMES)
+    return bool(tree and (context_names(tree) | requirement_names(tree)) & VOCABULARY_NAMES)
 
 
 @dataclass(frozen=True)
 class Context:
     """What `object_problems` reads besides the symbols: the allowed symbols, the modules each Swift symbol it calls
-    names, the SDK's own modules, the tree of each Swift symbol it defines or a vocabulary object refers to, and each
-    of those symbols demangled."""
+    names, the SDK's own modules, and the tree of each Swift symbol the SDK defines."""
 
     allowed: frozenset[str]
     modules: dict[str, set[str]]
     own: frozenset[str]
     trees: dict[str, Node]
-    demangled: dict[str, str]
 
 
 def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[tuple[str, str]],
@@ -529,14 +504,12 @@ def main() -> int:
         if not names and any(raw.startswith("_objc_msgSendSuper") for raw, _ in undefined[path]):
             unread.add(path)
         undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]
-    referred = [raw for name, path in shipped if name in VOCABULARY for raw, _ in undefined[path]]
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped),
-                      trees([raw for path in paths for raw, _ in defined[path]] + referred),
-                      demangle(referred))
+                      trees([raw for path in paths for raw, _ in defined[path]]))
     owners: dict[str, set[str]] = {}
     for name, path in shipped:
-        for raw in functions(path) if name not in VOCABULARY else ():
+        for raw, _ in defined[path] if name not in VOCABULARY else ():
             owners.setdefault(raw, set()).add(name)
     problems: set[str] = {f"{name}: error: sends to a superclass, and no selector was read from it"
                           for name, path in shipped if path in unread}
@@ -546,9 +519,7 @@ def main() -> int:
                          "read here are not the ones a build writes")
         problems |= {f"{name}: error: {problem}" for problem in object_problems(name, undefined[path], defined[path],
                                                                                 context)}
-        if name in VOCABULARY:
-            problems |= {f"{name}: error: {problem}"
-                         for problem in borrowed_decisions(name, path, defined[path], owners, context)}
+        problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())
     for problem in sorted(problems):
         print(problem, file=sys.stderr)
     return 1 if problems or failed else 0
