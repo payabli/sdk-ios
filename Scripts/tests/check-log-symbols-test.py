@@ -419,6 +419,12 @@ CASES = [
             folder="PayabliSDKPayInTests-p.build"),
     allowed("allows a writer in the test fixtures", 'public func f() { print("x") }\n',
             folder="PayabliSDKTestUtils-t.build"),
+    allowed("allows a writer in a test bundle whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayInTests.build"),
+    allowed("allows a writer in the test fixtures whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKTestUtils.build"),
+    refused("refuses print in a target whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayIn.build"),
     allowed("allows a function of the SDK's whose name contains print",
             CORE_IMPORT + "public func f() { printReceipt() }\n"),
     allowed("allows a class looked up by its name",
@@ -811,7 +817,7 @@ def run_check(check: Path, derived: Path, root: Path, env: dict[str, str] | None
 
 
 def target_name(folder: str) -> str:
-    return folder.rsplit("-", 1)[0]
+    return re.sub(r"(-[a-z])?\.build$", "", folder)
 
 
 def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[str, bool, str]]:
@@ -916,6 +922,9 @@ MUTATIONS = [
     ("inlining is refused", '    (INLINING, "which copies', '    (re.compile("(?!)"), "which copies'),
     ("a transparent function is refused", r'\b_transparent\b|', ""),
     ("a function emitted into its client is refused", r'|\b_alwaysEmitIntoClient\b', ""),
+    ("a target folder may have no suffix", r'(?P<name>.+?)(?:-[a-z])?\.build', r'(?P<name>.+)-[a-z]\.build'),
+    ("a test bundle folder may have no suffix", r'.+Tests(?:-p)?\.build', r'.+Tests-p\.build'),
+    ("a fixtures folder may have no suffix", r'PayabliSDKTestUtils(?:-t)?\.build', r'PayabliSDKTestUtils-t\.build'),
     ("a function always inlined is refused", r'|@inline\b(?!\s*\(\s*never\s*\))', ""),
     ("a function never inlined is allowed", r'@inline\b(?!\s*\(\s*never\s*\))', r'@inline\b'),
     ("source of another package is refused", '    (OTHER_SOURCE, "which compiles',
@@ -934,8 +943,7 @@ MUTATIONS = [
     ("the manifests are read", "for source in sources + sorted(root.glob(MANIFESTS)):", "for source in sources:"),
     ("a versioned manifest is read", 'MANIFESTS = "Package*.swift"', 'MANIFESTS = "Package.swift"'),
     ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
-    ("a missing target fails the run", "    if missing:\n        print(f\"error: no objects",
-     "    if False:\n        print(f\""),
+    ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),
     ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
     ("the sink must call the unified log", "        if name == SINK and not any(", "        if False and not any("),
     ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
@@ -986,8 +994,8 @@ MUTATIONS = [
     ("a superclass send must have a selector", '        if not names and any(raw.startswith("_objc_msgSendSuper")',
      '        if False and any(raw.startswith("_objc_msgSendSuper")'),
     ("the os module is the unified log's", 'or "os" in context.modules.get(raw, set())):', "or False):"),
-    ("only a test bundle is skipped", 'r".+Tests-p\\.build|', 'r".+Tests-.\\.build|'),
-    ("the test fixtures are skipped", '|PayabliSDKTestUtils-t\\.build")', '")'),
+    ("only a test bundle is skipped", 'r".+Tests(?:-p)?\\.build|', 'r".+Tests(?:-.)?\\.build|'),
+    ("the test fixtures are skipped", '|PayabliSDKTestUtils(?:-t)?\\.build")', '")'),
     ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',
      '        path, _, symbol = line.rpartition(": ")'),
     ("private declarations are read", 'defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])',

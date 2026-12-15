@@ -66,9 +66,11 @@ BUILDS = (
     "xcodebuild build -scheme PayabliSDK-Package -configuration Release -destination <it> -derivedDataPath <path> "
     "SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=singlefile"
 )
-TARGET = re.compile(r"(?P<name>.+)-[a-z]\.build")
+# Xcode 27 names a target's folder `<target>-t.build` (`-p` for a test bundle); an older Xcode may leave out the
+# suffix, so it is optional.
+TARGET = re.compile(r"(?P<name>.+?)(?:-[a-z])?\.build")
 # A test bundle is a product of its own; the fixtures target is a target that only test bundles link.
-TEST_ONLY = re.compile(r".+Tests-p\.build|PayabliSDKTestUtils-t\.build")
+TEST_ONLY = re.compile(r".+Tests(?:-p)?\.build|PayabliSDKTestUtils(?:-t)?\.build")
 
 # The unified log's C functions, by prefix, and its Swift module. Only the sink calls them.
 UNIFIED_LOG_PREFIXES = ("os_log", "os_signpost", "os_activity", "os_trace", "os_state")
@@ -492,8 +494,10 @@ def main() -> int:
         missing += [f"{configuration} {SINK}"] if SINK not in names else []
         shipped += found
     if missing:
-        print(f"error: no objects for {'; '.join(missing)} under {derived}. Build them first: {BUILDS}",
-              file=sys.stderr)
+        layout = OBJECTS.format(configuration="*").removesuffix("/Objects-normal/arm64/*.o")
+        folders = sorted({f"{path.parent.name}/{path.name}" for path in derived.glob(layout)})
+        print(f"error: no objects for {'; '.join(missing)} under {derived}. Build them first: {BUILDS}. Target "
+              f"folders found: {', '.join(folders) or 'none'}", file=sys.stderr)
         return 1
 
     allowed_file = root / ALLOWED_FILE
