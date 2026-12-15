@@ -33,8 +33,12 @@ CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesi
 SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
           "-parse-as-library", "-profile-generate", "-profile-coverage-mapping", "-package-name", "PayabliSDK"]
 WRITES = "which writes to the log or the console"
-# How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector.
-NO_STUBS = ("-Xfrontend", "-disable-objc-msgsend-selector-stubs")
+# How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
+# for it and sends that way already, so the flag goes only to a compiler that lists it.
+NO_STUBS = (("-Xfrontend", "-disable-objc-msgsend-selector-stubs")
+            if "-disable-objc-msgsend-selector-stubs" in subprocess.run(
+                ["xcrun", "swift-frontend", "-help-hidden"], capture_output=True, text=True, check=False,
+                timeout=60).stdout else ())
 UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
 MODULE = "Add a module to MODULES"
