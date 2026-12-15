@@ -211,14 +211,14 @@ jobs:
               CODE_SIGNING_ALLOWED=NO
           done
 
-      # Runs whether or not a test failed. The check's tests compile their own fixtures and break each rule of the
-      # check in turn.
+      # Runs whether or not a test failed. The check's tests compile their own fixtures; `log-guard.yml` breaks
+      # each rule of the check in turn when the check changes, which takes longer than this step allows.
       - name: Log guard
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: |
           python3 Scripts/check-log-symbols.py DerivedData
-          python3 Scripts/tests/check-log-symbols-test.py --mutate
+          python3 Scripts/tests/check-log-symbols-test.py
 
   test-demo:
     name: Sample app step sequences
