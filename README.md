@@ -248,6 +248,22 @@ reinstalls; a device wipe, or moving to another phone even from a backup, gives 
 after a restart. From Objective-C, read `PayabliSessionObjC.deviceId`, which is also `nil` before the
 session is initialized.
 
+### Diagnostic logs
+
+The SDK writes no logs until your app calls `PayabliSession.setLogLevel(_:)`, which you can call before
+`PayabliSession.initialize`.
+
+```swift
+#if DEBUG
+PayabliSession.setLogLevel(.debug)
+#endif
+```
+
+Turn logging on only in your app's own debug build. Records go to the system log, and warnings, errors and faults
+are kept on the device. `.none` turns the SDK's logs off. It doesn't turn off the events described under
+[Privacy and data collection](#privacy-and-data-collection). From Objective-C, call
+`[PayabliSessionObjC setLogLevel:PayabliLogLevelCodeDebug]`.
+
 ## Take a payment
 
 ### Card-not-present
