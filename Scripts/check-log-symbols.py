@@ -512,6 +512,11 @@ def main() -> int:
     for path, names in selectors(paths).items():
         if not names and any(raw.startswith("_objc_msgSendSuper") for raw, _ in undefined[path]):
             unread.add(path)
+        if names:
+            # An older compiler sends every message through `objc_msgSend` instead of a stub per selector; the
+            # selectors are still in this object's `__objc_selrefs`, each read below as its stub. Without one read,
+            # the bare send stays and is refused as a lookup.
+            undefined[path] = [(raw, name) for raw, name in undefined[path] if raw != "_objc_msgSend"]
         undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped),

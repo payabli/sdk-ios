@@ -33,6 +33,8 @@ CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesi
 SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
           "-parse-as-library", "-profile-generate", "-profile-coverage-mapping", "-package-name", "PayabliSDK"]
 WRITES = "which writes to the log or the console"
+# How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector.
+NO_STUBS = ("-Xfrontend", "-disable-objc-msgsend-selector-stubs")
 UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
 MODULE = "Add a module to MODULES"
@@ -440,6 +442,15 @@ CASES = [
     allowed("allows a super call with a listed selector",
             "import Foundation\n\npublic final class Plain: NSObject {\n"
             "    override public init() { super.init() }\n}\n"),
+    allowed("allows a send through objc_msgSend whose selectors are listed",
+            "import Foundation\n\npublic func f(_ value: NSNumber) -> Bool { value.boolValue }\n",
+            language="swift-no-stubs"),
+    refused("refuses a send through objc_msgSend with a selector the list does not name",
+            "import Foundation\n\npublic func f(_ value: NSObject) -> Any { value.copy() }\n", UNLISTED,
+            language="swift-no-stubs"),
+    refused("refuses a send through objc_msgSend with no selector read",
+            "extern void send(void) __asm__(\"_objc_msgSend\");\nvoid f(void) { send(); }\n", LOOKS_UP,
+            language="c"),
     refused("refuses a superclass send whose selectors cannot be read",
             "extern void send(void) __asm__(\"_objc_msgSendSuper2\");\nvoid f(void) { send(); }\n",
             "no selector was read", language="c"),
@@ -683,11 +694,11 @@ TREE_CASES = [
 
 
 def compile_swift(module: str, sources: dict[str, str], folder: Path, modules: Path, *,
-                  emit_module: bool = False) -> None:
+                  emit_module: bool = False, flags: tuple[str, ...] = ()) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for name, text in sources.items():
         (folder / name).write_text(text, encoding="utf-8")
-    command = [*SWIFTC, "-module-name", module, "-I", str(modules), "-c", *sources]
+    command = [*SWIFTC, *flags, "-module-name", module, "-I", str(modules), "-c", *sources]
     if emit_module:
         command += ["-emit-module", "-emit-module-path", str(modules / f"{module}.swiftmodule")]
     run = subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False, timeout=600)
@@ -732,7 +743,8 @@ def build_objects(work: Path) -> dict[str, Path]:
         else:
             module = case.target if not case.folder else "Probe"
             jobs.append(lambda folder=folder, case=case, index=index, module=module:
-                        compile_swift(module, {f"Probe{index:02}.swift": case.source}, folder, modules))
+                        compile_swift(module, {f"Probe{index:02}.swift": case.source}, folder, modules,
+                                      flags=NO_STUBS if case.language == "swift-no-stubs" else ()))
     for index, case in enumerate(TREE_CASES):
         if case.vocabulary is not None:
             sources = {"LoggableVocabularies.swift": "import PayabliSDKCore\n\n" + case.vocabulary,
@@ -1016,6 +1028,10 @@ MUTATIONS = [
     ("prefix _CFLog", '"_CFLog", ', ""),
     ("prefix swift_report", '"swift_report", ', ""),
     ("prefix _swift_stdlib_report", '"_swift_stdlib_report", ', ""),
+    ("a bare send is kept when no selector is read", "        if names:\n            # An older",
+     "        if True:\n            # An older"),
+    ("a bare send is dropped only with its selectors read",
+     '[(raw, name) for raw, name in undefined[path] if raw != "_objc_msgSend"]', 'undefined[path]'),
     ("prefix objc_msgSend$performSelector", ', "objc_msgSend$performSelector"', ""),
     ("prefix os_log", '"os_log", ', ""),
     ("prefix os_signpost", '"os_signpost", ', ""),
