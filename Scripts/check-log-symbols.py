@@ -31,7 +31,10 @@ What it does not see: a write to a file, such as one opened at `/dev/stderr`, a 
 about a misuse, such as a crash or a checked continuation never resumed, with a string the caller passed, a value or a
 function pointer made by reinterpreting memory (`unsafeBitCast`, `load(as:)`), a call a vocabulary declaration makes
 through a protocol on a value whose type it does not name, a class's method table or a function value it did not
-make, a stored property of a type another file declares, which it reads with no call, compiler flags passed outside
+make, a stored property or an enum payload of a type another file declares, which it reads with no call, a
+conformance or a description the runtime finds while it runs, as `String(describing: Optional(value))` makes it do
+for a type the file names (no code here does that today; a later change narrows the vocabulary to the logging files
+and refuses those lookups there), compiler flags passed outside
 the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in another
 language, and code compiled only for x86_64.
 
@@ -95,8 +98,9 @@ RUNTIME_LOOKUP = re.compile(r"\b_getTypeByMangledNameIn\w*")
 # The standard library's builtin literal initializers, such as `StaticString(_builtinUnicodeScalarLiteral:)`, the only
 # public way to make a literal-only type from a value.
 BUILTIN = re.compile(r"\b_builtin\w*")
-# Attributes that copy a function's body into its caller's object, so the call leaves no symbol behind.
-INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@inline\s*\(\s*_*always\b")
+# Attributes that copy a function's body into its caller's object, so the call leaves no symbol behind. Any
+# `@inline` but `@inline(never)` on one line is refused, however it is spelled or split.
+INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@inline\b(?!\s*\(\s*never\s*\))")
 # Settings that pass the compiler a flag or rename a module, past every rule above.
 COMPILER_FLAGS = re.compile(r"\b(?:unsafeFlags|moduleAliases)\b")
 # What compiles source these checks do not read: another package, a macro, or a plugin that writes source at build time.
@@ -157,7 +161,8 @@ SWIFT_LOOKUP = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in 
 # an opened existential does: the conformance, the selector's type, and the literal initializers called through a
 # protocol.
 SELECTOR_LITERAL = re.compile(r"ObjectiveC\.Selector : Swift\.ExpressibleBy|^type metadata (?:accessor )?for "
-                              r"ObjectiveC\.Selector$|^dispatch thunk of Swift\.ExpressibleBy\w*Literal\.init")
+                              r"ObjectiveC\.Selector$|^dispatch thunk of Swift\.ExpressibleBy"
+                              r"(?:String|ExtendedGraphemeCluster|UnicodeScalar)Literal\.init")
 WRITER = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in WRITERS)})(?=[(<.\s]|$)")
 
 # The names that say what a log record may hold. A declaration whose context names one, in a `where` clause too,

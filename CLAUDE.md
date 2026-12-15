@@ -80,8 +80,8 @@ have none; they build as dependencies of the products and the test targets.
   module outside the check's `MODULES` (a selector a `super` call or a `#selector` names counts as a call); when a
   Swift file in `Sources/` or `ThirdParty/`, or a package manifest, uses an attribute that binds or renames a symbol
   (`@_silgen_name`, `@_cdecl`, `@_extern`, `@c`, `@abi`, `@_implements`, `@_dynamicReplacement`) or copies a
-  function's body into its caller (`@_transparent`, `@_alwaysEmitIntoClient`, `@inline(__always)`), names a runtime
-  shims module (`SwiftShims`), the standard library's `_getTypeByMangledNameIn…` functions or its builtin literal
+  function's body into its caller (`@_transparent`, `@_alwaysEmitIntoClient`, any `@inline` but `(never)`), names
+  a runtime shims module (`SwiftShims`), the standard library's `_getTypeByMangledNameIn…` functions or its builtin literal
   initializers (`_builtin…`), `unsafeFlags` or `moduleAliases`, or another package, a macro or a build plugin, even
   in a comment; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and
   `LoggableVocabularies.swift` declares a conformance, a `logDescription`, a member of the message or its
@@ -96,9 +96,12 @@ have none; they build as dependencies of the products and the test targets.
   write to a file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never
   resumed) with a string the caller passed, a value or a function pointer made by reinterpreting memory
   (`unsafeBitCast`, `load(as:)`), a call a vocabulary file makes through a protocol on a value whose type it does
-  not name, a class's method table or a function value it did not make, a stored property of another file's type,
-  which it reads with no call, compiler flags passed outside the manifest, a manifest that compiles another file as
-  the sink or adds a target in another language, or code compiled only for x86_64.
+  not name, a class's method table or a function value it did not make, a stored property or an enum payload of
+  another file's type, which it reads with no call, a conformance or a description the runtime finds while it runs
+  (`String(describing: Optional(value))` does that even for a type the file names; no code here does it today, and a
+  later change narrows the vocabulary to the logging files and refuses those lookups there), compiler flags passed
+  outside the manifest, a manifest that compiles another file as the sink or adds a target in another language, or
+  code compiled only for x86_64.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
