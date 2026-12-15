@@ -78,18 +78,23 @@ have none; they build as dependencies of the products and the test targets.
   file calls a listed log or console writer or a listed way to find a function or a type by its name; when any file
   calls a symbol that is not Swift's and `Scripts/log-symbols-allowed.txt` does not list, or a Swift symbol from a
   module outside the check's `MODULES` (a selector a `super` call or a `#selector` names counts as a call); when a
-  Swift file in `Sources/` or `ThirdParty/` uses an attribute that binds a symbol by name (`@_silgen_name`,
-  `@_cdecl`, `@_extern`, `@c`), names a runtime shims module (`SwiftShims`) or the standard library's
-  `_getTypeByMangledNameIn…` functions, even in a comment; when a file other than `PayabliLogMessage.swift`,
-  `PayabliError.swift` and `LoggableVocabularies.swift` declares a conformance, a `logDescription` or a message
-  member; and when the sink's text changes without the check. A Swift symbol from a module in `MODULES` is
-  refused only when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after reading what
-  the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run locally,
-  with `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run its tests,
-  `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a write to a
-  file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never resumed) with a
-  string the caller passed, a value or a function pointer forged with `unsafeBitCast`, a manifest that
-  compiles another file as the sink or adds a target in another language, or code compiled only for x86_64.
+  Swift file in `Sources/` or `ThirdParty/`, or a package manifest, uses an attribute that binds or renames a symbol
+  (`@_silgen_name`, `@_cdecl`, `@_extern`, `@c`, `@abi`, `@_implements`, `@_dynamicReplacement`), names a runtime
+  shims module (`SwiftShims`), the standard library's `_getTypeByMangledNameIn…` functions or its builtin literal
+  initializers and values (`_builtin…`, `_value`, `_rawValue`), or `unsafeFlags` or `moduleAliases`, even in a
+  comment; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and `LoggableVocabularies.swift`
+  declares a conformance, a `logDescription` or a message member, or when one of those declarations calls a function
+  of another SDK file; and when the sink's text changes without the check. A Swift symbol from a module in
+  `MODULES` is refused only when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after
+  reading what the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run
+  locally, with `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run
+  its tests, `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a
+  write to a file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never
+  resumed) with a string the caller passed, a value or a function pointer made by reinterpreting memory
+  (`unsafeBitCast`, `load(as:)`), a call a vocabulary declaration makes through a protocol, a class's method table
+  or a function value, the raw value of a type that takes the default `logDescription`, compiler flags passed
+  outside the manifest, a manifest that compiles another file as the sink or adds a target in another language, or
+  code compiled only for x86_64.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3

@@ -37,12 +37,17 @@ UNIFIED = f"Only {SINK_SOURCE} uses it"
 UNLISTED = f"which {ALLOWED_FILE} does not list"
 MODULE = "Add a module to MODULES"
 BOUND = "which binds a symbol by name"
+BUILT = "which makes a literal-only type"
+FLAGGED = "which passes the compiler a flag"
+BORROWED = "Write what a log record holds in the vocabulary files"
+UNREAD_TREE = "has a line this check cannot read"
 SHIMMED = "a runtime shims module"
 RUNTIME_FOUND = "which finds a type by its mangled name through a runtime function"
 FOUND_BY_NAME = "which finds a method or a type by its name"
 # Symbols the fixtures emit and the SDK build does not: the fixtures target iOS 18 and subclass UIView.
 FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_msgSend$initWithCoder:",
-                   "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2"]
+                   "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2",
+                   "_swift_getTypeByMangledNameInContextInMetadataState2"]
 VOCABULARY = "What a log record may hold is declared"
 MEMBER = "Build a PayabliLogMessage from a literal"
 LOOKS_UP = "which finds a function or a class by its name"
@@ -51,6 +56,10 @@ CORE = {
     "PayabliLogMessage.swift": '''
 package protocol PayabliLoggable {
     var logDescription: String { get }
+}
+
+package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, RawValue == String {
+    var logDescription: String { rawValue }
 }
 
 public struct PayabliLogMessage: ExpressibleByStringInterpolation {
@@ -135,6 +144,23 @@ public func submitted(_ count: Int) {
     "PayabliSDKTelemetry": {"Version.swift": "public let version = 1\n"},
     "PayabliCardReaderCore": {"Reader.swift": "import Foundation\n\npublic func read() -> Int { 1 }\n"},
 }
+# Another Tap to Pay file whose declarations a vocabulary file may reach.
+NAMES = '''
+public enum Phase: String, CaseIterable {
+    case idle, waiting
+
+    public var name: String {
+        switch self {
+        case .idle: "idle"
+        case .waiting: "waiting"
+        }
+    }
+}
+
+public enum Namer {
+    public static func name(of phase: Phase) -> String { phase.name }
+}
+'''
 # Stand-ins for the sink, each in a tree of its own.
 QUIET_SINK = "public struct UnifiedLogSink { public init() {} }\n"
 NSLOG_SINK = 'import Foundation\nimport os\n\npublic func write() {\n    Logger().info("x")\n    NSLog("x")\n}\n'
@@ -290,6 +316,33 @@ CASES = [
     refused("refuses a logDescription in an extension constrained to a function type",
             "extension Array where Element == () -> Void {\n"
             '    public var logDescription: String { "f" }\n}\n', VOCABULARY),
+    refused("refuses an interpolation added to a protocol constrained to the message's",
+            CORE_IMPORT + "extension StringInterpolationProtocol\n"
+            "    where Self == PayabliLogMessage.StringInterpolation {\n"
+            "    mutating func appendInterpolation(_ value: String) {}\n}\n"
+            'public func f(_ token: String) -> PayabliLogMessage { "bearer \\(token)" }\n', VOCABULARY),
+    refused("refuses a logDescription renamed with @abi in a constrained protocol extension",
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            '    @abi(var zzz: String) package var logDescription: String { "x" }\n}\n', VOCABULARY),
+    refused("refuses an initializer added to a protocol constrained to the message",
+            CORE_IMPORT + "extension ExpressibleByStringInterpolation where Self == PayabliLogMessage {\n"
+            '    public init(raw: String) { self.init(stringLiteral: "") }\n}\n', VOCABULARY),
+    refused("refuses a static member added to a protocol constrained to the message",
+            CORE_IMPORT + "extension ExpressibleByStringLiteral where Self == PayabliLogMessage {\n"
+            '    static func wrap(_ text: String) -> Self { "" }\n}\n', VOCABULARY),
+    refused("refuses a member added to the loggable protocol constrained to one type",
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            '    static func wrap(_ text: String) -> String { text }\n}\n', VOCABULARY),
+    allowed("allows a type whose name starts with a vocabulary type's",
+            "public struct PayabliLogMessages {\n    public init() {}\n}\n", target="PayabliSDKCore"),
+    refused("refuses _replPrintLiteralString", 'public func f(_ text: String) { _replPrintLiteralString(text) }\n'),
+    refused("refuses _replDebugPrintln", "public func f(_ value: Int) { _replDebugPrintln(value) }\n"),
+    refused("refuses String._dump", "public func f(_ text: String) { text._dump() }\n"),
+    refused("refuses a selector made through its literal conformance",
+            "import ObjectiveC\n\n"
+            "func make<T: ExpressibleByStringLiteral>(_: T.Type, _ s: T.StringLiteralType) -> T {\n"
+            "    T(stringLiteral: s)\n}\npublic func f(_ name: String) -> Selector { make(Selector.self, name) }\n",
+            FOUND_BY_NAME),
     refused("refuses a conformance through a refining protocol",
             CORE_IMPORT + "package protocol Printable: PayabliLoggable {}\n"
             "extension Int8: Printable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
@@ -451,7 +504,9 @@ class TreeCase:
     configurations: tuple[str, ...] = CONFIGURATIONS
     allowed_file: bool = True
     short_demangler: bool = False
+    odd_tree: bool = False
     garbage: bool = False
+    vocabulary: str | None = None
     source: str | None = None
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
 
@@ -482,6 +537,13 @@ TREE_CASES = [
              source_path="ThirdParty/PayabliCardReaderCoreSource/Sources/Deep/Bound.swift"),
     TreeCase("refuses a binding named in a comment", BOUND, source="// @_silgen_name\n"),
     TreeCase("allows @code in a comment", None, source="/// See @code here\n"),
+    TreeCase("refuses @abi in the sources", BOUND, source="@abi(func g()) public func f() {}\n"),
+    TreeCase("refuses @_implements in the sources", BOUND,
+             source="struct S: Equatable {\n    @_implements(Equatable, ==(_:_:))\n"
+             "    static func same(_ a: S, _ b: S) -> Bool { true }\n}\n"),
+    TreeCase("refuses @_dynamicReplacement in the sources", BOUND,
+             source="@_dynamicReplacement(for: f()) func g() {}\n"),
+    TreeCase("allows @ability in a comment", None, source="/// The @ability to log\n"),
     TreeCase("refuses the runtime's shims calling the initializer reporter", SHIMMED,
              source="import SwiftShims\n\npublic func f(_ secret: String) {\n    var text = secret\n"
              "    text.withUTF8 { b in\n        _swift_stdlib_reportUnimplementedInitializerInFile(\n"
@@ -498,6 +560,33 @@ TREE_CASES = [
              source="public func f(_ name: UnsafePointer<UInt8>, _ count: UInt) -> Any.Type? {\n"
              "    Swift.`_getTypeByMangledNameInEnvironment`(\n"
              "        name, count, genericEnvironment: nil, genericArguments: nil)\n}\n"),
+    TreeCase("refuses a builtin literal initializer", BUILT,
+             source="public func f(_ s: Unicode.Scalar) -> StaticString {\n"
+             "    StaticString(_builtinUnicodeScalarLiteral: s.value._value)\n}\n"),
+    TreeCase("refuses a builtin value", BUILT, source="public func f(_ p: UnsafeRawPointer) { _ = p._rawValue }\n"),
+    TreeCase("refuses a builtin integer", BUILT, source="public func f(_ n: UInt32) { _ = n._value }\n"),
+    TreeCase("refuses a builtin word", BUILT, source="public func f(_ n: Int) { _ = n._builtinWordValue }\n"),
+    TreeCase("allows a name that ends in _value", None, source="let my_value = 1\nlet builtinCount = 2\n"),
+    TreeCase("refuses compiler flags in the manifest", FLAGGED, source_path="Package.swift",
+             source='swiftSettings: [.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "X"])]\n'),
+    TreeCase("refuses a module alias in a versioned manifest", FLAGGED, source_path="Package@swift-6.0.swift",
+             source='.product(name: "A", package: "a", moduleAliases: ["B": "C"])\n'),
+    TreeCase("refuses a demangler tree it cannot read", UNREAD_TREE, odd_tree=True),
+    TreeCase("refuses a logDescription that returns another file's name", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { name }\n}\n"),
+    TreeCase("refuses a logDescription that reaches another file through a function of its own", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { describe(self) }\n}\n"
+             "\nprivate func describe(_ phase: Phase) -> String { Namer.name(of: phase) }\n"),
+    TreeCase("refuses a logDescription that takes another file's function as a value", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             "        let name = Namer.name(of:)\n        return name(self)\n    }\n}\n"),
+    TreeCase("allows a type that takes the default description from another file", None,
+             vocabulary="extension Phase: PayabliLoggable {}\n"),
+    TreeCase("allows a member a vocabulary file does not log to call another file", None,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
+             "    }\n}\n\nextension Phase {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
              sink_object="nslog"),
@@ -555,6 +644,12 @@ def build_objects(work: Path) -> dict[str, Path]:
             module = case.target if not case.folder else "Probe"
             jobs.append(lambda folder=folder, case=case, index=index, module=module:
                         compile_swift(module, {f"Probe{index:02}.swift": case.source}, folder, modules))
+    for index, case in enumerate(TREE_CASES):
+        if case.vocabulary is not None:
+            sources = {"LoggableVocabularies.swift": "import PayabliSDKCore\n\n" + case.vocabulary,
+                       "Names.swift": NAMES}
+            jobs.append(lambda folder=work / "src" / f"vocabulary{index:02}", sources=sources:
+                        compile_swift("PayabliSDKTapToPay", sources, folder, modules))
     for kind, text in (("quiet", QUIET_SINK), ("nslog", NSLOG_SINK)):
         jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
                                                                work / "src" / f"sink-{kind}", modules))
@@ -566,6 +661,9 @@ def build_objects(work: Path) -> dict[str, Path]:
     objects |= {f"probe{index:02}": work / "src" / f"probe{index:02}" / f"Probe{index:02}.o"
                 for index in range(len(CASES))}
     objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o" for kind in ("quiet", "nslog")}
+    objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
+                for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
+                for name in ("LoggableVocabularies.o", "Names.o")}
     return objects
 
 
@@ -594,15 +692,30 @@ fi
 """
 
 
+# A demangler whose tree indents its first `Identifier` line at depth three by one space too few.
+ODD_TREE_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --tree-only ]; then
+    /usr/bin/xcrun "$@" | awk '!done && /^      kind=Identifier/ { sub(/^      /, "     "); done = 1 } { print }'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
+
+
 def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
     placed = []
     for key, path in objects.items():
         if "/" not in key:
             continue
         target, name = key.split("/")
-        if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")):
+        if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
+                     or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)):
             continue
         placed.append((f"{target}-t.build", "arm64", name, path))
+    if case and case.vocabulary is not None:
+        index = TREE_CASES.index(case)
+        placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
+                   for name in ("LoggableVocabularies.o", "Names.o")]
     if case and case.sink_object in ("quiet", "nslog"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
     return placed
@@ -678,9 +791,10 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
             (root / case.source_path).parent.mkdir(parents=True, exist_ok=True)
             (root / case.source_path).write_text(case.source, encoding="utf-8")
         env = None
-        if case.short_demangler:
+        if case.short_demangler or case.odd_tree:
             (tree / "bin").mkdir()
-            (tree / "bin" / "xcrun").write_text(SHORT_DEMANGLER, encoding="utf-8")
+            (tree / "bin" / "xcrun").write_text(SHORT_DEMANGLER if case.short_demangler else ODD_TREE_DEMANGLER,
+                                                encoding="utf-8")
             (tree / "bin" / "xcrun").chmod(0o755)
             env = {**os.environ, "PATH": f"{tree / 'bin'}:{os.environ['PATH']}"}
         status, output = run_check(check, tree / "derived", root, env)
@@ -691,6 +805,36 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 
 # Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
 MUTATIONS = [
+    ("a generic signature's requirements are context",
+     'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
+    ("a declaration's own type is not its context", 'if in_signature or child.kind not in ("Type", "LabelList"):',
+     "if True:"),
+    ("an extension is context", 'child.kind not in ("Type", "LabelList")',
+     'child.kind not in ("Type", "LabelList", "Extension")'),
+    ("identifiers are read", 'names = {node.text} if node.kind == "Identifier" else set()', "names = set()"),
+    ("a context naming the vocabulary declares vocabulary", "bool(tree and context_names(tree) & VOCABULARY_NAMES)",
+     "False"),
+    ("PayabliLoggable is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLogMessage", "logDescription"}'),
+    ("PayabliLogMessage is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLoggable", "logDescription"}'),
+    ("logDescription is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLoggable", "PayabliLogMessage"}'),
+    ("a tree's children are kept", "            path[-1].children.append(node)", "            pass"),
+    ("an unreadable tree line fails the check",
+     '        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):',
+     "        if False:"),
+    ("a vocabulary object's reach is read", "        if name in VOCABULARY:\n            problems |=",
+     "        if False:\n            problems |="),
+    ("a function a vocabulary declaration calls is read", "            if symbol in refers and symbol not in reached:",
+     "            if False:"),
+    ("a builtin initializer is refused", '    (BUILTIN, "which makes', '    (re.compile("(?!)"), "which makes'),
+    ("a builtin value is refused", "|value|rawValue)", "|rawValue)"),
+    ("a builtin raw value is refused", "|rawValue)", ")"),
+    ("compiler flags are refused", '    (COMPILER_FLAGS, "which passes', '    (re.compile("(?!)"), "which passes'),
+    ("a module alias is refused", "unsafeFlags|moduleAliases", "unsafeFlags"),
+    ("the manifests are read", "for source in sources + sorted(root.glob(MANIFESTS)):", "for source in sources:"),
+    ("a versioned manifest is read", 'MANIFESTS = "Package*.swift"', 'MANIFESTS = "Package.swift"'),
     ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
     ("a missing target fails the run", "    if missing:\n        print(f\"error: no objects",
      "    if False:\n        print(f\""),
@@ -730,12 +874,15 @@ MUTATIONS = [
     ("@code is not @c", '@c\\b")', '@c")'),
     ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
     ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
-    ("a member's path reads past a generic clause", "ENTITY.match(without_generics(demangled))",
-     "ENTITY.match(demangled)"),
-    ("an arrow closes no generic clause", 'elif char == ">" and previous != "-" and depth:',
-     'elif char == ">" and depth:'),
+    ("name Swift._replPrintLiteralString", '"Swift._replPrintLiteralString", ', ""),
+    ("name Swift._replDebugPrintln", '"Swift._replDebugPrintln", ', ""),
+    ("name Swift.String._dump", '"Swift.String._dump",', ""),
+    ("a selector made through its literal conformance is a lookup", " or SELECTOR_LITERAL.search(demangled)", ""),
+    ("_implements is a binding", "|_implements\\b|", "|"),
+    ("_dynamicReplacement is a binding", '|_dynamicReplacement\\b"', '"'),
+    ("@abi is a binding", 'r"|(?<![\\w@])@abi\\b|', 'r"|'),
     ("name __C.OS_dispatch_io", ', "__C.OS_dispatch_io",', ","),
-    ("a selector made from a string is refused", "    if SWIFT_LOOKUP.search(demangled):", "    if False:"),
+    ("a selector made from a string is refused", "SWIFT_LOOKUP.search(demangled) or ", ""),
     ("a referenced selector counts as a call",
      '        undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]\n', ""),
     ("a superclass send must have a selector", '        if not names and any(raw.startswith("_objc_msgSendSuper")',
@@ -745,11 +892,6 @@ MUTATIONS = [
     ("the test fixtures are skipped", '|PayabliSDKTestUtils-t\\.build")', '")'),
     ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',
      '        path, _, symbol = line.rpartition(": ")'),
-    ("a conformance is a declaration", ': PayabliSDKCore\\.PayabliLoggable in "', ': PayabliSDKCore\\.Nothing in "'),
-    ("a logDescription is a declaration", 'or bool(re.search(r"\\.logDescription(?:\\.|$)", entity)) or', "or"),
-    ("a PayabliLogMessage member is a declaration", "        entity.startswith(MESSAGE)", "        False"),
-    ("an extension's members are read", '(?:\\(extension in [^)]*\\):)?(?P<entity>', "(?P<entity>"),
-    ("a static member is read", 'ENTITY = re.compile(r"^(?:static )?', 'ENTITY = re.compile(r"^'),
     ("private declarations are read", 'defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])',
      'defined = symbols(paths, ["-u"]), symbols(paths, ["-g", "-U"])'),
     ("vocabulary outside its files is refused", "    if name not in VOCABULARY:\n        problems +=",
