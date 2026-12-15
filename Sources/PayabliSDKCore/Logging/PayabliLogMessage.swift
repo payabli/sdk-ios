@@ -8,13 +8,6 @@ package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
-/// A `CaseIterable` enum with `String` raw values logs each case by its raw value.
-package extension PayabliLoggable where Self: RawRepresentable & CaseIterable, RawValue == String {
-    var logDescription: String {
-        rawValue
-    }
-}
-
 /// The text of one log record, built only from values known to be safe to write.
 ///
 /// An interpolated value is a number, a flag, a `PayabliLoggable`, or a string passed as `safe:` or `identifier:`.
@@ -126,7 +119,17 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
 
 // MARK: - The vocabularies Core logs
 
-extension HTTPMethod: PayabliLoggable {}
+extension HTTPMethod: PayabliLoggable {
+    package var logDescription: String {
+        switch self {
+        case .get: "GET"
+        case .post: "POST"
+        case .patch: "PATCH"
+        case .put: "PUT"
+        case .delete: "DELETE"
+        }
+    }
+}
 
 extension SdkState: PayabliLoggable {
     package var logDescription: String {

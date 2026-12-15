@@ -23,6 +23,22 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "count=2 state=reinitialize_required")
     }
 
+    func testEachHTTPMethodIsLoggedByItsWireName() {
+        for method in HTTPMethod.allCases {
+            let message: PayabliLogMessage = "method=\(method)"
+
+            XCTAssertEqual(message.rendered, "method=\(method.rawValue)")
+        }
+    }
+
+    func testEachErrorTypeIsLoggedByItsCode() {
+        for type in PayabliErrorType.allCases {
+            let message: PayabliLogMessage = "type=\(type)"
+
+            XCTAssertEqual(message.rendered, "type=\(type.rawValue)")
+        }
+    }
+
     func testEachSdkStateIsLoggedByItsName() {
         let states: [(SdkState, String)] = [
             (.uninitialized, "uninitialized"),

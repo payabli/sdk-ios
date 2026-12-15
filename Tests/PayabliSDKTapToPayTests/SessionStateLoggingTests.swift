@@ -26,4 +26,12 @@ final class SessionStateLoggingTests: XCTestCase {
             XCTAssertEqual(message.rendered, "state=\(name)")
         }
     }
+
+    func testEachDeviceRouteIsLoggedByItsName() {
+        for route in DeviceRoute.allCases {
+            let message: PayabliLogMessage = "route=\(route)"
+
+            XCTAssertEqual(message.rendered, "route=\(route.rawValue)")
+        }
+    }
 }

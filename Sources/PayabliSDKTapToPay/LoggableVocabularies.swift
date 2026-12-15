@@ -2,7 +2,17 @@ import PayabliSDKCore
 
 // The vocabularies Tap to Pay logs. Each is a closed set the SDK declares, so every value may be written.
 
-extension DeviceRoute: PayabliLoggable {}
+extension DeviceRoute: PayabliLoggable {
+    package var logDescription: String {
+        switch self {
+        case .challenge: "challenge"
+        case .register: "register"
+        case .attest: "attest"
+        case .activate: "activate"
+        case .config: "config"
+        }
+    }
+}
 
 extension PayabliTTPSessionState: PayabliLoggable {
     package var logDescription: String {
