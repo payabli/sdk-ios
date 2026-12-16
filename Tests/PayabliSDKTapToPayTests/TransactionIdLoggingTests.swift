@@ -92,6 +92,25 @@ final class TransactionIdLoggingTests: XCTestCase {
         }
     }
 
+    /// A declined opening carries no transaction, and its line says so.
+    func testADeclinedInitiateAnswerWithNoDataIsLoggedWithoutAnId() async throws {
+        let sink = LogLineSink()
+        let body = try JSONSerialization.data(withJSONObject: ["code": "D2001", "reason": "Do not honor"])
+        let client = TTPTransactionClient(transport: RecordingRouteTransport(answer: .status(200, body: body)), logger: sink.logger)
+
+        do {
+            _ = try await client.initiate(
+                entryPoint: "e",
+                deviceId: "d",
+                idempotencyKey: "k",
+                paymentDetails: PayabliTTPPaymentDetails(amount: 1)
+            )
+            XCTFail("a declined opening returned a payment")
+        } catch PayabliTTPError.paymentNotOpened {}
+
+        XCTAssertTrue(sink.lines.contains("[initiate] ← isApproved=false code=D2001 txn=<nil>"), "\(sink.lines)")
+    }
+
     func testTheReadersChargeLineWritesTheIdAsRead() throws {
         let rows: [(id: String, written: String)] = [
             ("3040-\(Self.hex)", "paypoint=3040 txn=\(Self.hex)"),
