@@ -352,6 +352,17 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "v=x4111-1111-1111-1111y")
     }
 
+    /// Marks, invisible fillers and dash-like letters outside ASCII are gaps, so they join the groups around them.
+    func testOnlyAnAsciiLetterEndsADigitRun() {
+        let gaps = ["\u{0345}", "\u{064B}", "\u{05B0}", "\u{3164}", "\u{115F}", "\u{1160}", "\u{FFA0}", "\u{30FC}", "\u{0640}", "\u{FF70}", "é"]
+        for gap in gaps {
+            let text = ["4111", "1111", "1111", "1111"].joined(separator: gap)
+
+            XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable(text)) end").rendered, "v=[REDACTED] end", gap.unicodeScalars.first!.properties.name ?? gap)
+        }
+        XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111a1111Z1111q1111y"))").rendered, "v=x4111a1111Z1111q1111y")
+    }
+
     /// A dynamic cast reads conditional conformances too, so `Optional` or `Array` made loggable for `String` fails here.
     func testNoTextTypeIsLoggable() {
         let textTypes: [(name: String, type: Any.Type)] = [

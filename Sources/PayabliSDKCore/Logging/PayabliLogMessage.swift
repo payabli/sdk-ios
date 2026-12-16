@@ -9,8 +9,8 @@ package protocol PayabliLoggable {
 }
 
 /// One log record: literal text, numbers, flags, `PayabliLoggable` values and `identifier:` strings, nothing else.
-/// A digit run spans any non-letter characters and ends at a letter. A run is written `[REDACTED]` when it holds 12
-/// digits in a row, or 12 in all without a letter directly before its first digit and directly after its last.
+/// A digit run spans every character but an ASCII letter. A run is written `[REDACTED]` when it holds 12 digits in a
+/// row, or 12 in all without an ASCII letter directly before its first digit and directly after its last.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String
@@ -77,15 +77,15 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         return String(output)
     }
 
-    /// Finds each digit run, in any script, that holds 12 digits in a row, or 12 in all without a letter directly
-    /// before its first digit and directly after its last. A run spans any characters that are not letters.
+    /// Finds each digit run, in any script, that holds 12 digits in a row, or 12 in all without an ASCII letter
+    /// directly before its first digit and directly after its last. A run spans every character but an ASCII letter.
     ///
     /// - Parameter text: the text to scan.
     /// - Returns: the scalar offsets of each such run, from its first digit to its last.
     private static func longDigitRuns(in text: String) -> [ClosedRange<Int>] {
         let scalars = Array(text.unicodeScalars)
         func isLetter(at offset: Int) -> Bool {
-            scalars.indices.contains(offset) && scalars[offset].properties.isAlphabetic
+            scalars.indices.contains(offset) && isASCIILetter(scalars[offset])
         }
         var runs: [ClosedRange<Int>] = []
         var first: Int?
@@ -115,7 +115,7 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
                 digits += 1
                 block += 1
                 longestBlock = max(longestBlock, block)
-            } else if scalar.properties.isAlphabetic {
+            } else if isASCIILetter(scalar) {
                 close()
             } else {
                 block = 0
@@ -123,6 +123,14 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         }
         close()
         return runs
+    }
+
+    /// Only an ASCII letter ends a digit run: a mark, a filler or a dash-like letter elsewhere in Unicode is a gap.
+    ///
+    /// - Parameter scalar: the character to classify.
+    /// - Returns: whether it is `A` to `Z` or `a` to `z`.
+    private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+        ("A" ... "Z").contains(scalar) || ("a" ... "z").contains(scalar)
     }
 
     /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run the record check redacts, and

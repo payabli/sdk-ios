@@ -71,8 +71,8 @@ have none; they build as dependencies of the products and the test targets.
   strings passed as `identifier:` (a value from the service, written only when it has an identifier's shape and
   no credential's tag). Its literal parts are `StaticString`s, so a runtime `String` enters only through that
   label, where a reviewer sees it, and a request's route is a `RouteTemplate`, which only a literal makes. Every
-  message is checked as it is built: a digit run spans any non-letter characters, and one holding 12 digits in a
-  row, or 12 in all without a letter directly on both sides, is written `[REDACTED]`; `identifier:` refuses the
+  message is checked as it is built: a digit run spans every character but an ASCII letter, and one holding 12
+  digits in a row, or 12 in all without an ASCII letter directly on both sides, is written `[REDACTED]`; `identifier:` refuses the
   same runs. Conform a type to `PayabliLoggable` only when every value it can hold may be logged.
   `UnifiedLogSink` is the one writer to the unified log. A Debug build writes
   each record in the clear and a release build writes it `.private`, which the check below reads from the
