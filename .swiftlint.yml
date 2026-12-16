@@ -229,7 +229,8 @@ custom_rules:
     severity: error
 
   # A loggable's text is chosen by its case, never read from a case's payload, so a logDescription binds none.
-  # Its body runs to the first closing brace indented 4 spaces or less.
+  # Its body runs to the first closing brace indented 4 spaces or less. A binding moved into a helper the body calls
+  # is not seen; LoggableStorageTests builds every session state and checks the literal each writes.
   log_description_binds_payload:
     name: "Log description binds a payload"
     included: '/Sources/'
@@ -237,7 +238,8 @@ custom_rules:
     message: "Write a loggable's text from its case alone; bind no payload in logDescription."
     severity: error
 
-  # The reader's credentials are read by their key, so a key a record names is the key read.
+  # The reader's credentials are read by their key, so a key a record names is the key read. Only a read of `raw`
+  # is seen. A record names a `ReaderCredentialKey` from the adapter's key lists, never text read from the answer.
   reader_credential_read_by_text:
     name: "Reader credential read by text"
     included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'
