@@ -18,6 +18,7 @@ final class ErrorDomainTests: XCTestCase {
             (NSError(domain: "com.payabli.ttp", code: 1), .tapToPay),
             (NSError(domain: "com.payabli.payIn", code: 1), .payIn),
             (NSError(domain: "com.payabli.session", code: 1), .session),
+            (CancellationError(), .cancellation),
             (decoding, .cocoa)
         ]
 
@@ -52,7 +53,7 @@ final class ErrorDomainTests: XCTestCase {
             .url: "NSURLErrorDomain", .cocoa: "NSCocoaErrorDomain", .posix: "NSPOSIXErrorDomain",
             .osStatus: "NSOSStatusErrorDomain", .cfNetwork: "kCFErrorDomainCFNetwork",
             .deviceCheck: "com.apple.devicecheck.error", .tapToPay: "com.payabli.ttp", .payIn: "com.payabli.payIn",
-            .session: "com.payabli.session", .other: "other"
+            .session: "com.payabli.session", .cancellation: "Swift.CancellationError", .other: "other"
         ]
 
         XCTAssertEqual(Set(table.keys), Set(ErrorDomain.allCases))
