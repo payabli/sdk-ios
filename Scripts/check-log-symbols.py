@@ -44,6 +44,11 @@ declares around a pinned value and another file decodes, unless DECODER_RULES li
 outside the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in
 another language, and code compiled only for x86_64.
 
+Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
+cannot pin; a `ResponseCode` or `TransactionId` decoded that way still holds only numbers and is written through its
+own shape check. MADE_BY reads a symbol that returns the type itself, so one returned inside a tuple or a generic is
+not seen; a route still holds only a `StaticString`, so no text made at run time can become one.
+
     python3 Scripts/check-log-symbols.py <derived data path> [repository root]
 """
 
