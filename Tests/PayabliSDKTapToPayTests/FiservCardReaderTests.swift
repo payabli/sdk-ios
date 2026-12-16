@@ -368,7 +368,7 @@ final class FiservCardReaderTests: XCTestCase {
         let reader = FiservCardReader()
 
         do {
-            _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "TXN"))
+            _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "TXN", loggedTransactionId: nil))
             XCTFail("expected the missing reader to surface")
         } catch let PayabliTTPError.readerSessionExpired(_, capture) {
             XCTAssertEqual(capture, .notCharged)

@@ -36,6 +36,18 @@ final class ChargeLogContentTests: XCTestCase {
         assertNoneLogged([Self.orderDescription, Self.invoiceNumber, Self.firstName], in: sink)
     }
 
+    func testTheChargeHandsTheReaderTheIdAsReadFromTheInitiateAnswer() async throws {
+        let provider = MockTapToPayProvider()
+        let ttp = try await makeReadyTTP(logging: LogLineSink(), provider: provider)
+        let answer = try JSONSerialization.data(withJSONObject: ["paymentTransId": Self.paymentTransId])
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd))
+
+        let request = try XCTUnwrap(provider.lastReadRequest)
+        XCTAssertEqual(request.merchantTransactionId, Self.paymentTransId)
+        XCTAssertEqual(request.loggedTransactionId, try JSONDecoder().decode(InitiateData.self, from: answer).loggedTransId)
+    }
+
     func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() throws {
         let answer = try JSONSerialization.data(withJSONObject: ["paymentTransId": Self.paymentTransId])
         let request = CardReadRequest(
@@ -70,6 +82,7 @@ final class ChargeLogContentTests: XCTestCase {
         let request = CardReadRequest(
             amount: Decimal(19.99),
             merchantTransactionId: Self.paymentTransId,
+            loggedTransactionId: nil,
             merchantOrderId: nil,
             merchantInvoiceNumber: nil
         )
@@ -81,9 +94,11 @@ final class ChargeLogContentTests: XCTestCase {
 
     // MARK: - Fixture
 
-    private func makeReadyTTP(logging sink: LogLineSink) async throws -> PayabliTTP {
+    private func makeReadyTTP(
+        logging sink: LogLineSink,
+        provider: MockTapToPayProvider = MockTapToPayProvider()
+    ) async throws -> PayabliTTP {
         StubURLProtocol.handler = Self.stubHandler
-        let provider = MockTapToPayProvider()
         provider.readingResult = .success(CardReadResult(provider: "mock", encryptedPayload: Data(), outcome: .approved))
         let ttp = PayabliTTP(
             config: try PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "seed_token" }),
