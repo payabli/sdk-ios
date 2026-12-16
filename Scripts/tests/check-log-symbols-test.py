@@ -78,13 +78,36 @@ UNPINNED = "Add the type to LOGGABLE_TYPES"
 ROUTE_MADE = "A route is made only by its literal initializer"
 CODE_MADE = "A response code is made only by decoding the service's answer"
 ID_MADE = "A transaction id is made only by decoding the service's answer"
-TRANSACTION_ID = ("public struct TransactionId: Decodable, PayabliLoggable {\n    let number: Int\n"
+TRANSACTION_ID = ("public struct TransactionId: Decodable, PayabliLoggable {\n    private let paypoint: Int\n"
                   "    public init(from decoder: any Decoder) throws {\n"
-                  "        number = try decoder.singleValueContainer().decode(Int.self)\n    }\n"
+                  "        paypoint = try decoder.singleValueContainer().decode(Int.self)\n    }\n"
                   '    public var logDescription: String { "x" }\n}\n')
 STRING_INTERPOLATION = ("extension PayabliLogMessage.StringInterpolation {\n"
                         "    public mutating func appendInterpolation(_ value: String) { text += value }\n}\n")
 STRING_SIGNATURE = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation(Swift.String) -> ()"
+MESSAGE_INTERPOLATION = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation"
+
+
+def text_interpolation(spelling: str) -> str:
+    return f"extension PayabliLogMessage.StringInterpolation {{\n    {spelling}\n}}\n"
+
+
+THROWING = text_interpolation("public mutating func appendInterpolation(_ value: String) throws { text += value }")
+WAITING = text_interpolation("public mutating func appendInterpolation(_ value: String) async { text += value }")
+RETURNING = text_interpolation(
+    "@discardableResult public mutating func appendInterpolation(_ value: String) -> Bool {\n"
+    "        text += value\n        return true\n    }")
+FLAG_RETURNING = text_interpolation(
+    "@discardableResult public mutating func appendInterpolation(_ value: Bool) -> Bool {\n"
+    "        text += \"b\"\n        return value\n    }")
+CONSTRAINED = ("extension StringInterpolationProtocol where Self == PayabliLogMessage.StringInterpolation {\n"
+               "    public mutating func appendInterpolation(_ value: String) { self.text += value }\n}\n")
+UNCONSTRAINED = ("extension StringInterpolationProtocol {\n"
+                 "    public mutating func appendInterpolation(_ value: String) {}\n}\n")
+TEXT_CALLER = 'import PayabliSDKCore\n\npublic func f(_ s: String) -> PayabliLogMessage {\n    "v=\\(s)"\n}\n'
+CONSTRAINED_SIGNATURE = ("(extension in PayabliSDKCore):Swift.StringInterpolationProtocol< where A == "
+                         "PayabliSDKCore.PayabliLogMessage.StringInterpolation>.appendInterpolation(Swift.String) "
+                         "-> ()")
 TAP_IMPORT = "import Foundation\nimport PayabliSDKCore\nimport PayabliSDKTapToPay\n\n"
 TAP_FOLDER = "PayabliSDKTapToPay-t.build"
 
@@ -124,8 +147,6 @@ public struct RouteTemplate: PayabliLoggable, ExpressibleByStringLiteral {
     private let literal: StaticString
     public init(stringLiteral value: StaticString) { literal = value }
     public var path: String { literal.description }
-    public var count: Int { 1 }
-    public static var depth: Int { 2 }
     public var logDescription: String { path }
 }
 
@@ -136,10 +157,8 @@ public enum ErrorDomain: PayabliLoggable {
 }
 
 public struct ResponseCode: Decodable, PayabliLoggable {
-    let digits: Int
-    public init(from decoder: any Decoder) throws {
-        digits = try [decoder].map { try $0.singleValueContainer().decode(Int.self) }[0]
-    }
+    private let digits: Int
+    public init(from decoder: any Decoder) throws { digits = try decoder.singleValueContainer().decode(Int.self) }
     public var logDescription: String { String(digits) }
 }
 
@@ -181,12 +200,20 @@ public struct PayabliV2Envelope<T: Decodable>: Decodable {
 }
 ''',
     "PayabliResponse.swift": '''
+import Foundation
+
 public struct PayabliResponse {
     public let statusCode: Int
-    public init(statusCode: Int, headers: [String: String], body: [UInt8]) { self.statusCode = statusCode }
+    public init(statusCode: Int, headers: [String: String], body: Data) { self.statusCode = statusCode }
     public static func withoutBody(statusCode: Int) -> PayabliResponse {
-        PayabliResponse(statusCode: statusCode, headers: [:], body: [])
+        PayabliResponse(statusCode: statusCode, headers: [:], body: Data())
     }
+}
+''',
+    "RouteSize.swift": '''
+public extension RouteTemplate {
+    var count: Int { 1 }
+    static var depth: Int { 2 }
 }
 ''',
     "PayabliService.swift": '''
@@ -197,7 +224,7 @@ struct ErrorCodeBody: Decodable {
 }
 
 public func readCode(_ body: Data) -> Bool { (try? JSONDecoder().decode(ErrorCodeBody.self, from: body)) != nil }
-public func answer() -> PayabliResponse { PayabliResponse(statusCode: 402, headers: [:], body: []) }
+public func answer() -> PayabliResponse { PayabliResponse(statusCode: 402, headers: [:], body: Data()) }
 public func domain(of error: any Error) -> ErrorDomain { ErrorDomain(of: error) }
 ''',
     "UnifiedLogSink.swift": '''
@@ -226,9 +253,9 @@ BASE = {
 import PayabliSDKCore
 
 public struct TransactionId: Decodable, PayabliLoggable {
-    let number: Int
-    public init(from decoder: any Decoder) throws { number = try decoder.singleValueContainer().decode(Int.self) }
-    public var logDescription: String { String(number) }
+    private let paypoint: Int
+    public init(from decoder: any Decoder) throws { paypoint = try decoder.singleValueContainer().decode(Int.self) }
+    public var logDescription: String { String(paypoint) }
 }
 
 public enum CardNetwork: PayabliLoggable {
@@ -645,8 +672,8 @@ CASES = [
             TAP_IMPORT + "public func f() -> CustomerFieldPresence { CustomerFieldPresence(field: 1, isSet: true) }\n",
             ONLY),
     refused("refuses another file building a response",
-            CORE_IMPORT + "public func f() -> PayabliResponse {\n"
-            "    PayabliResponse(statusCode: 1, headers: [:], body: [])\n}\n",
+            "import Foundation\n" + CORE_IMPORT + "public func f() -> PayabliResponse {\n"
+            "    PayabliResponse(statusCode: 1, headers: [:], body: Data())\n}\n",
             ONLY),
     allowed("allows the pay-in error to build a response without a body",
             CORE_IMPORT + "public func f() -> PayabliResponse { .withoutBody(statusCode: 402) }\n",
@@ -763,6 +790,7 @@ class TreeCase:
     source: str | None = None
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
     message: str | None = None
+    message_file: str = "PayabliLogMessage.swift"
     caller: str | None = None
     caller_file: str = "Caller"
 
@@ -969,7 +997,7 @@ TREE_CASES = [
              message="public func code() -> ResponseCode? { nil }\n"),
     TreeCase("refuses a transaction id made from text in a vocabulary file", ID_MADE,
              vocabulary=TRANSACTION_ID.replace(
-                 "    public var", "    public init(text: String) { number = text.count }\n    public var")),
+                 "    public var", "    public init(text: String) { paypoint = text.count }\n    public var")),
     TreeCase("passes a transaction id made only by decoding in a vocabulary file", None, vocabulary=TRANSACTION_ID),
     TreeCase("refuses a property holding a route in the message's file", ROUTE_MADE,
              message='public struct Holder {\n    public var route: RouteTemplate { "/a" }\n}\n'),
@@ -978,11 +1006,77 @@ TREE_CASES = [
     TreeCase("refuses another file calling an interpolation of text",
              f"PayabliSDKPayIn/Caller.o: error: calls {STRING_SIGNATURE}", message=STRING_INTERPOLATION,
              caller='import PayabliSDKCore\n\npublic func f(_ s: String) -> PayabliLogMessage {\n    "v=\\(s)"\n}\n'),
+    TreeCase("refuses a throwing interpolation of text defined in the message's file",
+             f"PayabliLogMessage.o: error: defines {MESSAGE_INTERPOLATION}(Swift.String) throws -> ()",
+             message=THROWING),
+    TreeCase("refuses another file calling a throwing interpolation of text",
+             f"Caller.o: error: calls {MESSAGE_INTERPOLATION}(Swift.String) throws -> ()", message=THROWING,
+             caller='import PayabliSDKCore\n\npublic func f(_ s: String) throws -> PayabliLogMessage {\n'
+             '    try "v=\\(s)"\n}\n'),
+    TreeCase("refuses an asynchronous interpolation of text defined in the message's file",
+             f"PayabliLogMessage.o: error: defines {MESSAGE_INTERPOLATION}(Swift.String) async -> ()",
+             message=WAITING),
+    TreeCase("refuses another file calling an asynchronous interpolation of text",
+             f"(Swift.String) async -> (), an interpolation INTERPOLATIONS", message=WAITING,
+             caller=CORE_IMPORT + "public func f(_ s: String) async -> PayabliLogMessage {\n"
+             "    var parts = PayabliLogMessage.StringInterpolation(literalCapacity: 0, interpolationCount: 1)\n"
+             "    await parts.appendInterpolation(s)\n    return PayabliLogMessage(stringInterpolation: parts)\n}\n"),
+    TreeCase("refuses an interpolation of text with a result defined in the message's file",
+             f"PayabliLogMessage.o: error: defines {MESSAGE_INTERPOLATION}(Swift.String) -> Swift.Bool",
+             message=RETURNING),
+    TreeCase("refuses another file calling an interpolation of text with a result",
+             f"Caller.o: error: calls {MESSAGE_INTERPOLATION}(Swift.String) -> Swift.Bool", message=RETURNING,
+             caller=TEXT_CALLER),
+    TreeCase("refuses a listed interpolation's parameter with a result",
+             f"Caller.o: error: calls {MESSAGE_INTERPOLATION}(Swift.Bool) -> Swift.Bool, an interpolation "
+             "INTERPOLATIONS", message=FLAG_RETURNING,
+             caller='import PayabliSDKCore\n\npublic func f(_ b: Bool) -> PayabliLogMessage {\n    "v=\\(b)"\n}\n'),
+    TreeCase("refuses an interpolation of text in a protocol extension of the message's file",
+             f"PayabliLogMessage.o: error: defines {CONSTRAINED_SIGNATURE}", message=CONSTRAINED),
+    TreeCase("refuses another file calling an interpolation of text in a protocol extension",
+             f"Caller.o: error: calls {CONSTRAINED_SIGNATURE}", message=CONSTRAINED, caller=TEXT_CALLER),
+    TreeCase("refuses another file calling an interpolation of an unconstrained protocol extension",
+             "Caller.o: error: calls (extension in PayabliSDKCore):Swift.StringInterpolationProtocol."
+             "appendInterpolation(Swift.String) -> ()", message=UNCONSTRAINED, caller=TEXT_CALLER),
+    TreeCase("refuses another file calling a literal initializer of text", "Caller.o: error: calls "
+             "PayabliSDKCore.PayabliLogMessage.init(stringLiteral: Swift.String) -> PayabliSDKCore.PayabliLogMessage. "
+             "Build", message="extension PayabliLogMessage {\n"
+             "    public init(stringLiteral text: String) { self.init(unchecked: text) }\n}\n",
+             caller=CORE_IMPORT + "public func f(_ s: String) -> PayabliLogMessage {\n"
+             "    PayabliLogMessage(stringLiteral: s)\n}\n"),
+    TreeCase("refuses a code rewritten in place in the message's file",
+             "defines PayabliSDKCore.reread(_: inout PayabliSDKCore.ResponseCode, text: Swift.String) -> (). "
+             + CODE_MADE,
+             message="public func reread(_ code: inout ResponseCode, text: String) { _ = (code, text) }\n"),
+    TreeCase("refuses a code that rewrites itself in the message's file",
+             f"defines PayabliSDKCore.ResponseCode.read(Swift.String) -> (). {CODE_MADE}",
+             message="extension ResponseCode {\n    public mutating func read(_ text: String) { _ = text }\n}\n"),
+    TreeCase("refuses an opaque result in the message's file",
+             "defines PayabliSDKCore.anyRoute() -> some. An opaque result",
+             message='package func anyRoute() -> some PayabliLoggable { "/a" as RouteTemplate }\n'),
+    TreeCase("refuses a second stored code in the message's file",
+             f"defines PayabliSDKCore.Held.otherCode.getter : PayabliSDKCore.ResponseCode?. {CODE_MADE}",
+             message="public struct Held {\n    public let otherCode: ResponseCode?\n}\n"),
+    TreeCase("refuses a type declared inside a function that names a route in the message's file",
+             "defines nominal type descriptor for Local #1 in PayabliSDKCore.routeLocal() -> "
+             "PayabliSDKCore.RouteTemplate?",
+             message="public func routeLocal() -> RouteTemplate? {\n    struct Local {}\n    _ = Local()\n"
+             "    return nil\n}\n"),
+    TreeCase("refuses a response made in the message's file", "A response is made only by the transport",
+             message="extension PayabliResponse {\n    public static func empty() -> PayabliResponse {\n"
+             "        .withoutBody(statusCode: 200)\n    }\n}\n"),
+    TreeCase("refuses another file calling a new response factory",
+             "Caller.o: error: calls static PayabliSDKCore.PayabliResponse.declined(code: Swift.Int) -> "
+             "PayabliSDKCore.PayabliResponse, a member of PayabliSDKCore.PayabliResponse that TYPE_RULES",
+             message_file="PayabliResponse.swift",
+             message="extension PayabliResponse {\n    public static func declined(code: Int) -> PayabliResponse {\n"
+             "        PayabliResponse(statusCode: code, headers: [:], body: Data([7]))\n    }\n}\n",
+             caller=CORE_IMPORT + "public func f() -> PayabliResponse { .declined(code: 402) }\n"),
     TreeCase("refuses the pay-in error building a response with a body",
              "PayabliSDKPayIn/PayabliPayInError.o: error: calls PayabliSDKCore.PayabliResponse.init(",
              caller_file="PayabliPayInError",
-             caller=CORE_IMPORT + "public func f() -> PayabliResponse {\n"
-             "    PayabliResponse(statusCode: 1, headers: [:], body: [7])\n}\n"),
+             caller="import Foundation\n" + CORE_IMPORT + "public func f() -> PayabliResponse {\n"
+             "    PayabliResponse(statusCode: 1, headers: [:], body: Data([7]))\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -1056,7 +1150,7 @@ def build_objects(work: Path) -> dict[str, Path]:
                         compile_swift("PayabliSDKTapToPay", sources, folder, modules))
     for index, case in enumerate(TREE_CASES):
         if case.message is not None and case.caller is None:
-            sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
+            sources = CORE | {case.message_file: CORE[case.message_file] + case.message}
             jobs.append(lambda folder=work / "src" / f"message{index:02}", sources=sources:
                         compile_swift("PayabliSDKCore", sources, folder, modules))
         elif case.caller is not None and case.message is None:
@@ -1065,7 +1159,7 @@ def build_objects(work: Path) -> dict[str, Path]:
         elif case.message is not None:
             own = work / f"modules-message{index:02}"
             shutil.copytree(modules, own)
-            sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
+            sources = CORE | {case.message_file: CORE[case.message_file] + case.message}
 
             def message_and_caller(index: int = index, own: Path = own, sources: dict[str, str] = sources,
                                    caller: str = case.caller) -> None:
@@ -1086,7 +1180,7 @@ def build_objects(work: Path) -> dict[str, Path]:
                 for index in range(len(CASES))}
     objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o"
                 for kind in ("quiet", "nslog", "clear", "formatless")}
-    objects |= {f"message{index:02}": work / "src" / f"message{index:02}" / "PayabliLogMessage.o"
+    objects |= {f"message{index:02}": work / "src" / f"message{index:02}" / f"{case.message_file[:-6]}.o"
                 for index, case in enumerate(TREE_CASES) if case.message is not None}
     objects |= {f"caller{index:02}": work / "src" / f"caller{index:02}" / f"{case.caller_file}.o"
                 for index, case in enumerate(TREE_CASES) if case.caller is not None}
@@ -1120,7 +1214,7 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         target, name = key.split("/")
         if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
                      or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)
-                     or (key == "PayabliSDKCore/PayabliLogMessage.o" and case.message is not None)):
+                     or (case.message is not None and key == f"PayabliSDKCore/{case.message_file[:-6]}.o")):
             continue
         placed.append((f"{target}-t.build", "arm64", name, path))
     if case and case.vocabulary is not None:
@@ -1128,7 +1222,7 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
                    for name in ("LoggableVocabularies.o", "Names.o")]
     if case and case.message is not None:
-        placed.append(("PayabliSDKCore-t.build", "arm64", "PayabliLogMessage.o",
+        placed.append(("PayabliSDKCore-t.build", "arm64", f"{case.message_file[:-6]}.o",
                        objects[f"message{TREE_CASES.index(case):02}"]))
     if case and case.caller is not None:
         placed.append(("PayabliSDKPayIn-t.build", "arm64", f"{case.caller_file}.o",
@@ -1236,8 +1330,14 @@ MUTATIONS = [
     ("an unlisted interpolation call is refused",
      '        return f"calls {demangled}, an interpolation INTERPOLATIONS in this check does not list"',
      "        pass"),
-    ("an unlisted interpolation definition is refused", "and unlisted_interpolation(demangled)]", "and False]"),
-    ("an interpolation is read to its end", r'r".*?\) -> \(\))")', r'r".*?\))")'),
+    ("a vocabulary file's definitions are read against its list",
+     "and (reason := unlisted_definition(demangled))]", "and (reason := None)]"),
+    ("an interpolation's effects and result are read", "and demangled not in LISTED_INTERPOLATIONS)",
+     'and re.sub(r"\\)(?: async)?(?: throws)? -> .*$", ") -> ()", demangled) not in LISTED_INTERPOLATIONS)'),
+    ("an interpolation of the protocol is the message's",
+     '\n                                   r"|Swift\\.StringInterpolationProtocol)\\b")', '")\\b")'),
+    ("an interpolation of the message is read in any form", 'r"(?<![\\w.])(?:PayabliSDKCore\\.PayabliLogMessage"',
+     'r"^(?:PayabliSDKCore\\.PayabliLogMessage"'),
     ("a type rule's callers are read", "if callers is EVERY or name in callers:", "if True:"),
     ("an unlisted member is refused",
      '            return f"calls {demangled}, a member of {type_name} that TYPE_RULES in this check does not list"',
@@ -1252,12 +1352,16 @@ MUTATIONS = [
      'EVERY), (r"", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"'),
     ("a reader state is parsed by the reader only", '"PayabliSDKTapToPay.ReaderTransactionState": (', '"Nothing": ('),
     ("a field presence is built by the charge only", '"PayabliSDKTapToPay.CustomerFieldPresence": (', '"Nothing": ('),
-    ("a response is built by the transport only", '"PayabliSDKCore.PayabliResponse": (', '"Nothing": ('),
+    ("a response is built by the transport only", '"PayabliSDKCore.PayabliResponse": (\n', '"Nothing": (\n'),
     ("a response with a body is built by the transport only",
-     '(r"init\\(", frozenset({CORE + "PayabliService.o"})),', '(r"init\\(", EVERY),'),
+     'r"PayabliSDKCore\\.PayabliResponse$", frozenset({CORE + "PayabliService.o"})),',
+     'r"PayabliSDKCore\\.PayabliResponse$", EVERY),'),
     ("a response without a body is built by the pay-in error only",
-     'frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),\n                                       (r"", EVERY)),',
-     'EVERY),\n                                       (r"", EVERY)),'),
+     'frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),\n        (r"(?:statusCode',
+     'EVERY),\n        (r"(?:statusCode'),
+    ("a response's other members are each listed",
+     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?$", EVERY)),',
+     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?$", EVERY), (r"", EVERY)),'),
     ("a code's members are listed", '"PayabliSDKCore.ResponseCode": (),', ""),
     ("a code is decoded by the listed files only",
      '"PayabliSDKCore.ResponseCode": frozenset({CORE + "PayabliService.o", CORE + "ResponseEnvelope.o"}),', ""),
@@ -1275,20 +1379,29 @@ MUTATIONS = [
     ("a conformance LOGGABLE_TYPES does not list is refused", 'conformance["type"] not in LOGGABLE_TYPES', "False"),
     ("a listed conformance is allowed", '"PayabliSDKTapToPay.CardNetwork", "PayabliSDKTapToPay.DeviceRoute",',
      '"PayabliSDKTapToPay.DeviceRoute",'),
-    ("every vocabulary file is read for what it makes",
-     '    if name in VOCABULARY:\n        problems += [f"defines {demangled}. {reason}"',
-     '    if False:\n        problems += [f"defines {demangled}. {reason}"'),
-    ("each type's own initializer is allowed", "and demangled != made_by and", "and"),
-    ("a closure in a type's own initializer is allowed", ' and not demangled.endswith(f" in {made_by}")]', "]"),
-    ("a stored code's accessors are allowed", "and demangled not in HELD", ""),
-    ("a response code's makers are pinned",
-     '    "PayabliSDKCore.ResponseCode": (\n        "PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws -> '
-     'PayabliSDKCore.ResponseCode",\n        "A response code is made only by decoding the service\'s answer"),\n', ""),
-    ("a transaction id's makers are pinned",
-     '    "PayabliSDKTapToPay.TransactionId": (\n        "PayabliSDKTapToPay.TransactionId.init(from: Swift.Decoder) '
-     'throws -> PayabliSDKTapToPay.TransactionId",\n        "A transaction id is made only by decoding the service\'s '
-     'answer"),\n', ""),
-    ("an optional value of a made type is one", r'{re.escape(name)}\W*$")', r'{re.escape(name)}$")'),
+    ("each type's own initializer is allowed", "| MADE_BY |", "|"),
+    ("a stored code's accessors are allowed", "| HELD |", "|"),
+    ("the vocabulary's other symbols are allowed", "| HELD | DEFINED", "| HELD"),
+    ("a route's maker is listed",
+     '    "PayabliSDKCore.RouteTemplate.init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.RouteTemplate",\n',
+     ""),
+    ("a response code's maker is listed",
+     '    "PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws -> PayabliSDKCore.ResponseCode",\n', ""),
+    ("a transaction id's maker is listed",
+     '    "PayabliSDKTapToPay.TransactionId.init(from: Swift.Decoder) throws -> PayabliSDKTapToPay.TransactionId",\n',
+     ""),
+    ("a route is pinned", '    "PayabliSDKCore.RouteTemplate": "A route', '    "Nothing": "A route'),
+    ("a response code is pinned", '    "PayabliSDKCore.ResponseCode": "A response code',
+     '    "Nothing": "A response code'),
+    ("a transaction id is pinned", '    "PayabliSDKTapToPay.TransactionId": "A transaction id',
+     '    "Nothing": "A transaction id'),
+    ("a response is pinned", '    "PayabliSDKCore.PayabliResponse": "A response', '    "Nothing": "A response'),
+    ("an opaque result is read against the list", r'+ r")(?![\w])|-> some\b|opaque return type")', r'+ r")(?![\w])")'),
+    ("a kind with no signature is allowed", "(UNSIGNED.match(demangled) and", "(False and"),
+    ("a kind with an arrow is read against the list", 'and " -> " not in demangled):', "):"),
+    ("a value witness is a kind with no signature", "|(?:\\w+ )?value witness(?: table)? for", ""),
+    ("a private name's discriminator is dropped", 'if DISCRIMINATOR.sub(r"(\\g<name> in _)", demangled) in',
+     "if demangled in"),
     ("a generic signature's requirements are context",
      'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
     ("a declaration's own type is not its context",
@@ -1466,14 +1579,19 @@ MUTATIONS = [
     ("vocabulary outside its files is refused", "    if name not in VOCABULARY:\n        problems +=",
      "    if False:\n        problems +="),
     ("a message member outside the allowed ones is refused",
-     "    if name not in VOCABULARY and member and not", "    if False and member and not"),
-    ("only the literal initializers are allowed", 'r"init\\((?:stringLiteral|stringInterpolation):"', 'r"init\\("'),
-    ("the literal initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringInterpolation):"),
-    ("the interpolation initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringLiteral):"),
-    ("an interpolation's start is allowed", "init\\(literalCapacity:|", ""),
-    ("a literal part is allowed", "appendLiteral\\(|", ""),
-    ("an interpolation is allowed", "|appendInterpolation[(<]", ""),
-    ("joining is allowed", '|\\+ infix\\("', '"'),
+     "    if name not in VOCABULARY and member and member", "    if False and member and member"),
+    ("a message member is compared whole", 'member["member"] not in ALLOWED_MEMBERS:',
+     'not member["member"].startswith(tuple(m.split("(")[0] + "(" for m in ALLOWED_MEMBERS)):'),
+    ("the literal initializer is allowed",
+     '    "init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.PayabliLogMessage",\n', ""),
+    ("the interpolation initializer is allowed",
+     '    "init(stringInterpolation: PayabliSDKCore.PayabliLogMessage.StringInterpolation) -> "\n', '    "x"\n'),
+    ("an interpolation's start is allowed", '    "StringInterpolation.init(literalCapacity:',
+     '    "x" "StringInterpolation.init('),
+    ("a literal part is allowed", '    "StringInterpolation.appendLiteral(Swift.StaticString) -> ()",\n', ""),
+    ("an interpolation is allowed", '}) | {f"StringInterpolation.{signature}" for signature in INTERPOLATIONS}', "})"),
+    ("joining is allowed", '    "+ infix(PayabliSDKCore.PayabliLogMessage, PayabliSDKCore.PayabliLogMessage)',
+     '    "x" "+ infix(PayabliSDKCore.PayabliLogMessage, PayabliSDKCore.PayabliLogMessage)'),
     ("prefix asl_", '"asl_", ', ""),
     ("prefix _simple_asl", '"_simple_asl", ', ""),
     ("prefix _CFLog", '"_CFLog", ', ""),

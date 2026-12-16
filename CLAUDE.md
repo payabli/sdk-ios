@@ -95,12 +95,18 @@ have none; they build as dependencies of the products and the test targets.
   `LoggableVocabularies.swift` declares a conformance, a `logDescription`, a member of the message or its
   interpolation type, or a `where` clause that makes a type the same as one of them; when one of those three files
   refers to anything another SDK file defines but a type's or a protocol's descriptor or a number the check's
-  `NUMBER_CALLS` lists, so what they log is written in them; when any file calls, or a vocabulary file defines, an
-  interpolation of the message its `INTERPOLATIONS` does not list; when a file its `TYPE_RULES` does not name calls a
-  member of a type a record shows (an error's domain, a card network, a route), or a file its `DECODER_RULES` does
-  not name decodes a value read from the service's answer or a type that stores one; when a type outside
-  `LOGGABLE_TYPES` conforms; when a vocabulary file defines anything that returns a route, a response code or a
-  transaction id but the one initializer `MADE_BY` names (a route's literal, or decoding); when SwiftPM's reading
+  `NUMBER_CALLS` lists, so what they log is written in them; when another file calls a member of the message its
+  `ALLOWED_MEMBERS` does not list whole; when any file calls, or a vocabulary file defines, an interpolation of the
+  message in any form (one that throws, is asynchronous or returns a value, or one in an extension of
+  `StringInterpolationProtocol`) its `INTERPOLATIONS` does not list whole; when a file its `TYPE_RULES` does not name
+  calls a member of a type a record shows (an error's domain, a card network, a route), or calls a member it does not
+  list (each of a response's members is listed whole), or a file its `DECODER_RULES` does not name decodes a value
+  read from the service's answer or a type that stores one; when a type outside `LOGGABLE_TYPES` conforms; when a
+  vocabulary file defines a symbol naming an interpolation, a route, a response code, a transaction id, a response
+  or an opaque result that its `VOCABULARY_DEFINITIONS` does not list whole: those are the interpolations, the one
+  initializer `MADE_BY` names for each value (a route's literal, or decoding), the decline's stored code (`HELD`, the
+  one stored property outside those types that keeps such a value), and the values' own accessors, witnesses and
+  private helpers, while metadata, descriptors and witness tables are not read against it; when SwiftPM's reading
   of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
   `ProcessInfo`, `Context` or `#if`; and when the sink's text changes without the check. Each Swift file is read
   line by line and again whole, without its comments. A Swift symbol from a module in `MODULES` is refused only
@@ -116,9 +122,9 @@ have none; they build as dependencies of the products and the test targets.
   (`String(describing: Optional(value))` does that even for a type the file names; no code here does it today, and a
   later change narrows the vocabulary to the logging files and refuses those lookups there), JSON a file
   `DECODER_RULES` names builds itself and then decodes, a type such a file declares around a pinned value and another
-  file decodes unless `DECODER_RULES` lists it too, compiler flags passed
-  outside the manifest, a manifest that compiles another file as the sink or adds a target in another language, or
-  code compiled only for x86_64.
+  file decodes unless `DECODER_RULES` lists it too, a value a vocabulary file decodes from a decoder it builds itself,
+  compiler flags passed outside the manifest, a manifest that compiles another file as the sink or adds a target in
+  another language, or code compiled only for x86_64.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
