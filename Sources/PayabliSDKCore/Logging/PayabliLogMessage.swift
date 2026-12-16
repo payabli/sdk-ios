@@ -296,7 +296,7 @@ package enum ErrorDomain: Sendable, CaseIterable, PayabliLoggable {
     /// - Parameter error: the error whose domain is named.
     package init(of error: any Error) {
         let domain = (error as NSError).domain
-        self = Self.allCases.first { $0 != .other && $0.logDescription == domain } ?? .other
+        self = Self.allCases.first { $0.logDescription == domain } ?? .other
     }
 
     package var logDescription: String {
