@@ -37,7 +37,7 @@ final class ErrorDomainTests: XCTestCase {
 
     /// A domain is never echoed, so a name, a card number or a token in one is written `other`.
     func testAnyOtherDomainIsWrittenOther() {
-        for domain in ["Jane Smith", "4111111111111111", "pyb_live_x", "", "NSURLErrorDomain ", "nsurlerrordomain"] {
+        for domain in ["Jane Smith", "4111111111111111", "pyb_live_x", "", "NSURLErrorDomain ", "nsurlerrordomain", "other"] {
             let error = NSError(domain: domain, code: 7)
 
             XCTAssertEqual(ErrorDomain(of: error), .other, domain)
