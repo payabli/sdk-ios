@@ -65,10 +65,11 @@ final class PayabliLogMessageTests: XCTestCase {
         let table: [PayabliCurrency: String] = [.usd: "USD"]
 
         XCTAssertEqual(Set(table.keys), Set(PayabliCurrency.allCases))
-        XCTAssertEqual(LoggedCurrency.allCases.count, PayabliCurrency.allCases.count)
+        XCTAssertEqual(LoggedCurrency.allCases.count, PayabliCurrency.allCases.count + 1)
         for currency in PayabliCurrency.allCases {
             XCTAssertEqual(PayabliLogMessage("\(currency.logged)").rendered, table[currency])
         }
+        XCTAssertEqual(PayabliLogMessage("\(LoggedCurrency.unexpected)").rendered, "[unexpected]")
     }
 
     func testNumbersAndFlagsRenderAsTheirValues() {

@@ -93,6 +93,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
     #if canImport(PayabliCardReaderCore)
         private var reader: ReaderCharging?
+        /// The currency `reader` was armed in, as a charge record names it.
+        private var chargeCurrency: LoggedCurrency?
     #endif
 
     /// Set only by a test, so the linked, unlinked and platform-error answers are
@@ -143,8 +145,12 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         /// Injects the reader `startReading()` charges on. Tests only.
         ///
         /// - Parameter charging: the reader to charge on, or `nil` for none.
-        func setReader(_ charging: ReaderCharging?) {
-            lock.withLock { reader = charging }
+        /// - Parameter creds: the credentials it stands armed with, or `nil` for none.
+        func setReader(_ charging: ReaderCharging?, armedWith creds: Credentials? = nil) {
+            lock.withLock {
+                reader = charging
+                chargeCurrency = creds.map { Self.loggedCurrency(code: $0.currencyCode) }
+            }
         }
     #endif
 
@@ -165,12 +171,20 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// The record a charge opens with. It leaves out the invoice number, which is the merchant's own text, and the order id.
     ///
     /// - Parameter request: the charge being sent to the processor.
-    /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
+    /// - Parameter currency: the currency the reader is armed in, or nil when no reader is armed.
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
-    static func chargeLine(for request: CardReadRequest, currency: PayabliCurrency?) -> PayabliLogMessage {
-        let armed: PayabliLogMessage = currency.map { "\($0.logged)" } ?? "<nil>"
+    static func chargeLine(for request: CardReadRequest, currency: LoggedCurrency?) -> PayabliLogMessage {
+        let armed: PayabliLogMessage = currency.map { "\($0)" } ?? "<nil>"
         let transaction: PayabliLogMessage = request.loggedTransactionId.map { "\($0)" } ?? "txn=<nil>"
         return "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(armed) \(transaction)"
+    }
+
+    /// Names the currency a reader is armed in.
+    ///
+    /// - Parameter code: the currency code the reader's configuration carries.
+    /// - Returns: the currency whose code it is, or `.unexpected` when no currency here has that code.
+    static func loggedCurrency(code: String) -> LoggedCurrency {
+        PayabliCurrency.allCases.first { $0.code == code }?.logged ?? .unexpected
     }
 
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.
@@ -361,6 +375,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         #if canImport(PayabliCardReaderCore)
             lock.lock()
             let activeReader = reader
+            let currency = chargeCurrency
             lock.unlock()
             guard let reader = activeReader else {
                 // A charge starts only from a ready session, so no reader here means that session ended, not a fault.
@@ -376,7 +391,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 createToken: false
             )
 
-            logger.info(Self.chargeLine(for: request, currency: credentials.map { _ in Self.armedCurrency }))
+            logger.info(Self.chargeLine(for: request, currency: currency))
 
             let started = Date()
             let response: Models.CommerceHubResponse
@@ -443,6 +458,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         #if canImport(PayabliCardReaderCore)
             reader?.finalize()
             reader = nil
+            chargeCurrency = nil
         #endif
         preparedReader = nil
         credentials = nil
@@ -476,6 +492,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             lock.lock()
             reader?.finalize()
             reader = nil
+            chargeCurrency = nil
             lock.unlock()
 
             let config = FiservTTPConfig(
@@ -495,6 +512,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
             lock.lock()
             reader = newReader
+            chargeCurrency = Self.loggedCurrency(code: creds.currencyCode)
             lock.unlock()
 
             return newReader

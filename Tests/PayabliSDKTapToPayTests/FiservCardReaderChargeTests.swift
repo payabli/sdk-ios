@@ -54,6 +54,32 @@ import XCTest
             }
         }
 
+        /// The charge line names the currency the reader was armed in, from the credentials that armed it.
+        func testTheChargeLineNamesTheCurrencyTheReaderIsArmedIn() async throws {
+            let rows: [(code: String?, written: String)] = [
+                ("USD", "currency=USD"), ("EUR", "currency=[unexpected]"), (nil, "currency=<nil>")
+            ]
+            for row in rows {
+                let sink = LogLineSink()
+                let reader = FiservCardReader(logger: sink.logger)
+                let creds = row.code.map {
+                    FiservCardReader.Credentials(
+                        secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: $0,
+                        merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+                        merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+                    )
+                }
+                reader.setReader(StubReaderCharging(answer: .success(try JSONDecoder().decode(
+                    Models.CommerceHubResponse.self,
+                    from: Data(#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#.utf8)
+                ))), armedWith: creds)
+
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
+
+                XCTAssertTrue(sink.lines.contains("[fiserv.charges] → amount=1 \(row.written) txn=<nil>"), "\(sink.lines)")
+            }
+        }
+
         /// A declined cancel after a timed-out charge is a refused void, so the sale may have captured.
         func testADeclinedCancelInPlaceOfTheChargeIsNotADecline() async throws {
             let response = try JSONDecoder().decode(
