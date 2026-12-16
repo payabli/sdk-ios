@@ -1,8 +1,8 @@
 import Foundation
 
-/// Writes the SDK's own diagnostics to its sink, under the subsystem `com.payabli.sdk`. It takes only a
-/// `PayabliLogMessage`, so a record holds literal text, numbers, flags, loggable values and checked identifiers,
-/// with every long digit run written `[REDACTED]`.
+/// Writes the SDK's diagnostics to its sink under `com.payabli.sdk`, taking only a `PayabliLogMessage`. In a record,
+/// a digit run spans every character but an ASCII letter, and one with 12 digits in a row, or 12 in all without an
+/// ASCII letter directly on both sides, is written `[REDACTED]`.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category
