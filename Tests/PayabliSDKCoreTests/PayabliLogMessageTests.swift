@@ -61,6 +61,15 @@ final class PayabliLogMessageTests: XCTestCase {
         }
     }
 
+    func testEachCurrencyIsLoggedByItsCode() {
+        let table: [PayabliCurrency: String] = [.usd: "USD"]
+
+        XCTAssertEqual(Set(table.keys), Set(PayabliCurrency.allCases))
+        for currency in PayabliCurrency.allCases {
+            XCTAssertEqual(PayabliLogMessage("\(currency)").rendered, table[currency])
+        }
+    }
+
     func testNumbersAndFlagsRenderAsTheirValues() {
         let count = 3
         let missing: Int? = nil

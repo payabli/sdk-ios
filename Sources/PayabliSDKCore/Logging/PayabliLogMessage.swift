@@ -329,6 +329,14 @@ extension PayabliLogger.Category: PayabliLoggable {
     }
 }
 
+extension PayabliCurrency: PayabliLoggable {
+    package var logDescription: String {
+        switch self {
+        case .usd: "USD"
+        }
+    }
+}
+
 extension SdkState: PayabliLoggable {
     package var logDescription: String {
         switch self {
