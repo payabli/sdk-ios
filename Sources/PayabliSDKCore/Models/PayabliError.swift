@@ -111,6 +111,54 @@ extension PayabliErrorType: PayabliLoggable {
     }
 }
 
+/// A response code read from the service's answer: 1 to 4 ASCII digits, or an ASCII capital and 4 digits. It is
+/// held as numbers, and any other text is written `[unexpected]`. Only decoding an answer makes one.
+package struct ResponseCode: Sendable, Equatable, Decodable, PayabliLoggable {
+    /// The capital's ASCII value, or 0 when the code has none.
+    private let letter: Int
+    private let digits: Int
+    /// How many digits the code has, or 0 when the text had another shape.
+    private let width: Int
+
+    /// Reads the code as the service sends it: text, or a number in the legacy envelope.
+    ///
+    /// - Parameter decoder: the decoder positioned at the code's value.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let number = try? container.decode(Int.self) {
+            self.init(text: String(number))
+        } else {
+            self.init(text: try container.decode(String.self))
+        }
+    }
+
+    /// Parses the text byte by byte, so only ASCII digits and capitals are read.
+    ///
+    /// - Parameter text: the code as the answer carried it.
+    private init(text: String) {
+        let bytes = Array(text.utf8)
+        let isDigit = { (byte: UInt8) in (0x30 ... 0x39).contains(byte) }
+        let hasLetter = bytes.count == 5 && (0x41 ... 0x5A).contains(bytes[0])
+        let numeral = hasLetter ? Array(bytes.dropFirst()) : bytes
+        guard (hasLetter ? numeral.count == 4 : (1 ... 4).contains(numeral.count)), numeral.allSatisfy(isDigit) else {
+            letter = 0
+            digits = 0
+            width = 0
+            return
+        }
+        letter = hasLetter ? Int(bytes[0]) : 0
+        digits = numeral.reduce(0) { $0 * 10 + Int($1 - 0x30) }
+        width = numeral.count
+    }
+
+    package var logDescription: String {
+        guard width > 0 else { return "[unexpected]" }
+        let number = String(digits)
+        let padded = String(repeating: "0", count: width - number.count) + number
+        return letter == 0 ? padded : String(UnicodeScalar(UInt8(letter))) + padded
+    }
+}
+
 /// What a host does about a failure. Each ``PayabliErrorType`` belongs to one.
 public enum PayabliErrorCategory: String, Sendable, CaseIterable {
     /// The SDK could not obtain or use a credential, a token or this device's setup. A provider that
@@ -662,6 +710,9 @@ public struct PayabliDeclineError: PayabliError, Decodable {
 
     public let httpStatus: Int?
 
+    /// The code as a record may show it. Set only from the service's answer, never by decoding a host's text.
+    package let loggedCode: ResponseCode?
+
     static let defaultReason = "Payment declined (402)"
 
     public var type: PayabliErrorType {
@@ -695,6 +746,7 @@ public struct PayabliDeclineError: PayabliError, Decodable {
         explanation = try container.decodeIfPresent(String.self, forKey: .explanation)
         action = try container.decodeIfPresent(String.self, forKey: .action)
         httpStatus = nil
+        loggedCode = nil
     }
 
     /// The empty decline, for a 402 whose body will not decode at all.
@@ -704,23 +756,26 @@ public struct PayabliDeclineError: PayabliError, Decodable {
         explanation = nil
         action = nil
         httpStatus = nil
+        loggedCode = nil
     }
 
-    private init(copying source: PayabliDeclineError, httpStatus: Int?, rawCode: String?) {
+    private init(copying source: PayabliDeclineError, httpStatus: Int?, rawCode: String?, loggedCode: ResponseCode?) {
         self.rawCode = rawCode
         reason = source.reason
         explanation = source.explanation
         action = source.action
         self.httpStatus = httpStatus
+        self.loggedCode = loggedCode
     }
 
     /// The same decline, carrying the response's status and the code its body named.
     ///
     /// - Parameter httpStatus: the status the response itself carried.
     /// - Parameter rawCode: the code the response's body named, or nil when it named none or could not be read.
-    /// - Returns: the same decline with `httpStatus` and `rawCode` set.
-    package func carrying(httpStatus: Int?, rawCode: String?) -> PayabliDeclineError {
-        PayabliDeclineError(copying: self, httpStatus: httpStatus, rawCode: rawCode)
+    /// - Parameter loggedCode: the same code as read from the answer for a record, or nil.
+    /// - Returns: the same decline with `httpStatus`, `rawCode` and `loggedCode` set.
+    package func carrying(httpStatus: Int?, rawCode: String?, loggedCode: ResponseCode?) -> PayabliDeclineError {
+        PayabliDeclineError(copying: self, httpStatus: httpStatus, rawCode: rawCode, loggedCode: loggedCode)
     }
 
     enum CodingKeys: String, CodingKey {

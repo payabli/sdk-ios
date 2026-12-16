@@ -123,10 +123,7 @@ final class ErrorSummaryTests: XCTestCase {
     /// The code tells a refused card from a broken service. The summary carries what
     /// it does not: which decline, and which status.
     func testADeclineIsNotTheSameSummaryAsAServerFailure() throws {
-        let decline = try JSONDecoder().decode(
-            PayabliDeclineError.self,
-            from: Data(#"{"code":"D2001","reason":"Do not honor","explanation":"Contact issuer"}"#.utf8)
-        )
+        let decline = try Self.serviceDecline(#"{"code":"D2001","reason":"Do not honor","explanation":"Contact issuer"}"#)
         let server = try JSONDecoder().decode(
             PayabliServerError.self,
             from: Data(#"{"title":"Internal server error","status":500}"#.utf8)
@@ -151,6 +148,22 @@ final class ErrorSummaryTests: XCTestCase {
 
         XCTAssertEqual(summary, "decline(no code)")
         XCTAssertFalse(summary.contains("Do not honor"), summary)
+    }
+
+    /// Only the service's answer names a decline's code in a record: a decline a host decodes from its own JSON has none.
+    func testADeclineDecodedFromAHostsJsonCarriesNoCode() throws {
+        for body in [#"{"code":"D2001"}"#, #"{"code":"123"}"#, #"{"code":"0425"}"#] {
+            let decline = try JSONDecoder().decode(PayabliDeclineError.self, from: Data(body.utf8))
+
+            XCTAssertNil(decline.loggedCode, body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline(no code)", body)
+        }
+    }
+
+    func testADeclineCodeOfAnotherShapeIsWrittenUnexpected() throws {
+        let decline = try Self.serviceDecline(#"{"code":"4111111111111111","reason":"Do not honor"}"#)
+
+        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline([unexpected])")
     }
 
     func testAServerFailureWithoutAStatusSaysSo() throws {
@@ -226,4 +239,19 @@ final class ErrorSummaryTests: XCTestCase {
 
         XCTAssertEqual(ErrorSummary.of(error).rendered, "other(3)")
     }
+
+    /// A decline as the transport reads it from a 402 answer.
+    ///
+    /// - Parameter body: the answer's body.
+    /// - Returns: the decline `mapPayabliHTTPError` throws.
+    private static func serviceDecline(_ body: String) throws -> PayabliDeclineError {
+        do {
+            try mapPayabliHTTPError(response: PayabliResponse(statusCode: 402, headers: [:], body: Data(body.utf8)))
+        } catch let PayabliPaymentError.decline(decline) {
+            return decline
+        }
+        throw NotADecline()
+    }
+
+    private struct NotADecline: Error {}
 }

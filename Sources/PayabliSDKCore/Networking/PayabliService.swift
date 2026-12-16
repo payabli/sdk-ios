@@ -259,7 +259,8 @@ package func mapPayabliHTTPError(
     case 402:
         let decline = (try? decoder.decode(PayabliDeclineError.self, from: response.body))
             ?? PayabliDeclineError()
-        throw PayabliPaymentError.decline(decline.carrying(httpStatus: status, rawCode: rawCode))
+        let loggedCode = (try? decoder.decode(ErrorCodeBody.self, from: response.body))?.logged
+        throw PayabliPaymentError.decline(decline.carrying(httpStatus: status, rawCode: rawCode, loggedCode: loggedCode))
 
     case 403:
         throw PayabliGenericError(type: .permissionDenied, reason: "Forbidden (403)", httpStatus: status, rawCode: rawCode)
@@ -382,6 +383,7 @@ package func isOpenOutcomeAnswered401(_ response: PayabliResponse) -> Bool {
 /// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
 private struct ErrorCodeBody: Decodable {
     let code: String?
+    let logged: ResponseCode?
 
     private enum CodingKeys: String, CodingKey {
         case code
@@ -394,5 +396,7 @@ private struct ErrorCodeBody: Decodable {
         let legacy = (try? container.decodeIfPresent(Int.self, forKey: .responseCode))
             ?? (try? container.decodeIfPresent(String.self, forKey: .responseCode)).flatMap { Int($0) }
         code = named ?? legacy.map(String.init)
+        logged = (try? container.decodeIfPresent(ResponseCode.self, forKey: .code))
+            ?? (try? container.decodeIfPresent(ResponseCode.self, forKey: .responseCode)) ?? nil
     }
 }
