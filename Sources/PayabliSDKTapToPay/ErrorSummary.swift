@@ -53,8 +53,8 @@ enum ErrorSummary {
     static func of(_ error: PayabliTTPError) -> PayabliLogMessage {
         switch error {
         case .notInitialized: return "notInitialized"
-        case let .invalidState(current, attempted):
-            return "invalidState(current: \(name(of: current)), attempted: \(identifier: attempted))"
+        case let .invalidState(current, _):
+            return "invalidState(current: \(name(of: current)))"
         case let .notReady(current): return "notReady(current: \(name(of: current)))"
         case .devicePendingActivation: return "devicePendingActivation"
         case .tokenExpired: return "tokenExpired"

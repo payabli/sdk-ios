@@ -51,7 +51,7 @@ final class ErrorSummaryTests: XCTestCase {
         let reason = "Card belongs to another merchant"
         let expected: [(PayabliTTPError, String)] = [
             (.notInitialized, "notInitialized"),
-            (.invalidState(current: .ready, attempted: "charge"), "invalidState(current: ready, attempted: charge)"),
+            (.invalidState(current: .ready, attempted: "4111111111111111"), "invalidState(current: ready)"),
             (.notReady(current: .attestingDevice), "notReady(current: attestingDevice)"),
             (.devicePendingActivation(), "devicePendingActivation"),
             (.tokenExpired, "tokenExpired"),
