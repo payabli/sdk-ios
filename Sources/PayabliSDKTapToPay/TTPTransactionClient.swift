@@ -92,7 +92,7 @@ package final class TTPTransactionClient: Sendable {
 
         logger
             .info(
-                "[initiate] ← isApproved=\(envelope.isApproved) code=\(identifier: envelope.code) " +
+                "[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) " +
                     "paymentTransId=\(transactionId: envelope.data?.paymentTransId)"
             )
 

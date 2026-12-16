@@ -31,8 +31,8 @@ enum ErrorSummary {
     static func of(_ error: PayabliPaymentError) -> PayabliLogMessage {
         switch error {
         case let .decline(decline):
-            guard let code = decline.rawCode else { return "decline(no code)" }
-            return "decline(\(identifier: code))"
+            guard let code = decline.loggedCode else { return "decline(no code)" }
+            return "decline(\(code))"
         case let .server(server):
             guard let status = server.httpStatus else { return "server(no status)" }
             return "server(\(status))"
