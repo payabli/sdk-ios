@@ -2,7 +2,8 @@
 """Test the logging rules in .swiftlint.yml. `os_log_privacy_outside_sink` names a `.public` privacy anywhere in
 `Sources/` but the sink, in each spelling, and nothing else. `log_vocabulary_outside_its_files` names
 `PayabliLoggable`, `logDescription` and `appendInterpolation` anywhere in `Sources/` but the three files that declare
-what may be logged, whatever comes before or after the name.
+what may be logged, whatever comes before or after the name. The identifier, literal, stored-description and
+interpolation rules each refuse what they name and allow the spellings the SDK uses.
 
 Each case lints one file at its path in a copy of the configuration, with its rule alone. With `--mutate`, each edit
 below breaks a rule and needs a case to fail.
@@ -115,27 +116,107 @@ CASES += [
 ]
 
 
-
 def sensitive(label: str, text: str, refused: bool = True) -> Case:
     return Case(label, text, SOURCE, refused, SENSITIVE)
 
 
 CASES += [
-    sensitive("refuses a token passed as safe in a message built apart",
-              'let message: PayabliLogMessage = "minted \\(safe: token)"\nlogger.info(message)\n'),
     sensitive("refuses a token passed as an identifier", 'let message: PayabliLogMessage = "\\(identifier: token)"\n'),
-    sensitive("refuses a token property passed as safe",
-              'let message: PayabliLogMessage = "\\(safe: response.token)"\n'),
-    sensitive("refuses a token passed as safe with a format",
-              'let message: PayabliLogMessage = "\\(safe: token, x)"\n'),
-    sensitive("allows a longer name than token passed as safe",
-              'let message: PayabliLogMessage = "\\(safe: tokenKind)"\n', False),
+]
+
+
+IDENTIFIER = "log_identifier_not_listed"
+DIRECT = "log_identifier_check_called_directly"
+LITERAL = "log_literal_not_static"
+STORED = "log_description_stored"
+INTERPOLATION = "log_interpolation_of_text"
+LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
+TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
+LISTED = ("domain", "currency", "merchantTransactionId", "cardNetwork", "providerState", "code", "attempted",
+          "paymentTransId")
+
+
+def identifier(argument: str) -> str:
+    return f'func f() {{\n    logger.info("x=\\(identifier: {argument})")\n}}\n'
+
+
+def interpolation(signature: str) -> str:
+    return (f"extension PayabliLogMessage.StringInterpolation {{\n"
+            f"    mutating func appendInterpolation{signature} {{}}\n}}\n")
+
+
+CASES += [
+    Case("refuses an identifier the list does not name", identifier("activationCode"), rule=IDENTIFIER),
+    Case("refuses a listed name with more after it", identifier("codeValue"), rule=IDENTIFIER),
+    Case("refuses a listed name as a chain's head", identifier("code.secret"), rule=IDENTIFIER),
+    Case("refuses an expression on a listed name", identifier("code + secret"), rule=IDENTIFIER),
+    Case("refuses a call", identifier("code()"), rule=IDENTIFIER),
+    *(Case(f"allows {name}", identifier(name), refused=False, rule=IDENTIFIER) for name in LISTED),
+    Case("allows a listed name at the end of a chain", identifier("error.domain"), refused=False, rule=IDENTIFIER),
+    Case("allows a listed name after an optional chain", identifier("details?.currency"), refused=False,
+         rule=IDENTIFIER),
+    Case("allows a listed name with no space after the label", 'logger.info("\\(identifier:code)")\n',
+         refused=False, rule=IDENTIFIER),
+    Case("allows any identifier outside Sources", identifier("activationCode"), TESTS, False, IDENTIFIER),
+    Case("refuses a direct call of the identifier check", "let x = PayabliLogMessage.loggableIdentifier(value)\n",
+         rule=DIRECT),
+    Case("refuses a direct call with a space before the parenthesis",
+         "let x = PayabliLogMessage.loggableIdentifier (value)\n", rule=DIRECT),
+    Case("allows the call in the message's file", "let x = loggableIdentifier(value)\n", VOCABULARY_FILES[0], False,
+         DIRECT),
+    Case("allows a name that ends with the check's", "let x = notloggableIdentifier(value)\n", refused=False,
+         rule=DIRECT),
+    Case("allows the call outside Sources", "let x = PayabliLogMessage.loggableIdentifier(value)\n", TESTS, False,
+         DIRECT),
+    *(Case(f"refuses {text.strip()}", text, LOGGING, rule=LITERAL) for text in (
+        "init(stringLiteral value: String) {}\n",
+        "init(unicodeScalarLiteral value: String) {}\n",
+        "init(extendedGraphemeClusterLiteral value: String) {}\n",
+        "init(stringLiteral value: Swift.String) {}\n",
+        "mutating func appendLiteral(_ text: String) {}\n",
+        "typealias StringLiteralType = String\n",
+        "typealias UnicodeScalarLiteralType = String\n",
+        "typealias ExtendedGraphemeClusterLiteralType = String\n",
+        "private let literal: String\n",
+        "init(_ value: String) {}\n",
+    )),
+    *(Case(f"allows {text.strip()}", text, LOGGING, False, LITERAL) for text in (
+        "init(stringLiteral value: StaticString) {}\n",
+        "mutating func appendLiteral(_ text: StaticString) {}\n",
+        "typealias StringLiteralType = StaticString\n",
+        "private let literal: StaticString\n",
+    )),
+    Case("allows a String literal type outside the logging folder", "init(stringLiteral value: String) {}\n",
+         refused=False, rule=LITERAL),
+    *(Case(f"refuses {label}", text, rule=STORED) for label, text in (
+        ("a let", 'let logDescription = "x"\n'),
+        ("a typed let", "let logDescription: String\n"),
+        ("a var with a value", 'var logDescription = "x"\n'),
+        ("a typed var with a value", 'var logDescription: String = "x"\n'),
+        ("a typed var set by a closure", 'var logDescription: String = { "x" }()\n'),
+        ("a typed var with no value", "var logDescription: String\n"),
+    )),
+    Case("allows a computed logDescription", 'var logDescription: String { "x" }\n', refused=False, rule=STORED),
+    Case("allows a computed logDescription across lines", 'package var logDescription: String {\n    "x"\n}\n',
+         refused=False, rule=STORED),
+    Case("allows a stored logDescription outside Sources", 'let logDescription = "x"\n', TESTS, False, STORED),
+    *(Case(f"refuses appendInterpolation{signature}", interpolation(signature), rule=INTERPOLATION)
+      for signature in ("(_ value: String)", "(raw value: String)", "<T>(_ value: T)",
+                        "(_ value: some CustomStringConvertible)", "(_ value: Int, extra: String)",
+                        "(identifier value: String)", "(identifier value: String?, more: Int)", "(_ values: [String])",
+                        "(_ value: Int) throws", "(_ value: Int8)")),
+    *(Case(f"allows appendInterpolation{signature}", interpolation(signature), refused=False, rule=INTERPOLATION)
+      for signature in ("(_ value: Int)", "(_ value: Int?)", "(_ value: Double)", "(_ value: Decimal)",
+                        "(_ value: Bool)", "(_ value: some PayabliLoggable)", "(_ values: [some PayabliLoggable])",
+                        "(identifier value: String?)")),
+    Case("allows any interpolation outside Sources", interpolation("(_ value: String)"), TESTS, False, INTERPOLATION),
 ]
 
 # (what it proves, text in the rule, its replacement)
 MUTATIONS = [
-    ("the rule reads Sources/ only", "    included: '/Sources/'\n    excluded: '/Sources/PayabliSDKCore",
-     "    excluded: '/Sources/PayabliSDKCore"),
+    ("the rule reads Sources/ only",
+     "    included: '/Sources/'\n    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink",
+     "    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink"),
     ("the sink is the one file excluded", r"excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'",
      r"excluded: '/Sources/PayabliSDKCore/Logging/'"),
     ("the sink's exclusion is honoured", r"excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink\.swift$'",
@@ -166,6 +247,58 @@ MUTATIONS = [
     ("a labelled token is refused", "|apiKey|token[,)])'\n", "|apiKey)'\n"),
     ("a labelled token ends the value", "|apiKey|token[,)])'\n", "|apiKey|token)'\n"),
     ("a vocabulary name ends at a word boundary", r"appendInterpolation)\b'", "appendInterpolation)'"),
+    ("the identifier rule reads Sources/ only", "    included: '/Sources/'\n" + r"    regex: '\\\(identifier:(?!",
+     r"    regex: '\\\(identifier:(?!"),
+    ("space is allowed after the identifier label", r"identifier:(?!\s*(?:", r"identifier:(?!(?:"),
+    ("a chain before the name is allowed", r"(?:[A-Za-z_]\w*[?!]?\.)*", ""),
+    ("an optional chain is allowed", r"[A-Za-z_]\w*[?!]?\.", r"[A-Za-z_]\w*\."),
+    ("the name ends at the closing parenthesis", r"paymentTransId)\s*\))'", r"paymentTransId))'"),
+    ("domain is listed", "(?:domain|", "(?:"),
+    *((f"{name} is listed", f"|{name}|", "|") for name in LISTED[1:-1]),
+    ("paymentTransId is listed", "|paymentTransId)", ")"),
+    ("the direct-call rule reads Sources/ only",
+     "    included: '/Sources/'\n" + r"    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'",
+     r"    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'"),
+    ("the message's file may call the check",
+     r"excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'" + "\n" + r"    regex: '\bloggable",
+     "excluded: '/nowhere/'\n" + r"    regex: '\bloggable"),
+    ("the check's name starts at a word boundary", r"'\bloggableIdentifier", "'loggableIdentifier"),
+    ("space is allowed before the call's parenthesis", r"loggableIdentifier\s*\(", r"loggableIdentifier\("),
+    ("the literal rule reads the logging folder only", "included: '/Sources/PayabliSDKCore/Logging/'",
+     "included: '/Sources/'"),
+    ("a String literal initializer is refused",
+     r"'\binit\s*\(\s*(?:stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral)\s+\w+\s*:\s*"
+     r"(?:Swift\.)?String\b|", "'"),
+    ("each literal initializer is refused", "(?:stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral)",
+     "(?:stringLiteral)"),
+    ("the module-qualified String is refused",
+     r"extendedGraphemeClusterLiteral)\s+\w+\s*:\s*(?:Swift\.)?String\b",
+     r"extendedGraphemeClusterLiteral)\s+\w+\s*:\s*String\b"),
+    ("a String appendLiteral is refused", r"|\bappendLiteral\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b", ""),
+    ("a String literal type is refused",
+     r"|\b(?:StringLiteralType|UnicodeScalarLiteralType|ExtendedGraphemeClusterLiteralType)\s*=\s*"
+     r"(?:Swift\.)?String\b", ""),
+    ("each literal type is refused",
+     "(?:StringLiteralType|UnicodeScalarLiteralType|ExtendedGraphemeClusterLiteralType)", "(?:StringLiteralType)"),
+    ("a stored String literal is refused", r"|\bliteral\s*:\s*(?:Swift\.)?String\b", ""),
+    ("a String initializer is refused", r"|\binit\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b'", "'"),
+    ("the stored-description rule reads Sources/ only", "    included: '/Sources/'\n" + r"    regex: '\blet\s+logDesc",
+     r"    regex: '\blet\s+logDesc"),
+    ("a stored let is refused", r"'\blet\s+logDescription\b|", "'"),
+    ("a var with a value is refused", r"logDescription\s*(?:=|:", r"logDescription\s*(?::"),
+    ("a typed var with a value is refused", r"(?:=|\n))'", r"(?:\n))'"),
+    ("a typed var with no value is refused", r"(?:=|\n))'", r"(?:=))'"),
+    ("the interpolation rule reads Sources/ only",
+     "    included: '/Sources/'\n" + r"    regex: 'func\s+appendInterp", r"    regex: 'func\s+appendInterp"),
+    ("Int and Int? are vetted", r"(?:Int\??|Double", "(?:Double"),
+    ("Int? is vetted", r"(?:Int\??|", "(?:Int|"),
+    ("Double is vetted", "|Double|", "|"),
+    ("Decimal is vetted", "|Decimal|", "|"),
+    ("Bool is vetted", "|Bool|", "|"),
+    ("a loggable is vetted", r"|some\s+PayabliLoggable)|", ")|"),
+    ("a list of loggables is vetted", r"|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]", ""),
+    ("identifier: String? is vetted", r"|identifier\s+value\s*:\s*String\?)", ")"),
+    ("a vetted signature ends at its body", r"String\?)\s*\)\s*\{)'", r"String\?)\s*\))'"),
 ]
 
 

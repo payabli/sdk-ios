@@ -120,7 +120,7 @@ have none; they build as dependencies of the products and the test targets.
   list, `log_identifier_not_listed` an `identifier:` argument its list does not name,
   `log_identifier_check_called_directly` a call of the identifier check outside the message's file,
   `log_description_stored` a stored `logDescription`, and in the logging files `log_literal_not_static` a `String`
-  literal type.
+  literal type. The same script tests each of these.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a
