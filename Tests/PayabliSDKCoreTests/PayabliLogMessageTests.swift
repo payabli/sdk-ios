@@ -2,8 +2,8 @@ import Foundation
 @testable import PayabliSDKCore
 import XCTest
 
-/// What each kind of value a log record may carry renders as. A `String` that is not passed as `identifier:` has no
-/// overload to reach, so its refusal is a build failure rather than a case here.
+/// What each kind of value a log record may carry renders as. A `String` has no overload to reach, so its refusal is a
+/// build failure rather than a case here.
 final class PayabliLogMessageTests: XCTestCase {
     func testALiteralIsTakenAsWritten() {
         let message: PayabliLogMessage = "session_state state=ready"
@@ -139,23 +139,6 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertFalse(PayabliLogMessage.self is any PayabliLoggable.Type)
     }
 
-    func testAnIdentifierIsWrittenOnlyWhenItHasAnIdentifiersShape() {
-        let written = ["A01", "TXN-LOG-CONTENT", "227-3f9a_b.c", "NSURLErrorDomain", "12345678901", String(repeating: "a", count: 64)]
-        for value in written {
-            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=\(value)", value)
-        }
-
-        let refused = [
-            "", "4111111111111111", "card 4111 1111 1111 1111", "411111111111", "Declined: name on card",
-            "line\nbreak", "quote\"d", "a,b", "a/b", "{\"k\":1}", "<x/>", "Ünïcode", String(repeating: "a", count: 65)
-        ]
-        for value in refused {
-            XCTAssertEqual(PayabliLogMessage("code=\(identifier: value)").rendered, "code=[unexpected]", value)
-        }
-
-        XCTAssertEqual(PayabliLogMessage("code=\(identifier: nil)").rendered, "code=<nil>")
-    }
-
     // MARK: - No card number reaches the sink
 
     /// One row per way a run of digits can enter a record. Each sentinel's last four digits appear nowhere else in its
@@ -170,10 +153,10 @@ final class PayabliLogMessageTests: XCTestCase {
             ("negative Int", "pan=\(-4_111_111_111_112_951)", "4111111111112951", "[REDACTED]"),
             ("Int?", "pan=\(optionalPan)", "4111111111113068", "[REDACTED]"),
             ("Decimal fraction", "a=\(Decimal(string: "0.411111115823")!)", "411111115823", "[REDACTED]"),
-            ("identifier, dashes", "id=\(identifier: "4111-1111-1111-6290")", "4111-1111-1111-6290", "[unexpected]"),
-            ("identifier, underscores", "id=\(identifier: "4111_1111_1111_7012")", "4111_1111_1111_7012", "[unexpected]"),
-            ("identifier, dots", "id=\(identifier: "4111.1111.1111.7135")", "4111.1111.1111.7135", "[unexpected]"),
-            ("identifier, spaces", "id=\(identifier: "4111 1111 1111 7246")", "4111 1111 1111 7246", "[unexpected]"),
+            ("dashes", "id=\(LeakingLoggable("4111-1111-1111-6290"))", "4111-1111-1111-6290", "[REDACTED]"),
+            ("underscores", "id=\(LeakingLoggable("4111_1111_1111_7012"))", "4111_1111_1111_7012", "[REDACTED]"),
+            ("dots", "id=\(LeakingLoggable("4111.1111.1111.7135"))", "4111.1111.1111.7135", "[REDACTED]"),
+            ("spaces", "id=\(LeakingLoggable("4111 1111 1111 7246"))", "4111 1111 1111 7246", "[REDACTED]"),
             ("two adjacent Ints", "pan=\(411_111)\(118_357)", "411111118357", "[REDACTED]"),
             ("joined with +", lhs + rhs, "411111119468", "[REDACTED]"),
             ("a loggable", "v=\(LeakingLoggable("4111111111110579"))", "4111111111110579", "[REDACTED]"),
@@ -224,14 +207,14 @@ final class PayabliLogMessageTests: XCTestCase {
     func testWhatMustSurviveSurvives() {
         let rows: [(message: PayabliLogMessage, expected: String)] = [
             ("at=2026-12-11T10:15:30.123Z", "at=2026-12-11T10:15:30.123Z"),
-            ("sdk=\(identifier: "0.3.0")", "sdk=0.3.0"),
+            ("sdk=\(LeakingLoggable("0.3.0"))", "sdk=0.3.0"),
             ("status=\(200) bytes=\(1234) ms=\(5678)", "status=200 bytes=1234 ms=5678"),
             ("attempt \(3) of \(5)", "attempt 3 of 5"),
-            ("id=\(identifier: "6F9619FF-8B86-D011-B42D-00C04FC964FF")", "id=6F9619FF-8B86-D011-B42D-00C04FC964FF"),
-            ("id=\(identifier: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")", "id=E621E1F8-C36C-495A-93FC-0C247A3E6E5F"),
-            ("txn=\(identifier: "3a7f21c9e0b84d5f9a6e2c1b7d0f4e38")", "txn=3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"),
-            ("id=\(identifier: "6F9619FF-8B86-1011-1420-00C04FC964FF")", "id=6F9619FF-8B86-1011-1420-00C04FC964FF"),
-            ("txn=\(identifier: "227-3f9a_b.c")", "txn=227-3f9a_b.c"),
+            ("id=\(LeakingLoggable("6F9619FF-8B86-D011-B42D-00C04FC964FF"))", "id=6F9619FF-8B86-D011-B42D-00C04FC964FF"),
+            ("id=\(LeakingLoggable("E621E1F8-C36C-495A-93FC-0C247A3E6E5F"))", "id=E621E1F8-C36C-495A-93FC-0C247A3E6E5F"),
+            ("txn=\(LeakingLoggable("3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"))", "txn=3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"),
+            ("id=\(LeakingLoggable("6F9619FF-8B86-1011-1420-00C04FC964FF"))", "id=6F9619FF-8B86-1011-1420-00C04FC964FF"),
+            ("txn=\(LeakingLoggable("227-3f9a_b.c"))", "txn=227-3f9a_b.c"),
             ("wait=\(1.2345678901234567)", "wait=1.235")
         ]
 
@@ -295,45 +278,29 @@ final class PayabliLogMessageTests: XCTestCase {
         ]
 
         for uuid in uuids {
-            XCTAssertEqual(PayabliLogMessage("id=\(identifier: uuid)").rendered, "id=\(uuid)")
+            XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable(uuid))").rendered, "id=\(uuid)")
         }
     }
 
-    /// 13 digits run from right after a dash to the next letter, so the run is not letter-bounded.
-    func testAUUIDWhoseDigitRunStartsAfterADashIsRefused() {
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "1001CDAF-4820-4329-9647-7C846458558B")").rendered, "id=[unexpected]")
+    /// 13 digits run from right after a dash to the next letter, so the run is not letter-bounded and is replaced.
+    func testAUUIDWhoseDigitRunStartsAfterADashIsRedacted() {
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("1001CDAF-4820-4329-9647-7C846458558B"))").rendered, "id=1001CDAF-[REDACTED]C846458558B")
     }
 
     func testElevenDigitsSurviveAndTwelveDoNot() {
         XCTAssertEqual(PayabliLogMessage("n=\(12_345_678_901)").rendered, "n=12345678901")
         XCTAssertEqual(PayabliLogMessage("n=\(123_456_789_012)").rendered, "n=[REDACTED]")
 
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "12345678901")").rendered, "id=12345678901")
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "123456789012")").rendered, "id=[unexpected]")
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "1234-5678-901")").rendered, "id=1234-5678-901")
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "1234-5678-9012")").rendered, "id=[unexpected]")
-    }
-
-    func testATaggedTokenOrJwsIsNotAnIdentifier() {
-        for tag in ["pyb_", "rt_", "at_", "act_", "sk_", "pk_", "eyJ"] {
-            for value in [tag + "Q7xk", tag.uppercased() + "Q7xk", tag.lowercased() + "Q7xk"] {
-                XCTAssertEqual(PayabliLogMessage("v=\(identifier: value)").rendered, "v=[unexpected]", value)
-            }
-        }
-
-        for value in ["-pyb_Q7xk", "_eyJhbGc", ".sk_x", "abc-at_x", "order.RT_x", "a_ACT_b", "x-pk_y"] {
-            XCTAssertEqual(PayabliLogMessage("v=\(identifier: value)").rendered, "v=[unexpected]", value)
-        }
-
-        for value in ["start_charge", "transact_x", "task_y", "format_x", "desk_y", "chat_z"] {
-            XCTAssertEqual(PayabliLogMessage("v=\(identifier: value)").rendered, "v=\(value)", value)
-        }
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("12345678901"))").rendered, "id=12345678901")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("123456789012"))").rendered, "id=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("1234-5678-901"))").rendered, "id=1234-5678-901")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("1234-5678-9012"))").rendered, "id=[REDACTED]")
     }
 
     /// A letter ends a run, and a run with a letter directly on both sides needs 12 digits in a row to be refused.
-    func testALetterInterleavedRunPassesIdentifierByDecision() {
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "4111a1111b1111c1111")").rendered, "id=4111a1111b1111c1111")
-        XCTAssertEqual(PayabliLogMessage("id=\(identifier: "x4111-1111-1111-1111y")").rendered, "id=x4111-1111-1111-1111y")
+    func testALetterInterleavedRunPassesByDecision() {
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("4111a1111b1111c1111"))").rendered, "id=4111a1111b1111c1111")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "id=x4111-1111-1111-1111y")
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "v=x4111-1111-1111-1111y")
     }
 

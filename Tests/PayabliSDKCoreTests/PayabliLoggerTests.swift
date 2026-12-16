@@ -85,7 +85,7 @@ final class PayabliLoggerTests: XCTestCase {
     func testASweepRejectsARecordCarryingOnlyTheLastFour() {
         let sink = RecordingLogSink()
         let credential = "SENTINEL-PARTIAL-CREDENTIAL-WXYZ"
-        PayabliLogger(category: .auth, sink: sink).info("last four \(identifier: "WXYZ")")
+        PayabliLogger(category: .auth, sink: sink).info("last four WXYZ")
 
         XCTAssertFalse(flattenLog(sink.records).contains(credential), "the whole value is absent")
         XCTAssertEqual(sweepLog(for: [credential], in: sink.records), .found("WXYZ"))
