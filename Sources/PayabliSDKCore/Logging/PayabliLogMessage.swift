@@ -187,6 +187,22 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
     }
 }
 
+/// A record printed outside the logger, by a debugger, `dump`, `String(describing:)` or a test failure, shows only its
+/// checked text.
+extension PayabliLogMessage: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    package var description: String {
+        rendered
+    }
+
+    package var debugDescription: String {
+        "PayabliLogMessage(\(rendered.debugDescription))"
+    }
+
+    package var customMirror: Mirror {
+        Mirror(self, children: ["rendered": rendered])
+    }
+}
+
 /// A response code read from the service's answer: 1 to 4 ASCII digits, or an ASCII capital and 4 digits. It is
 /// held as numbers, and any other text is written `[unexpected]`. Only decoding an answer makes one.
 package struct ResponseCode: Sendable, Equatable, Decodable, PayabliLoggable {
