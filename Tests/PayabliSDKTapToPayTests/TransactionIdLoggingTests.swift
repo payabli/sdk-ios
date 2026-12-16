@@ -63,7 +63,10 @@ final class TransactionIdLoggingTests: XCTestCase {
     func testTheInitiateAnswerIsLoggedWithItsIdAndCode() async throws {
         let rows: [(id: String, line: String)] = [
             ("3040-\(Self.hex)", "paymentTransId=3040-\(Self.hex)"),
-            ("3040-ab123456789012cd\(String(repeating: "e", count: 16))", "paymentTransId=3040-ab[REDACTED]cd\(String(repeating: "e", count: 16))"),
+            (
+                "3040-ab123456789012cd\(String(repeating: "e", count: 16))",
+                "paymentTransId=3040-ab[REDACTED]cd\(String(repeating: "e", count: 16))"
+            ),
             ("4111111111-111111\(String(repeating: "a", count: 26))", "paymentTransId=[REDACTED]\(String(repeating: "a", count: 26))")
         ]
         for row in rows {
@@ -71,7 +74,12 @@ final class TransactionIdLoggingTests: XCTestCase {
             let body = try JSONSerialization.data(withJSONObject: ["code": "A0000", "data": ["paymentTransId": row.id]])
             let client = TTPTransactionClient(transport: RecordingRouteTransport(answer: .status(200, body: body)), logger: sink.logger)
 
-            let opened = try await client.initiate(entryPoint: "e", deviceId: "d", idempotencyKey: "k", paymentDetails: PayabliTTPPaymentDetails(amount: 1))
+            let opened = try await client.initiate(
+                entryPoint: "e",
+                deviceId: "d",
+                idempotencyKey: "k",
+                paymentDetails: PayabliTTPPaymentDetails(amount: 1)
+            )
 
             XCTAssertEqual(opened.id, row.id)
             XCTAssertTrue(sink.lines.contains("[initiate] ← isApproved=true code=A0000 \(row.line)"), "\(sink.lines)")
@@ -93,7 +101,10 @@ final class TransactionIdLoggingTests: XCTestCase {
             )
         }
         let unread = CardReadRequest(amount: 1, merchantTransactionId: "3040-\(Self.hex)")
-        XCTAssertEqual(FiservCardReader.chargeLine(for: unread, currency: nil).rendered, "[fiserv.charges] → amount=1 currency=<nil> merchantTxId=<nil>")
+        XCTAssertEqual(
+            FiservCardReader.chargeLine(for: unread, currency: nil).rendered,
+            "[fiserv.charges] → amount=1 currency=<nil> merchantTxId=<nil>"
+        )
     }
 
     private struct Holder: Decodable {
