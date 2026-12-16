@@ -45,7 +45,7 @@ final class ChargeLogContentTests: XCTestCase {
             merchantInvoiceNumber: Self.invoiceNumber
         )
 
-        let line = FiservCardReader.chargeLine(for: request, currency: "USD").rendered
+        let line = FiservCardReader.chargeLine(for: request, currency: .usd).rendered
 
         XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=123-4111111111111111aaaaaaaaaaaaaaaa")
         for value in [Self.merchantOrderId, Self.invoiceNumber] {

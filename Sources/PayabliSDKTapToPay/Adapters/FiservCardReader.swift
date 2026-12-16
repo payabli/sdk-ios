@@ -34,7 +34,10 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     /// The one currency a reader is armed in.
-    static let readerCurrency = "USD"
+    static let armedCurrency = PayabliCurrency.usd
+
+    /// The armed currency's code, as the configuration route sends it.
+    static let readerCurrency = armedCurrency.code
 
     /// `/config` `credentials` block — maps 1:1 to `FiservTTPConfig`.
     struct Credentials: Sendable {
@@ -154,8 +157,9 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// - Parameter request: the charge being sent to the processor.
     /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
-    static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
-        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(identifier: currency) " +
+    static func chargeLine(for request: CardReadRequest, currency: PayabliCurrency?) -> PayabliLogMessage {
+        let armed: PayabliLogMessage = currency.map { "\($0)" } ?? "<nil>"
+        return "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(armed) " +
             "merchantTxId=\(transactionId: request.merchantTransactionId)"
     }
 
@@ -362,7 +366,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 createToken: false
             )
 
-            logger.info(Self.chargeLine(for: request, currency: credentials?.currencyCode))
+            logger.info(Self.chargeLine(for: request, currency: credentials.map { _ in Self.armedCurrency }))
 
             let started = Date()
             let response: Models.CommerceHubResponse
