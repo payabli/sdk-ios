@@ -182,7 +182,7 @@ final class DeviceServiceClient: Sendable {
         }
         let request = try PayabliRequest.json(
             method: .post,
-            path: route.template.template,
+            path: route.template.path,
             route: route.template,
             headers: headers,
             jsonBody: body,

@@ -18,8 +18,8 @@ final class RequestRouteLoggingTests: XCTestCase {
         _ = try await makeTransport(sink: sink).perform(Self.request(route: Self.template))
 
         XCTAssertEqual(stub.count, 1, "the request reached the network, so there was a path to leak")
-        assertLogged("→ PATCH \(Self.template.template)", in: sink, category: .network)
-        assertLogged("← PATCH \(Self.template.template) [200]", in: sink, category: .network)
+        assertLogged("→ PATCH \(Self.template.path)", in: sink, category: .network)
+        assertLogged("← PATCH \(Self.template.path) [200]", in: sink, category: .network)
         assertNeverLogged([Self.identifier], in: [sink])
     }
 
@@ -43,7 +43,7 @@ final class RequestRouteLoggingTests: XCTestCase {
             XCTAssertEqual(error.type, .networkError)
         }
 
-        assertLogged("Network error on \(Self.template.template): NSURLErrorDomain -1003", in: sink, category: .network)
+        assertLogged("Network error on \(Self.template.path): NSURLErrorDomain -1003", in: sink, category: .network)
         assertNeverLogged([Self.identifier], in: [sink])
     }
 
@@ -54,7 +54,7 @@ final class RequestRouteLoggingTests: XCTestCase {
 
         _ = try? await makeTransport(sink: sink).perform(Self.request(route: Self.template))
 
-        assertLogged("Network error on \(Self.template.template): other 9", in: sink, category: .network)
+        assertLogged("Network error on \(Self.template.path): other 9", in: sink, category: .network)
         assertNeverLogged(["Jane Smith"], in: [sink])
     }
 
@@ -100,7 +100,7 @@ final class RequestRouteLoggingTests: XCTestCase {
     private static func request(route: RouteTemplate?) -> PayabliRequest {
         PayabliRequest(
             method: .patch,
-            path: PercentEncoding.path(from: template.template, segment: PercentEncoding.segment(identifier)),
+            path: PercentEncoding.path(from: template.path, segment: PercentEncoding.segment(identifier)),
             route: route
         )
     }

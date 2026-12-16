@@ -55,7 +55,7 @@ final class PayInPaymentFlowClient: Sendable {
 
         let body = try PayInPaymentFlowJSONBody.encode(AuthorizedCaptureBody(paymentDetails: request.paymentDetails))
         let payabliRequest = try buildRequest(
-            path: PercentEncoding.path(from: PayInRoutes.captureAuthorized.template, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.captureAuthorized.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.captureAuthorized,
             query: [],
             idempotencyKey: idempotencyKey,
@@ -88,7 +88,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
 
         let payabliRequest = try buildRequest(
-            path: PercentEncoding.path(from: PayInRoutes.void.template, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.void.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.void,
             query: [],
             idempotencyKey: idempotencyKey
@@ -111,7 +111,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
         let request = PayabliRequest(
             method: .get,
-            path: PercentEncoding.path(from: PayInRoutes.read.template, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.read.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.read,
             isCallerRefusal: { $0.statusCode == 401 && Self.legacyCode(of: $0) == Self.callerMayNotRead }
         )
@@ -200,7 +200,7 @@ final class PayInPaymentFlowClient: Sendable {
         do {
             body = try encodedTransactionBody(entry: entry, request: request)
             let payabliRequest = try buildRequest(
-                path: route.template,
+                path: route.path,
                 route: route,
                 query: request.queryItems(allowsACHValidation: allowsACHValidation),
                 idempotencyKey: idempotencyKey,

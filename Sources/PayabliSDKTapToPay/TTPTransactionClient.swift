@@ -61,7 +61,7 @@ package final class TTPTransactionClient: Sendable {
         // Bearer header is injected by the transport (AuthenticatedTransport).
         let request = try PayabliRequest.json(
             method: .post,
-            path: Self.initiateRoute.template,
+            path: Self.initiateRoute.path,
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
@@ -254,7 +254,7 @@ package final class TTPTransactionClient: Sendable {
     ///   may not act on the payment.
     private func send(paymentTransId: String, body: Data) async throws {
         let logger = self.logger
-        let path = PercentEncoding.path(from: Self.updateRoute.template, segment: PercentEncoding.segment(paymentTransId))
+        let path = PercentEncoding.path(from: Self.updateRoute.path, segment: PercentEncoding.segment(paymentTransId))
         let transport = self.transport
 
         try await Retry.run(policy: retryPolicy, logger: logger) { attempt in

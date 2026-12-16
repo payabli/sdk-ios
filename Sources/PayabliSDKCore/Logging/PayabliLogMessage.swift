@@ -200,12 +200,12 @@ package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleB
     }
 
     /// The template's text, for building the path a request is sent to.
-    package var template: String {
+    package var path: String {
         literal.description
     }
 
     package var logDescription: String {
-        template
+        path
     }
 
     /// Compares two routes by their template text.
@@ -214,7 +214,7 @@ package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleB
     /// - Parameter rhs: the other route.
     /// - Returns: whether the two templates are the same text.
     package static func == (lhs: RouteTemplate, rhs: RouteTemplate) -> Bool {
-        lhs.template == rhs.template
+        lhs.path == rhs.path
     }
 }
 
