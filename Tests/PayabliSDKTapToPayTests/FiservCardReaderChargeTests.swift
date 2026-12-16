@@ -80,6 +80,25 @@ import XCTest
             }
         }
 
+        /// The answer line names the card network the result carries, from a closed set.
+        func testTheAnswerLineNamesTheCardNetworkTheResultCarries() {
+            let rows: [(network: String?, written: String)] = [
+                ("VISA", "cardNetwork=visa"), ("Master Card", "cardNetwork=mastercard"),
+                ("4111111111111111", "cardNetwork=other"), (nil, "cardNetwork=<nil>")
+            ]
+            for row in rows {
+                let result = CardReadResult(
+                    provider: "fiserv", encryptedPayload: Data(), cardNetwork: row.network,
+                    providerResponseJSON: Data("{}".utf8), providerState: "CAPTURED"
+                )
+
+                XCTAssertEqual(
+                    FiservCardReader.answerLine(for: result, elapsedMs: 7).rendered,
+                    "[fiserv.charges] ← OK (7ms) bytes=2 \(row.written) state=CAPTURED"
+                )
+            }
+        }
+
         /// A declined cancel after a timed-out charge is a refused void, so the sale may have captured.
         func testADeclinedCancelInPlaceOfTheChargeIsNotADecline() async throws {
             let response = try JSONDecoder().decode(
