@@ -211,7 +211,7 @@ custom_rules:
   log_description_stored:
     name: "Log description stored"
     included: '/Sources/'
-    regex: '\blet\s+logDescription\b|\bvar\s+logDescription\s*(?:=|:[^{\n]*(?:=|\n))'
+    regex: '\blet\s+`?logDescription\b|\bvar\s+`?logDescription`?\s*(?:=|:[^{\n]*(?:=|\n|\{\s*(?:didSet|willSet)\b))'
     message: "Compute logDescription from a closed set of values; never store it."
     severity: error
 
@@ -220,7 +220,7 @@ custom_rules:
   log_interpolation_of_text:
     name: "Log interpolation outside the vetted kinds"
     included: '/Sources/'
-    regex: 'func\s+appendInterpolation\b(?!\s*\((?:_\s+value\s*:\s*(?:Int\??|Double|Decimal|Bool|some\s+PayabliLoggable)|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]|_\s+message\s*:\s*PayabliLogMessage)\s*\)\s*\{)'
+    regex: 'func\s+`?appendInterpolation`?(?![\w`])(?!\s*\((?:_\s+value\s*:\s*(?:Int\??|Double|Decimal|Bool|some\s+PayabliLoggable)|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]|_\s+message\s*:\s*PayabliLogMessage)\s*\)\s*\{)'
     message: "A log interpolation takes an Int, Int?, Double, Decimal, Bool, a PayabliLoggable, a list of them, or another PayabliLogMessage."
     severity: error
 
