@@ -25,6 +25,10 @@ The checks:
     one of them; and those files refer to nothing another SDK file defines but a type's or a protocol's descriptor
     and the numbers in NUMBER_CALLS, so what they log is written in them;
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
+  * only the files TYPE_RULES names call each member it lists of a type a record shows, and no file calls a member it
+    leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type that
+    stores one; only the types in LOGGABLE_TYPES conform to `PayabliLoggable`; and the file that declares
+    `RouteTemplate` defines nothing that returns one but its literal initializer;
   * the sink's text is the one this check was last changed against.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
@@ -34,9 +38,10 @@ through a protocol on a value whose type it does not name, a class's method tabl
 make, a stored property or an enum payload of a type another file declares, which it reads with no call, a
 conformance or a description the runtime finds while it runs, as `String(describing: Optional(value))` makes it do
 for a type the file names (no code here does that today; a later change narrows the vocabulary to the logging files
-and refuses those lookups there), compiler flags passed outside
-the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in another
-language, and code compiled only for x86_64.
+and refuses those lookups there), JSON a file DECODER_RULES lists builds itself and then decodes, a type such a file
+declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, compiler flags passed
+outside the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in
+another language, and code compiled only for x86_64.
 
     python3 Scripts/check-log-symbols.py <derived data path> [repository root]
 """
@@ -194,6 +199,61 @@ ALLOWED_MEMBER = re.compile(
     r"|StringInterpolation\.(?:init\(literalCapacity:|appendLiteral\(|appendInterpolation[(<])"
     r"|\+ infix\("
 )
+# Who may call what of a type whose values a record shows. Each member pattern, matched at the member's start, names
+# the objects that may call it, or EVERY; a member no pattern matches is refused. A closed enum's other members are
+# open to every object, since each of its values is a literal. Metadata, conformances and copies are
+# not members, so any object may carry a value. A type in LOGGABLE_TYPES and not here is a closed set whose every
+# value's text is a literal, so any member of it may be called.
+EVERY = frozenset({"*"})
+CORE = "PayabliSDKCore/"
+TAP = "PayabliSDKTapToPay/"
+TYPE_RULES = {
+    "PayabliSDKCore.RouteTemplate": ((r"init\(stringLiteral: Swift\.StaticString\) -> ", EVERY),
+                                     (r"path\.getter : ", EVERY)),
+    "PayabliSDKCore.ErrorDomain": ((r"init\(of: Swift\.Error\) -> ",
+                                    frozenset({TAP + "ErrorSummary.o", TAP + "AppAttestService+Requests.o",
+                                               CORE + "PayabliService.o"})), (r"", EVERY)),
+    "PayabliSDKCore.ResponseCode": (),
+    "PayabliSDKTapToPay.TransactionId": (),
+    "PayabliSDKTapToPay.CardNetwork": ((r"init\(parsing: Swift\.String\?\) -> ",
+                                        frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),
+    "PayabliSDKTapToPay.ReaderTransactionState": ((r"init\(parsing: Swift\.String\?\) -> ",
+                                                   frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),
+    "PayabliSDKTapToPay.CustomerFieldPresence": ((r"init\(field: ", frozenset({TAP + "PayabliTTP+Charge.o"})),),
+    # A response the service did not send could carry a code into a decline, so only the transport builds one. The
+    # pay-in error builds one with an empty body.
+    "PayabliSDKCore.PayabliResponse": ((r"init\(", frozenset({CORE + "PayabliService.o",
+                                                               "PayabliSDKPayIn/PayabliPayInError.o"})),
+                                       (r"", EVERY)),
+}
+# The types that hold a value read from the service's answer, with the objects that may decode each: the files that
+# decode the service's answers. Each type that stores one of these is listed too, so JSON an object builds cannot reach
+# the value through it.
+DECODER_RULES = {
+    "PayabliSDKCore.ResponseCode": frozenset({CORE + "PayabliService.o", CORE + "ResponseEnvelope.o"}),
+    "PayabliSDKCore.PayabliV2Envelope": frozenset({CORE + "PayabliV2Decoding.o", TAP + "TTPTransactionClient.o"}),
+    "PayabliSDKCore.PayabliDeclineError": frozenset({CORE + "PayabliService.o"}),
+    "PayabliSDKTapToPay.TransactionId": frozenset({TAP + "TTPTransactionWireFormat.o"}),
+    "PayabliSDKTapToPay.InitiateData": frozenset({TAP + "TTPTransactionClient.o"}),
+}
+DECODES = {name: re.compile(rf"(?<![\w.]){re.escape(name)}(?:<[^>]*>)?"
+                            r"(?: : Swift\.Decodable\b|\.init\(from: Swift\.Decoder\))")
+           for name in DECODER_RULES}
+# Every type that may conform to PayabliLoggable. The cross-capability tests build every value of each.
+LOGGABLE_TYPES = frozenset({
+    "PayabliSDKCore.PayabliErrorType", "PayabliSDKCore.PayabliLogger.Category", "PayabliSDKCore.LoggedCurrency",
+    "PayabliSDKCore.HTTPMethod", "PayabliSDKCore.ErrorDomain", "PayabliSDKCore.ResponseCode",
+    "PayabliSDKCore.RouteTemplate", "PayabliSDKCore.SdkState", "PayabliSDKTapToPay.PayabliTTPSessionState",
+    "PayabliSDKTapToPay.CardNetwork", "PayabliSDKTapToPay.DeviceRoute", "PayabliSDKTapToPay.TransactionId",
+    "PayabliSDKTapToPay.LoggedCustomerField", "PayabliSDKTapToPay.ReaderCredentialKey",
+    "PayabliSDKTapToPay.CustomerFieldPresence", "PayabliSDKTapToPay.ReaderTransactionState",
+})
+CONFORMANCE = re.compile(r"protocol conformance descriptor for (?P<type>.+) : PayabliSDKCore\.PayabliLoggable in \w+")
+# The file that declares RouteTemplate may define nothing that returns one but its literal initializer, so a route is
+# made from source text only.
+ROUTE_HOME = CORE + "PayabliLogMessage.o"
+ROUTE_MADE = re.compile(r"(?:->|:) [^:]*PayabliSDKCore\.RouteTemplate\W*$")
+ROUTE_LITERAL = "PayabliSDKCore.RouteTemplate.init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.RouteTemplate"
 
 
 
@@ -446,6 +506,8 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     member = MESSAGE_MEMBER.search(demangled)
     if name not in VOCABULARY and member and not ALLOWED_MEMBER.match(member["member"]):
         return f"calls {demangled}. Build a PayabliLogMessage from a literal with interpolation"
+    if problem := type_problem(name, demangled):
+        return problem
     if function is not None and raw not in context.allowed and not ALLOWED_SHAPE.fullmatch(raw):
         return (f"calls {raw}, which {ALLOWED_FILE} does not list. List it once it is shown to write nothing to the "
                 "log or the console and to find nothing by its name")
@@ -453,6 +515,31 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     if unknown:
         return (f"calls {demangled}, from {', '.join(unknown)}. Add a module to MODULES in this check "
                 "once it is shown to reach no log or console writer")
+    return None
+
+
+def type_problem(name: str, demangled: str) -> str | None:
+    """Return why one object may not call a member of a type in TYPE_RULES, or decode a type in DECODER_RULES.
+
+    - Parameter name: the object, as `<target>/<file>.o`.
+    - Parameter demangled: the symbol it refers to, demangled.
+    - Returns: the refusal, or nil when the reference is allowed.
+    """
+    for type_name, rules in TYPE_RULES.items():
+        member = re.match(rf"(?:static )?{re.escape(type_name)}\.(?P<member>.*)", demangled)
+        if member is None:
+            continue
+        for pattern, callers in rules:
+            if re.match(pattern, member["member"]):
+                if callers is EVERY or name in callers:
+                    break
+                return f"calls {demangled}, which only {', '.join(sorted(callers))} may call"
+        else:
+            return f"calls {demangled}, a member of {type_name} that TYPE_RULES in this check does not list"
+    for type_name, callers in DECODER_RULES.items():
+        if name not in callers and DECODES[type_name].search(demangled):
+            return (f"decodes {type_name} through {demangled}. Only {', '.join(sorted(callers))} decode it, from the "
+                    "service's answer")
     return None
 
 
@@ -590,6 +677,15 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
         problems += [f"defines {demangled}. What a log record may hold is declared in PayabliLogMessage.swift, "
                      "PayabliError.swift and LoggableVocabularies.swift"
                      for raw, demangled in defined if declares_vocabulary(context.trees.get(raw))]
+    for _, demangled in defined:
+        conformance = CONFORMANCE.fullmatch(demangled)
+        if conformance and conformance["type"] not in LOGGABLE_TYPES:
+            problems.append(f"defines {demangled}. Add the type to LOGGABLE_TYPES in this check and to the "
+                            "cross-capability tests that build its values")
+    if name == ROUTE_HOME:
+        problems += [f"defines {demangled}. A route is made only by its literal initializer"
+                     for raw, demangled in defined if raw.startswith(("_$s", "$s")) and ROUTE_MADE.search(demangled)
+                     and demangled != ROUTE_LITERAL]
     return sorted(set(problems))
 
 

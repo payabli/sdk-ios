@@ -71,6 +71,18 @@ FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_ms
 VOCABULARY = "What a log record may hold is declared"
 MEMBER = "Build a PayabliLogMessage from a literal"
 LOOKS_UP = "which finds a function or a class by its name"
+ONLY = "may call"
+UNLISTED_MEMBER = "that TYPE_RULES in this check does not list"
+DECODED = "decode it, from the service's answer"
+UNPINNED = "Add the type to LOGGABLE_TYPES"
+ROUTE_MADE = "A route is made only by its literal initializer"
+TAP_IMPORT = "import Foundation\nimport PayabliSDKCore\nimport PayabliSDKTapToPay\n\n"
+TAP_FOLDER = "PayabliSDKTapToPay-t.build"
+
+
+def decoding(type_name: str) -> str:
+    return TAP_IMPORT + ("public func f(_ d: Data) -> Bool {\n"
+                         f"    (try? JSONDecoder().decode({type_name}.self, from: d)) != nil\n}}\n")
 
 CORE = {
     "PayabliLogMessage.swift": '''
@@ -99,6 +111,26 @@ public struct PayabliLogMessage: ExpressibleByStringInterpolation {
     }
 }
 
+public struct RouteTemplate: PayabliLoggable, ExpressibleByStringLiteral {
+    private let literal: StaticString
+    public init(stringLiteral value: StaticString) { literal = value }
+    public var path: String { literal.description }
+    public var count: Int { 1 }
+    public var logDescription: String { path }
+}
+
+public enum ErrorDomain: PayabliLoggable {
+    case cancelled, other
+    public init(of error: any Error) { self = error is CancellationError ? .cancelled : .other }
+    public var logDescription: String { self == .cancelled ? "cancelled" : "other" }
+}
+
+public struct ResponseCode: Decodable, PayabliLoggable {
+    let digits: Int
+    public init(from decoder: any Decoder) throws { digits = try decoder.singleValueContainer().decode(Int.self) }
+    public var logDescription: String { String(digits) }
+}
+
 public struct Amount {
     public init() {}
     public var logDescription: String { "1" }
@@ -112,14 +144,41 @@ public enum PayabliErrorTypeCode: Int {
 }
 ''',
     "PayabliError.swift": '''
-public enum PayabliError: Error, PayabliLoggable {
+public enum PayabliErrorType: Error, PayabliLoggable {
     case failed
     public var logDescription: String { "failed" }
 }
 
-public extension PayabliError {
+public struct PayabliDeclineError: Decodable {
+    public let reason: String?
+}
+
+public extension PayabliErrorType {
     var number: Int { PayabliErrorTypeCode.failed.rawValue }
 }
+''',
+    "ResponseEnvelope.swift": '''
+public struct PayabliV2Envelope<T: Decodable>: Decodable {
+    public let code: ResponseCode
+    public let data: T?
+}
+''',
+    "PayabliResponse.swift": '''
+public struct PayabliResponse {
+    public let statusCode: Int
+    public init(statusCode: Int, headers: [String: String], body: [UInt8]) { self.statusCode = statusCode }
+}
+''',
+    "PayabliService.swift": '''
+import Foundation
+
+struct ErrorCodeBody: Decodable {
+    let code: ResponseCode?
+}
+
+public func readCode(_ body: Data) -> Bool { (try? JSONDecoder().decode(ErrorCodeBody.self, from: body)) != nil }
+public func answer() -> PayabliResponse { PayabliResponse(statusCode: 402, headers: [:], body: []) }
+public func domain(of error: any Error) -> ErrorDomain { ErrorDomain(of: error) }
 ''',
     "UnifiedLogSink.swift": '''
 import os
@@ -137,7 +196,7 @@ public struct UnifiedLogSink {
 ''',
     "PayabliLogger.swift": '''
 public func logCount(_ count: Int) {
-    UnifiedLogSink().write("count \\(count) \\(PayabliError.failed)")
+    UnifiedLogSink().write("count \\(count) \\(PayabliErrorType.failed)")
 }
 ''',
 }
@@ -146,9 +205,43 @@ BASE = {
         "LoggableVocabularies.swift": '''
 import PayabliSDKCore
 
-public struct Reading: PayabliLoggable {
-    public init() {}
-    public var logDescription: String { "reading" }
+public struct TransactionId: Decodable, PayabliLoggable {
+    let number: Int
+    public init(from decoder: any Decoder) throws { number = try decoder.singleValueContainer().decode(Int.self) }
+    public var logDescription: String { String(number) }
+}
+
+public enum CardNetwork: PayabliLoggable {
+    case visa, other
+    public init(parsing text: String?) { self = text == "VISA" ? .visa : .other }
+    public var logDescription: String { self == .visa ? "visa" : "other" }
+}
+
+public enum ReaderTransactionState: PayabliLoggable {
+    case captured, other
+    public init(parsing text: String?) { self = text == "CAPTURED" ? .captured : .other }
+    public var logDescription: String { self == .captured ? "CAPTURED" : "other" }
+}
+
+public struct CustomerFieldPresence: PayabliLoggable {
+    let isSet: Bool
+    public init(field: Int, isSet: Bool) { self.isSet = isSet }
+    public var logDescription: String { isSet ? "[REDACTED]" : "[nil]" }
+}
+''',
+        "TTPTransactionWireFormat.swift": '''
+import PayabliSDKCore
+
+public struct InitiateData: Decodable {
+    public let id: TransactionId
+}
+''',
+        "TTPTransactionClient.swift": '''
+import Foundation
+import PayabliSDKCore
+
+public func opened(_ body: Data) -> Bool {
+    (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: body)) != nil
 }
 ''',
         "Charge.swift": '''
@@ -177,7 +270,7 @@ public func submitted(_ count: Int) {
 NAMES = '''
 public protocol Marked {}
 
-public enum Phase: String, CaseIterable {
+public enum DeviceRoute: String, CaseIterable {
     case idle, waiting
 
     public var name: String {
@@ -189,7 +282,7 @@ public enum Phase: String, CaseIterable {
 }
 
 public enum Namer {
-    public static func name(of phase: Phase) -> String { phase.name }
+    public static func name(of phase: DeviceRoute) -> String { phase.name }
 }
 '''
 # Stand-ins for the sink, each in a tree of its own.
@@ -336,7 +429,7 @@ CASES = [
     allowed("allows a generic type over loggable values outside the vocabulary files",
             CORE_IMPORT + "package struct Row<T: PayabliLoggable & Hashable>: Hashable {\n    var t: T\n"
             "    package init(_ t: T) { self.t = t }\n}\n"
-            "package func row(_ r: Row<PayabliError>) -> PayabliLogMessage { \"\\(r.t)\" }\n"),
+            "package func row(_ r: Row<PayabliErrorType>) -> PayabliLogMessage { \"\\(r.t)\" }\n"),
     refused("refuses a private type's conformance",
             CORE_IMPORT + 'private struct Token: PayabliLoggable {\n    var logDescription: String { "t" }\n}\n'
             "public func f() -> Any { Token() }\n", VOCABULARY),
@@ -373,7 +466,7 @@ CASES = [
             "    mutating func appendInterpolation(_ value: String) {}\n}\n"
             'public func f(_ token: String) -> PayabliLogMessage { "bearer \\(token)" }\n', VOCABULARY),
     refused("refuses a logDescription renamed with @abi in a constrained protocol extension",
-            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliErrorType {\n"
             '    @abi(var zzz: String) package var logDescription: String { "x" }\n}\n', VOCABULARY),
     refused("refuses an initializer added to a protocol constrained to the message",
             CORE_IMPORT + "extension ExpressibleByStringInterpolation where Self == PayabliLogMessage {\n"
@@ -382,7 +475,7 @@ CASES = [
             CORE_IMPORT + "extension ExpressibleByStringLiteral where Self == PayabliLogMessage {\n"
             '    static func wrap(_ text: String) -> Self { "" }\n}\n', VOCABULARY),
     refused("refuses a member added to the loggable protocol constrained to one type",
-            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliErrorType {\n"
             '    static func wrap(_ text: String) -> String { text }\n}\n', VOCABULARY),
     allowed("allows a type whose name starts with a vocabulary type's",
             "public struct PayabliLogMessages {\n    public init() {}\n}\n", target="PayabliSDKCore"),
@@ -439,7 +532,7 @@ CASES = [
             '    let message: PayabliLogMessage = "n \\(count)"\n'
             '    return (message + "m").rendered\n}\n'),
     allowed("allows an interpolated vocabulary value",
-            CORE_IMPORT + 'public func f() -> PayabliLogMessage { "e \\(PayabliError.failed)" }\n'),
+            CORE_IMPORT + 'public func f() -> PayabliLogMessage { "e \\(PayabliErrorType.failed)" }\n'),
     allowed("allows a writer in a test bundle", 'public func f() { print("x") }\n',
             folder="PayabliSDKPayInTests-p.build"),
     allowed("allows a writer in the test fixtures", 'public func f() { print("x") }\n',
@@ -491,6 +584,50 @@ CASES = [
             FOUND_BY_NAME),
     refused("refuses the unified log's module whatever the name prints",
             "import os\n\npublic func f() -> Any { OSLog.default }\n", UNIFIED),
+    allowed("allows the listed files to read an error's domain",
+            CORE_IMPORT + "public func f(_ e: any Error) -> ErrorDomain { ErrorDomain(of: e) }\n",
+            folder=TAP_FOLDER, file="ErrorSummary.o"),
+    refused("refuses another file reading an error's domain",
+            CORE_IMPORT + "public func f(_ e: any Error) -> ErrorDomain { ErrorDomain(of: e) }\n", ONLY),
+    allowed("allows any file to make a route from a literal and read its path",
+            CORE_IMPORT + 'public func f() -> String { let r: RouteTemplate = "/a"; return r.path }\n'),
+    refused("refuses a route member the rules do not list",
+            CORE_IMPORT + 'public func f() -> Int { let r: RouteTemplate = "/a"; return r.count }\n', UNLISTED_MEMBER),
+    refused("refuses a code's text read directly", CORE_IMPORT + "public func f(_ c: ResponseCode) -> Int {\n"
+            "    c.logDescription.count\n}\n", UNLISTED_MEMBER),
+    refused("refuses another file decoding a response code", decoding("ResponseCode"), DECODED),
+    refused("refuses another file decoding the envelope", decoding("PayabliV2Envelope<Int>"), DECODED),
+    refused("refuses another file decoding a decline", decoding("PayabliDeclineError"), DECODED),
+    refused("refuses another file decoding a transaction id", decoding("TransactionId"), DECODED),
+    refused("refuses another file decoding the opening's answer", decoding("InitiateData"), DECODED),
+    refused("refuses another file decoding a type of its own that holds a code",
+            TAP_IMPORT + "struct Box: Decodable {\n    let code: ResponseCode\n}\n\n"
+            "public func f(_ d: Data) -> Bool { (try? JSONDecoder().decode(Box.self, from: d)) != nil }\n", DECODED),
+    allowed("allows the envelope's decoding file to decode it", decoding("PayabliV2Envelope<Int>"),
+            folder="PayabliSDKCore-t.build", file="PayabliV2Decoding.o"),
+    refused("refuses a file listed for another rule decoding a code", decoding("ResponseCode"), DECODED,
+            folder=TAP_FOLDER, file="AppAttestService+Requests.o"),
+    allowed("allows the reader to parse a card network and a state",
+            TAP_IMPORT + "public func f(_ s: String?) -> Bool {\n"
+            "    CardNetwork(parsing: s) == .visa || ReaderTransactionState(parsing: s) == .captured\n}\n",
+            folder=TAP_FOLDER, file="FiservCardReader.o"),
+    refused("refuses another file parsing a card network",
+            TAP_IMPORT + "public func f(_ s: String?) -> Bool { CardNetwork(parsing: s) == .visa }\n", ONLY),
+    refused("refuses another file parsing a reader state",
+            TAP_IMPORT + "public func f(_ s: String?) -> Bool { ReaderTransactionState(parsing: s) == .captured }\n",
+            ONLY),
+    allowed("allows the charge to build a field presence",
+            TAP_IMPORT + "public func f() -> CustomerFieldPresence { CustomerFieldPresence(field: 1, isSet: true) }\n",
+            folder=TAP_FOLDER, file="PayabliTTP+Charge.o"),
+    refused("refuses another file building a field presence",
+            TAP_IMPORT + "public func f() -> CustomerFieldPresence { CustomerFieldPresence(field: 1, isSet: true) }\n",
+            ONLY),
+    refused("refuses another file building a response",
+            CORE_IMPORT + "public func f() -> PayabliResponse {\n"
+            "    PayabliResponse(statusCode: 1, headers: [:], body: [])\n}\n",
+            ONLY),
+    allowed("allows any file to read a response",
+            CORE_IMPORT + "public func f(_ r: PayabliResponse) -> Int { r.statusCode }\n"),
     allowed("allows ordinary Foundation work",
             "import Foundation\n\npublic func f() throws -> Any {\n    let lock = NSLock()\n    lock.lock()\n"
             "    defer { lock.unlock() }\n    _ = URLSession(configuration: .ephemeral)\n"
@@ -598,6 +735,7 @@ class TreeCase:
     vocabulary: str | None = None
     source: str | None = None
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
+    message: str | None = None
 
 
 TREE_CASES = [
@@ -757,31 +895,45 @@ TREE_CASES = [
              source='.product(name: "A", package: "a", moduleAliases: ["B": "C"])\n'),
     TreeCase("refuses a demangler tree it cannot read", UNREAD_TREE, xcrun=ODD_TREE_DEMANGLER),
     TreeCase("allows a vocabulary file to call another vocabulary file", None,
-             vocabulary="extension Phase: PayabliLoggable {\n"
-             "    public var logDescription: String { PayabliError.failed.logDescription }\n}\n"),
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n"
+             "    public var logDescription: String { PayabliErrorType.failed.logDescription }\n}\n"),
     TreeCase("allows a vocabulary type to conform to another file's protocol", None,
-             vocabulary="extension Phase: PayabliLoggable, Marked {\n    public var logDescription: String {\n"
+             vocabulary="extension DeviceRoute: PayabliLoggable, Marked {\n    public var logDescription: String {\n"
              '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
              "    }\n}\n"),
     TreeCase("refuses a logDescription that reads another file's member through a key path", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { read(\\.name) }\n"
-             "    private func read(_ path: KeyPath<Phase, String>) -> String { self[keyPath: path] }\n}\n"),
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n"
+             "    public var logDescription: String { read(\\.name) }\n"
+             "    private func read(_ path: KeyPath<DeviceRoute, String>) -> String { self[keyPath: path] }\n}\n"),
     TreeCase("refuses a logDescription that describes another file's value by reflection", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n"
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n"
              "    public var logDescription: String { String(describing: self) }\n}\n"),
     TreeCase("refuses a logDescription that returns another file's name", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { name }\n}\n"),
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n"
+             "    public var logDescription: String { name }\n}\n"),
     TreeCase("refuses a logDescription that reaches another file through a function of its own", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n"
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n"
              "    public var logDescription: String { describe(self) }\n}\n"
-             "\nprivate func describe(_ phase: Phase) -> String { Namer.name(of: phase) }\n"),
+             "\nprivate func describe(_ phase: DeviceRoute) -> String { Namer.name(of: phase) }\n"),
     TreeCase("refuses a logDescription that takes another file's function as a value", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n    public var logDescription: String {\n"
              "        let name = Namer.name(of:)\n        return name(self)\n    }\n}\n"),
     TreeCase("refuses a member a vocabulary file does not log calling another file", BORROWED,
-             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             vocabulary="extension DeviceRoute: PayabliLoggable {\n    public var logDescription: String {\n"
              '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
-             "    }\n}\n\nextension Phase {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
+             "    }\n}\n\nextension DeviceRoute {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
+    TreeCase("refuses a conformance LOGGABLE_TYPES does not list in a vocabulary file", UNPINNED,
+             vocabulary='public struct Extra: PayabliLoggable {\n    public var logDescription: String { "x" }\n}\n'),
+    TreeCase("refuses a route made from a string in the message's file", ROUTE_MADE,
+             message='extension RouteTemplate {\n    public init(text: String) { self.init(stringLiteral: "") }\n}\n'),
+    TreeCase("refuses a function that makes a route in the message's file", ROUTE_MADE,
+             message='extension RouteTemplate {\n    public static func make() -> RouteTemplate { "/a" }\n}\n'),
+    TreeCase("refuses a stored route in the message's file", ROUTE_MADE,
+             message='extension RouteTemplate {\n    public static let root: RouteTemplate = "/"\n}\n'),
+    TreeCase("refuses a free function returning an optional route in the message's file", ROUTE_MADE,
+             message='public func route() -> RouteTemplate? { nil }\n'),
+    TreeCase("refuses a property holding a route in the message's file", ROUTE_MADE,
+             message='public struct Holder {\n    public var route: RouteTemplate { "/a" }\n}\n'),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -833,8 +985,10 @@ def build_objects(work: Path) -> dict[str, Path]:
     modules = work / "modules"
     modules.mkdir()
     compile_swift("PayabliSDKCore", CORE, work / "src" / "PayabliSDKCore", modules, emit_module=True)
+    compile_swift("PayabliSDKTapToPay", BASE["PayabliSDKTapToPay"], work / "src" / "PayabliSDKTapToPay", modules,
+                  emit_module=True)
     jobs = [lambda target=target, sources=sources: compile_swift(target, sources, work / "src" / target, modules)
-            for target, sources in BASE.items()]
+            for target, sources in BASE.items() if target != "PayabliSDKTapToPay"]
     for index, case in enumerate(CASES):
         folder = work / "src" / f"probe{index:02}"
         if case.language == "c":
@@ -851,6 +1005,11 @@ def build_objects(work: Path) -> dict[str, Path]:
                        "Names.swift": NAMES}
             jobs.append(lambda folder=work / "src" / f"vocabulary{index:02}", sources=sources:
                         compile_swift("PayabliSDKTapToPay", sources, folder, modules))
+    for index, case in enumerate(TREE_CASES):
+        if case.message is not None:
+            sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
+            jobs.append(lambda folder=work / "src" / f"message{index:02}", sources=sources:
+                        compile_swift("PayabliSDKCore", sources, folder, modules))
     sinks = {"quiet": QUIET_SINK, "nslog": NSLOG_SINK, "clear": CLEAR_SINK, "formatless": FORMATLESS_SINK}
     for kind, text in sinks.items():
         jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
@@ -864,6 +1023,8 @@ def build_objects(work: Path) -> dict[str, Path]:
                 for index in range(len(CASES))}
     objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o"
                 for kind in ("quiet", "nslog", "clear", "formatless")}
+    objects |= {f"message{index:02}": work / "src" / f"message{index:02}" / "PayabliLogMessage.o"
+                for index, case in enumerate(TREE_CASES) if case.message is not None}
     objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
                 for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
                 for name in ("LoggableVocabularies.o", "Names.o")}
@@ -893,13 +1054,17 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
             continue
         target, name = key.split("/")
         if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
-                     or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)):
+                     or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)
+                     or (key == "PayabliSDKCore/PayabliLogMessage.o" and case.message is not None)):
             continue
         placed.append((f"{target}-t.build", "arm64", name, path))
     if case and case.vocabulary is not None:
         index = TREE_CASES.index(case)
         placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
                    for name in ("LoggableVocabularies.o", "Names.o")]
+    if case and case.message is not None:
+        placed.append(("PayabliSDKCore-t.build", "arm64", "PayabliLogMessage.o",
+                       objects[f"message{TREE_CASES.index(case):02}"]))
     if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
     if case and case.sink_object == "clear-in-debug":
@@ -1000,6 +1165,41 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 
 # Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
 MUTATIONS = [
+    ("a type rule's callers are read", "if callers is EVERY or name in callers:", "if True:"),
+    ("an unlisted member is refused",
+     '            return f"calls {demangled}, a member of {type_name} that TYPE_RULES in this check does not list"',
+     "            pass"),
+    ("a static member is a member", 'rf"(?:static )?{re.escape(type_name)}', 'rf"{re.escape(type_name)}'),
+    ("a route's path is listed", '(r"path\\.getter : ", EVERY)', '(r"path\\.getter : ", frozenset())'),
+    ("an error's domain is read by the listed files only",
+     'frozenset({TAP + "ErrorSummary.o", TAP + "AppAttestService+Requests.o",\n'
+     '                                               CORE + "PayabliService.o"})', "EVERY"),
+    ("a card network is parsed by the reader only",
+     'frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"',
+     'EVERY), (r"", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"'),
+    ("a reader state is parsed by the reader only", '"PayabliSDKTapToPay.ReaderTransactionState": (', '"Nothing": ('),
+    ("a field presence is built by the charge only", '"PayabliSDKTapToPay.CustomerFieldPresence": (', '"Nothing": ('),
+    ("a response is built by the transport only", '"PayabliSDKCore.PayabliResponse": (', '"Nothing": ('),
+    ("a code's members are listed", '"PayabliSDKCore.ResponseCode": (),', ""),
+    ("a code is decoded by the listed files only",
+     '"PayabliSDKCore.ResponseCode": frozenset({CORE + "PayabliService.o", CORE + "ResponseEnvelope.o"}),', ""),
+    ("the envelope is decoded by the listed files only",
+     '"PayabliSDKCore.PayabliV2Envelope": frozenset({CORE + "PayabliV2Decoding.o", TAP + "TTPTransactionClient.o"}),',
+     ""),
+    ("a decline is decoded by the listed files only",
+     '"PayabliSDKCore.PayabliDeclineError": frozenset({CORE + "PayabliService.o"}),', ""),
+    ("a transaction id is decoded by the listed files only",
+     '"PayabliSDKTapToPay.TransactionId": frozenset({TAP + "TTPTransactionWireFormat.o"}),', ""),
+    ("the opening's answer is decoded by the listed files only",
+     '"PayabliSDKTapToPay.InitiateData": frozenset({TAP + "TTPTransactionClient.o"}),', ""),
+    ("a decoder is found by its conformance", r'r"(?: : Swift\.Decodable\b|\.init', r'r"(?:\.init'),
+    ("a generic type's decoder is found", '{re.escape(name)}(?:<[^>]*>)?"', '{re.escape(name)}"'),
+    ("a conformance LOGGABLE_TYPES does not list is refused", 'conformance["type"] not in LOGGABLE_TYPES', "False"),
+    ("a listed conformance is allowed", '"PayabliSDKTapToPay.CardNetwork", "PayabliSDKTapToPay.DeviceRoute",',
+     '"PayabliSDKTapToPay.DeviceRoute",'),
+    ("the route's file is read", "if name == ROUTE_HOME:", "if False:"),
+    ("the route's literal initializer is allowed", "and demangled != ROUTE_LITERAL", ""),
+    ("an optional route is a route", r"PayabliSDKCore\.RouteTemplate\W*$", r"PayabliSDKCore\.RouteTemplate$"),
     ("a generic signature's requirements are context",
      'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
     ("a declaration's own type is not its context",
@@ -1208,6 +1408,22 @@ MUTATIONS = [
 ] + [(f"name {name}", f'"{name}",', "") for name in C_NAMES + LOOKUP_NAMES + SWIFT_NAMES]
 
 
+STORAGE_TEST = REPO / "Tests/PayabliSDKCrossCapabilityTests/LoggableStorageTests.swift"
+
+
+def listed_types() -> tuple[bool, str]:
+    """Compare the check's LOGGABLE_TYPES with the list the storage test builds values of.
+
+    - Returns: whether the two lists are the same, and both lists.
+    """
+    check = re.search(r"^LOGGABLE_TYPES = frozenset\(\{(?P<body>[^}]*)\}\)", CHECK.read_text(encoding="utf-8"), re.M)
+    checked = set(re.findall(r'"([^"]+)"', check["body"])) if check else set()
+    text = STORAGE_TEST.read_text(encoding="utf-8")
+    block = re.search(r"static let loggableTypes: Set<String> = \[(?P<body>[^\]]*)\]", text)
+    tested = set(re.findall(r'"([^"]+)"', block["body"])) if block else set()
+    return checked == tested, f"check: {sorted(checked)}\ntest: {sorted(tested)}"
+
+
 def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> list[str]:
     source = CHECK.read_text(encoding="utf-8")
 
@@ -1235,6 +1451,7 @@ def main() -> int:
         results = run_cases(CHECK, objects, work)
         results += [(f"{symbol} demangles to {name}", names_its_symbol(name, symbol), symbol)
                     for name, symbol in SWIFT_SYMBOLS.items()]
+        results.append(("LOGGABLE_TYPES is the list the storage test builds", *listed_types()))
         failed = [(label, output) for label, ok, output in results if not ok]
         for label, ok, _ in results:
             print(f"{'ok  ' if ok else 'FAIL'} {label}")
