@@ -120,33 +120,38 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     private let high: Int
     private let low: Int
 
+    /// A parsed id's numbers: the paypoint, or -1 for another shape, and the hex halves' bit patterns.
+    private struct Parts {
+        let paypoint: Int
+        let high: Int
+        let low: Int
+    }
+
     /// Reads the id as the service sends it.
     ///
     /// - Parameter decoder: the decoder positioned at the id's value.
     package init(from decoder: any Decoder) throws {
-        self.init(text: try decoder.singleValueContainer().decode(String.self))
+        let parts = Self.parts(of: try decoder.singleValueContainer().decode(String.self))
+        paypoint = parts.paypoint
+        high = parts.high
+        low = parts.low
     }
 
     /// Parses the text byte by byte, so only ASCII digits, `-` and hex digits are read.
     ///
     /// - Parameter text: the id as the answer carried it.
-    private init(text: String) {
+    /// - Returns: the id's numbers, with a paypoint of -1 for another shape.
+    private static func parts(of text: String) -> Parts {
         let bytes = Array(text.utf8)
         let dash = bytes.firstIndex(of: 0x2D) ?? bytes.endIndex
         let head = bytes[..<dash]
         let guid = bytes.dropFirst(dash + 1)
         let isDigit = { (byte: UInt8) in (0x30 ... 0x39).contains(byte) }
         guard (1 ... 10).contains(head.count), head.allSatisfy(isDigit), dash < bytes.endIndex, guid.count == 32,
-              let halves = Self.hexHalves(of: Array(guid))
-        else {
-            paypoint = -1
-            high = 0
-            low = 0
-            return
-        }
-        paypoint = head.reduce(0) { $0 * 10 + Int($1 - 0x30) }
-        high = Int(bitPattern: UInt(halves.high))
-        low = Int(bitPattern: UInt(halves.low))
+              let halves = hexHalves(of: Array(guid))
+        else { return Parts(paypoint: -1, high: 0, low: 0) }
+        let paypoint = head.reduce(0) { $0 * 10 + Int($1 - 0x30) }
+        return Parts(paypoint: paypoint, high: Int(bitPattern: UInt(halves.high)), low: Int(bitPattern: UInt(halves.low)))
     }
 
     /// Reads 32 ASCII hex digits, either case, as two 64-bit halves.

@@ -76,6 +76,12 @@ UNLISTED_MEMBER = "that TYPE_RULES in this check does not list"
 DECODED = "decode it, from the service's answer"
 UNPINNED = "Add the type to LOGGABLE_TYPES"
 ROUTE_MADE = "A route is made only by its literal initializer"
+CODE_MADE = "A response code is made only by decoding the service's answer"
+ID_MADE = "A transaction id is made only by decoding the service's answer"
+TRANSACTION_ID = ("public struct TransactionId: Decodable, PayabliLoggable {\n    let number: Int\n"
+                  "    public init(from decoder: any Decoder) throws {\n"
+                  "        number = try decoder.singleValueContainer().decode(Int.self)\n    }\n"
+                  '    public var logDescription: String { "x" }\n}\n')
 STRING_INTERPOLATION = ("extension PayabliLogMessage.StringInterpolation {\n"
                         "    public mutating func appendInterpolation(_ value: String) { text += value }\n}\n")
 STRING_SIGNATURE = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation(Swift.String) -> ()"
@@ -131,7 +137,9 @@ public enum ErrorDomain: PayabliLoggable {
 
 public struct ResponseCode: Decodable, PayabliLoggable {
     let digits: Int
-    public init(from decoder: any Decoder) throws { digits = try decoder.singleValueContainer().decode(Int.self) }
+    public init(from decoder: any Decoder) throws {
+        digits = try [decoder].map { try $0.singleValueContainer().decode(Int.self) }[0]
+    }
     public var logDescription: String { String(digits) }
 }
 
@@ -155,6 +163,11 @@ public enum PayabliErrorType: Error, PayabliLoggable {
 
 public struct PayabliDeclineError: Decodable {
     public let reason: String?
+    public let loggedCode: ResponseCode?
+    public init(from decoder: any Decoder) throws {
+        reason = try decoder.singleValueContainer().decode(String.self)
+        loggedCode = nil
+    }
 }
 
 public extension PayabliErrorType {
@@ -939,6 +952,16 @@ TREE_CASES = [
              message='extension RouteTemplate {\n    public static let root: RouteTemplate = "/"\n}\n'),
     TreeCase("refuses a free function returning an optional route in the message's file", ROUTE_MADE,
              message='public func route() -> RouteTemplate? { nil }\n'),
+    TreeCase("refuses a route made in another vocabulary file", ROUTE_MADE,
+             vocabulary='extension RouteTemplate {\n    public static func tap() -> RouteTemplate { "/t" }\n}\n'),
+    TreeCase("refuses a response code made from text in the message's file", CODE_MADE,
+             message="extension ResponseCode {\n    public init(text: String) { digits = text.count }\n}\n"),
+    TreeCase("refuses a function returning an optional response code in the message's file", CODE_MADE,
+             message="public func code() -> ResponseCode? { nil }\n"),
+    TreeCase("refuses a transaction id made from text in a vocabulary file", ID_MADE,
+             vocabulary=TRANSACTION_ID.replace(
+                 "    public var", "    public init(text: String) { number = text.count }\n    public var")),
+    TreeCase("passes a transaction id made only by decoding in a vocabulary file", None, vocabulary=TRANSACTION_ID),
     TreeCase("refuses a property holding a route in the message's file", ROUTE_MADE,
              message='public struct Holder {\n    public var route: RouteTemplate { "/a" }\n}\n'),
     TreeCase("refuses an interpolation of text defined in the message's file",
@@ -1228,9 +1251,20 @@ MUTATIONS = [
     ("a conformance LOGGABLE_TYPES does not list is refused", 'conformance["type"] not in LOGGABLE_TYPES', "False"),
     ("a listed conformance is allowed", '"PayabliSDKTapToPay.CardNetwork", "PayabliSDKTapToPay.DeviceRoute",',
      '"PayabliSDKTapToPay.DeviceRoute",'),
-    ("the route's file is read", "if name == ROUTE_HOME:", "if False:"),
-    ("the route's literal initializer is allowed", "and demangled != ROUTE_LITERAL", ""),
-    ("an optional route is a route", r"PayabliSDKCore\.RouteTemplate\W*$", r"PayabliSDKCore\.RouteTemplate$"),
+    ("every vocabulary file is read for what it makes",
+     '    if name in VOCABULARY:\n        problems += [f"defines {demangled}. {reason}"',
+     '    if False:\n        problems += [f"defines {demangled}. {reason}"'),
+    ("each type's own initializer is allowed", "and demangled != made_by and", "and"),
+    ("a closure in a type's own initializer is allowed", ' and not demangled.endswith(f" in {made_by}")]', "]"),
+    ("a stored code's accessors are allowed", "and demangled not in HELD", ""),
+    ("a response code's makers are pinned",
+     '    "PayabliSDKCore.ResponseCode": (\n        "PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws -> '
+     'PayabliSDKCore.ResponseCode",\n        "A response code is made only by decoding the service\'s answer"),\n', ""),
+    ("a transaction id's makers are pinned",
+     '    "PayabliSDKTapToPay.TransactionId": (\n        "PayabliSDKTapToPay.TransactionId.init(from: Swift.Decoder) '
+     'throws -> PayabliSDKTapToPay.TransactionId",\n        "A transaction id is made only by decoding the service\'s '
+     'answer"),\n', ""),
+    ("an optional value of a made type is one", r'{re.escape(name)}\W*$")', r'{re.escape(name)}$")'),
     ("a generic signature's requirements are context",
      'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
     ("a declaration's own type is not its context",

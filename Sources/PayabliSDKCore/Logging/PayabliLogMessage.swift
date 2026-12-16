@@ -212,36 +212,38 @@ package struct ResponseCode: Sendable, Equatable, Decodable, PayabliLoggable {
     /// How many digits the code has, or 0 when the text had another shape.
     private let width: Int
 
+    /// A parsed code's numbers: the capital's ASCII value or 0, the digits' value, and their count.
+    private struct Parts {
+        let letter: Int
+        let digits: Int
+        let width: Int
+    }
+
     /// Reads the code as the service sends it: text, or a number in the legacy envelope.
     ///
     /// - Parameter decoder: the decoder positioned at the code's value.
     package init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if let number = try? container.decode(Int.self) {
-            self.init(text: String(number))
-        } else {
-            self.init(text: try container.decode(String.self))
-        }
+        let text = try (try? container.decode(Int.self)).map(String.init) ?? container.decode(String.self)
+        let parts = Self.parts(of: text)
+        letter = parts.letter
+        digits = parts.digits
+        width = parts.width
     }
 
     /// Parses the text byte by byte, so only ASCII digits and capitals are read.
     ///
     /// - Parameter text: the code as the answer carried it.
-    private init(text: String) {
+    /// - Returns: the code's numbers, all 0 for another shape.
+    private static func parts(of text: String) -> Parts {
         let bytes = Array(text.utf8)
         let isDigit = { (byte: UInt8) in (0x30 ... 0x39).contains(byte) }
         let hasLetter = bytes.count == 5 && (0x41 ... 0x5A).contains(bytes[0])
         let numeral = hasLetter ? Array(bytes.dropFirst()) : bytes
         let hasWidth = hasLetter ? numeral.count == 4 : (1 ... 4).contains(numeral.count)
-        guard hasWidth, numeral.allSatisfy(isDigit) else {
-            letter = 0
-            digits = 0
-            width = 0
-            return
-        }
-        letter = hasLetter ? Int(bytes[0]) : 0
-        digits = numeral.reduce(0) { $0 * 10 + Int($1 - 0x30) }
-        width = numeral.count
+        guard hasWidth, numeral.allSatisfy(isDigit) else { return Parts(letter: 0, digits: 0, width: 0) }
+        let digits = numeral.reduce(0) { $0 * 10 + Int($1 - 0x30) }
+        return Parts(letter: hasLetter ? Int(bytes[0]) : 0, digits: digits, width: numeral.count)
     }
 
     package var logDescription: String {

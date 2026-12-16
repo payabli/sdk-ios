@@ -99,11 +99,10 @@ have none; they build as dependencies of the products and the test targets.
   interpolation of the message its `INTERPOLATIONS` does not list; when a file its `TYPE_RULES` does not name calls a
   member of a type a record shows (an error's domain, a card network, a route), or a file its `DECODER_RULES` does
   not name decodes a value read from the service's answer or a type that stores one; when a type outside
-  `LOGGABLE_TYPES` conforms; when the route's file defines anything that returns a route but its literal
-  initializer; when SwiftPM's reading of `Package.swift` (`swift package dump-package`) shows a dependency, a
-  target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/`
-  (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names `ProcessInfo`, `Context` or `#if`; and when the sink's text changes without
-  the check. Each Swift file is read line by line and again whole, without its comments.
+  `LOGGABLE_TYPES` conforms; when a vocabulary file defines anything that returns a route, a response code or a
+  transaction id but the one initializer `MADE_BY` names (a route's literal, or decoding); when SwiftPM's reading
+  of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
+  `ProcessInfo`, `Context` or `#if`; and when the sink's text changes without the check. Each Swift file is read line by line and again whole, without its comments.
   A Swift symbol from a module in
   `MODULES` is refused only when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after
   reading what the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run
