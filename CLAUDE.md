@@ -71,7 +71,8 @@ have none; they build as dependencies of the products and the test targets.
   records, and whose literal parts are `StaticString`s, so no runtime `String` enters a record. A request's route is
   a `RouteTemplate`, which only a literal makes. A value from the service (a response code, a transaction id) is a
   `PayabliLoggable` that only decoding the service's answer makes, held as numbers and written `[unexpected]` when
-  its text has another shape; a reader's value (a card network, a state) is parsed into a closed enum. Every record
+  its text has another shape; a transaction id is written `paypoint=<digits> txn=<hex>`, so its two parts are
+  checked apart. A reader's value (a card network, a state) is parsed into a closed enum. Every record
   is checked once, whole, as it is built: a digit run spans every character but an ASCII letter, and one holding 12
   digits in a row, or 12 in all without an ASCII letter directly on both sides, is written `[REDACTED]`. Conform a
   type to `PayabliLoggable` only when every value it can hold may be logged, and add it to `LOGGABLE_TYPES` in the

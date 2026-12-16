@@ -112,8 +112,8 @@ struct CustomerFieldPresence: Sendable, PayabliLoggable {
 }
 
 /// A Payabli transaction id read from the service's answer: 1 to 10 ASCII digits, `-`, then 32 hex digits. It is held as
-/// numbers and written with lowercase hex, and any other text is written `[unexpected]`. Only decoding an answer makes
-/// one, and a record's digit check still applies to what it writes.
+/// numbers and written `paypoint=<digits> txn=<lowercase hex>`, so the letters of `txn` end the paypoint's digit run
+/// before the hex. Any other text is written `txn=[unexpected]`. Only decoding an answer makes one.
 package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     /// The paypoint number before the `-`, or -1 when the text had another shape.
     private let paypoint: Int
@@ -168,12 +168,12 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     }
 
     package var logDescription: String {
-        guard paypoint >= 0 else { return "[unexpected]" }
+        guard paypoint >= 0 else { return "txn=[unexpected]" }
         let hex = { (half: Int) in
             let text = String(UInt64(UInt(bitPattern: half)), radix: 16)
             return String(repeating: "0", count: 16 - text.count) + text
         }
-        return "\(paypoint)-" + hex(high) + hex(low)
+        return "paypoint=\(paypoint) txn=" + hex(high) + hex(low)
     }
 }
 

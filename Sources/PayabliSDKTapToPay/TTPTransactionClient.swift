@@ -90,8 +90,8 @@ package final class TTPTransactionClient: Sendable {
             throw error
         }
 
-        let loggedId: PayabliLogMessage = envelope.data.map { "\($0.loggedTransId)" } ?? "<nil>"
-        logger.info("[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) paymentTransId=\(loggedId)")
+        let loggedId: PayabliLogMessage = envelope.data.map { "\($0.loggedTransId)" } ?? "txn=<nil>"
+        logger.info("[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) \(loggedId)")
 
         guard envelope.isApproved else {
             throw PayabliTTPError.paymentNotOpened(

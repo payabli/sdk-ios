@@ -48,7 +48,7 @@ final class ChargeLogContentTests: XCTestCase {
 
         let line = FiservCardReader.chargeLine(for: request, currency: .usd).rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=\(Self.paymentTransId)")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD paypoint=3040 txn=3a7f21c9e0b84d5f9a6e2c1b7d0f4e38")
         for value in [Self.merchantOrderId, Self.invoiceNumber] {
             XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
         }
@@ -76,7 +76,7 @@ final class ChargeLogContentTests: XCTestCase {
 
         let line = FiservCardReader.chargeLine(for: request, currency: nil).rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> merchantTxId=<nil>")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> txn=<nil>")
     }
 
     // MARK: - Fixture
