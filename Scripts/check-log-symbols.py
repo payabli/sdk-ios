@@ -28,8 +28,8 @@ The checks:
   * no file calls, and no vocabulary file defines, an interpolation of the message INTERPOLATIONS does not list;
   * only the files TYPE_RULES names call each member it lists of a type a record shows, and no file calls a member it
     leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type that
-    stores one; only the types in LOGGABLE_TYPES conform to `PayabliLoggable`; and the file that declares
-    `RouteTemplate` defines nothing that returns one but its literal initializer;
+    stores one; only the types in LOGGABLE_TYPES conform to `PayabliLoggable`; and no vocabulary file defines
+    anything that returns a route, a response code or a transaction id but the one initializer MADE_BY names;
   * the sink's text is the one this check was last changed against.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
@@ -261,11 +261,25 @@ LOGGABLE_TYPES = frozenset({
     "PayabliSDKTapToPay.CustomerFieldPresence", "PayabliSDKTapToPay.ReaderTransactionState",
 })
 CONFORMANCE = re.compile(r"protocol conformance descriptor for (?P<type>.+) : PayabliSDKCore\.PayabliLoggable in \w+")
-# The file that declares RouteTemplate may define nothing that returns one but its literal initializer, so a route is
-# made from source text only.
-ROUTE_HOME = CORE + "PayabliLogMessage.o"
-ROUTE_MADE = re.compile(r"(?:->|:) [^:]*PayabliSDKCore\.RouteTemplate\W*$")
-ROUTE_LITERAL = "PayabliSDKCore.RouteTemplate.init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.RouteTemplate"
+# A vocabulary file may define nothing that returns one of these types but the one initializer each is made by: a
+# route by its literal, a value from the service by decoding the answer. Any other way would make one from text.
+MADE_BY = {
+    "PayabliSDKCore.RouteTemplate": (
+        "PayabliSDKCore.RouteTemplate.init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.RouteTemplate",
+        "A route is made only by its literal initializer"),
+    "PayabliSDKCore.ResponseCode": (
+        "PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws -> PayabliSDKCore.ResponseCode",
+        "A response code is made only by decoding the service's answer"),
+    "PayabliSDKTapToPay.TransactionId": (
+        "PayabliSDKTapToPay.TransactionId.init(from: Swift.Decoder) throws -> PayabliSDKTapToPay.TransactionId",
+        "A transaction id is made only by decoding the service's answer"),
+}
+MADE = {name: re.compile(rf"(?:->|:) [^:]*{re.escape(name)}\W*$") for name in MADE_BY}
+# The stored properties a vocabulary file keeps a decoded value in. Their accessors return what was stored.
+HELD = frozenset({
+    "PayabliSDKCore.PayabliDeclineError.loggedCode.getter : PayabliSDKCore.ResponseCode?",
+    "property descriptor for PayabliSDKCore.PayabliDeclineError.loggedCode : PayabliSDKCore.ResponseCode?",
+})
 
 
 
@@ -709,10 +723,12 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
         if conformance and conformance["type"] not in LOGGABLE_TYPES:
             problems.append(f"defines {demangled}. Add the type to LOGGABLE_TYPES in this check and to the "
                             "cross-capability tests that build its values")
-    if name == ROUTE_HOME:
-        problems += [f"defines {demangled}. A route is made only by its literal initializer"
-                     for raw, demangled in defined if raw.startswith(("_$s", "$s")) and ROUTE_MADE.search(demangled)
-                     and demangled != ROUTE_LITERAL]
+    if name in VOCABULARY:
+        problems += [f"defines {demangled}. {reason}"
+                     for raw, demangled in defined if raw.startswith(("_$s", "$s"))
+                     for type_name, (made_by, reason) in MADE_BY.items()
+                     if MADE[type_name].search(demangled) and demangled not in HELD
+                     and demangled != made_by and not demangled.endswith(f" in {made_by}")]
     return sorted(set(problems))
 
 
