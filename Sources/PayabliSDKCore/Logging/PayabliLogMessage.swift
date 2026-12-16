@@ -322,7 +322,10 @@ extension PayabliLogger.Category: PayabliLoggable {
     }
 }
 
-extension PayabliCurrency: PayabliLoggable {
+/// A currency a record names, by its ISO 4217 code.
+package enum LoggedCurrency: Sendable, CaseIterable, PayabliLoggable {
+    case usd
+
     package var logDescription: String {
         switch self {
         case .usd: "USD"
