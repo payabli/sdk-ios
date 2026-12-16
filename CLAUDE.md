@@ -87,7 +87,11 @@ have none; they build as dependencies of the products and the test targets.
   `LoggableVocabularies.swift` declares a conformance, a `logDescription`, a member of the message or its
   interpolation type, or a `where` clause that makes a type the same as one of them; when one of those three files
   refers to anything another SDK file defines but a type's or a protocol's descriptor or a number the check's
-  `NUMBER_CALLS` lists, so what they log is written in them; and when the sink's text changes without the check.
+  `NUMBER_CALLS` lists, so what they log is written in them; when SwiftPM's reading of `Package.swift` (`swift
+  package dump-package`) shows a dependency, a target that is not source or tests, a target outside `Sources/`,
+  `Tests/` or `ThirdParty/`, a plugin use or unsafe flags, or the manifest names `ProcessInfo`, `Context` or `#if`;
+  and when the sink's text changes without the check. Each Swift file is read line by line and again whole,
+  without its comments.
   A Swift symbol from a module in
   `MODULES` is refused only when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after
   reading what the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run

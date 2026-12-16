@@ -33,6 +33,14 @@ CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesi
 SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
           "-parse-as-library", "-profile-generate", "-profile-coverage-mapping", "-package-name", "PayabliSDK"]
 WRITES = "which writes to the log or the console"
+MANIFEST_HEAD = "// swift-tools-version: 5.9\nimport PackageDescription\n"
+DEPENDS = "depends on another package"
+PLUGIN_USE = "uses a build plugin"
+OTHER_TARGET = "declares the binary target B"
+UNSAFE = "passes unsafe compiler flags"
+UNREADABLE = "SwiftPM could not read it"
+ELSEWHERE = "is compiled from Other, outside"
+BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
 NO_STUBS = (("-Xfrontend", "-disable-objc-msgsend-selector-stubs")
@@ -654,6 +662,60 @@ TREE_CASES = [
              source='.macro(name: "M", dependencies: [])\n'),
     TreeCase("refuses a build plugin in the manifest", OTHER_SOURCE, source_path="Package.swift",
              source='.plugin(name: "P", capability: .buildTool())\n'),
+    TreeCase("refuses another package with a comment before its call", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.package /* dependency */ (url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a line comment that opens a block", OTHER_SOURCE, source_path="Package.swift",
+             source='// a /* b\n.package /* c */ (url: "https://example.com/a", from: "1.0.0")\n'),
+    TreeCase("refuses a macro target with nested comments before its call", OTHER_SOURCE,
+             source_path="Package.swift", source='.macro /* a /* b */ c */ (name: "M", dependencies: [])\n'),
+    TreeCase("refuses another package named in backticks", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.`package`(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a string that holds two slashes", OTHER_SOURCE, source_path="Package.swift",
+             source='let u = "https://example.com"; let d = [Package.Dependency.package /* x */ (url: u)]\n'),
+    TreeCase("allows a word in a comment that ends before code", None, source="/* package */ public func f() {}\n"),
+    TreeCase("refuses a dependency SwiftPM reads past a raw string", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let s = #"\\"#\n'
+                    'let package = Package(name: "P", dependencies: [.package /* c */ (path: "../dep")], '
+                    'targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a dependency made through a function value", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let p: (String) -> Package.Dependency = Package.Dependency.package\n'
+                    'let package = Package(name: "P", dependencies: [p("../dep")], targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a dependency with a NUL before its call", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", dependencies: [.package\0(path: "../dep")], '
+                    'targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a plugin target and its use made through function values", PLUGIN_USE,
+             source_path="Package.swift",
+             source=MANIFEST_HEAD + "typealias T = Target\n"
+                    'let use = T.PluginUsage.plugin as (String) -> T.PluginUsage\n'
+                    "let mk = T.plugin as (String, T.PluginCapability, [T.Dependency], String?, [String], [String]?, "
+                    "Bool) -> T\n"
+                    'let package = Package(name: "P", targets: [.target(name: "P", plugins: [use("Gen")]), '
+                    'mk("Gen", .buildTool(), [], nil, [], nil, false)])\n'),
+    TreeCase("refuses a binary target", OTHER_TARGET, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", dependencies: '
+                    '["B"]), .binaryTarget(name: "B", path: "B.xcframework")])\n'),
+    TreeCase("refuses unsafe flags SwiftPM reads", UNSAFE, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let f = ["-Onone"]\nlet s: [SwiftSetting] = [SwiftSetting.unsafe' + 'Flags(f)]\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P", swiftSettings: s)])\n'),
+    TreeCase("refuses a manifest SwiftPM cannot read", UNREADABLE, source_path="Package.swift",
+             source="this is not a manifest\n"),
+    TreeCase("allows a manifest with one source target", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
+    TreeCase("refuses an inline attribute with a space after the at sign", INLINED,
+             source="@ inline(__always) func f() {}\n"),
+    TreeCase("refuses a C binding with a space after the at sign", BOUND, source="@ c func g() {}\n"),
+    TreeCase("refuses another package with a space after the dot", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [. package(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a raw string the scan cannot model", OTHER_SOURCE, source_path="Package.swift",
+             source='let s = #"\\"#\n.package /* x */ (url: "https://example.com/a", from: "1.0.0")\n'),
+    TreeCase("refuses a target compiled from outside the source folders", ELSEWHERE, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", path: "Other")])\n'),
+    TreeCase("refuses a manifest that reads its environment", BRANCHED, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let on = ProcessInfo.processInfo.environment["X"] != nil\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a manifest with a conditional block", BRANCHED, source_path="Package.swift",
+             source=MANIFEST_HEAD + '#if os(Linux)\nlet x = 1\n#endif\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
     TreeCase("refuses the plugin support module in the manifest", OTHER_SOURCE, source_path="Package.swift",
              source="import CompilerPluginSupport\n"),
     TreeCase("refuses the plugin module in the manifest", OTHER_SOURCE, source_path="Package.swift",
@@ -823,8 +885,13 @@ def fixture_root(root: Path, sink: bool = True) -> Path:
     return root
 
 
+MANIFEST_CACHE = Path(tempfile.mkdtemp(prefix="manifests-"))
+
+
 def run_check(check: Path, derived: Path, root: Path, env: dict[str, str] | None = None) -> tuple[int, str]:
     try:
+        # SwiftPM takes seconds to read a manifest, and every mutation reruns each tree case.
+        env = {**(env or os.environ), "CHECK_LOG_SYMBOLS_MANIFEST_CACHE": str(MANIFEST_CACHE)}
         run = subprocess.run([sys.executable, str(check), str(derived), str(root)], capture_output=True, text=True,
                              check=False, timeout=300, env=env)
     except subprocess.TimeoutExpired:
@@ -941,8 +1008,38 @@ MUTATIONS = [
     ("a target folder may have no suffix", r'(?P<name>.+?)(?:-[a-z])?\.build', r'(?P<name>.+)-[a-z]\.build'),
     ("a test bundle folder may have no suffix", r'.+Tests(?:-p)?\.build', r'.+Tests-p\.build'),
     ("a fixtures folder may have no suffix", r'PayabliSDKTestUtils(?:-t)?\.build', r'PayabliSDKTestUtils-t\.build'),
-    ("a function always inlined is refused", r'|@inline\b(?!\s*\(\s*never\s*\))', ""),
-    ("a function never inlined is allowed", r'@inline\b(?!\s*\(\s*never\s*\))', r'@inline\b'),
+    ("each file is read whole without its comments",
+     "        for pattern, why in SOURCE_RULES:\n            for match in pattern.finditer(code):",
+     "        for pattern, why in ():\n            for match in pattern.finditer(code):"),
+    ("a block comment is blanked", '        elif two == "/*":\n            depth, step = 1, 2',
+     '        elif False:\n            depth, step = 1, 2'),
+    ("a line comment is blanked", '        elif two == "//":', "        elif False:"),
+    ("a nested block comment is followed", '            if two == "/*":\n                depth, step = depth + 1, 2',
+     '            if False:\n                depth, step = depth + 1, 2'),
+    ("a string's slashes are not a comment", "        elif char == '\"':", "        elif False:"),
+    ("a name in backticks is read", r"\.\s*`?(?:package|macro|plugin)`?\s*\(", r"\.\s*(?:package|macro|plugin)\s*\("),
+    ("the manifest is read through SwiftPM", "    for problem in manifest_problems(root):", "    for problem in ():"),
+    ("a dependency is refused", '                for _ in package.get("dependencies", [])]',
+     "                for _ in ()]"),
+    ("a target that is not source or tests is refused", 'if kind not in ("regular", "test"):', "if False:"),
+    ("a source target is allowed", 'if kind not in ("regular", "test"):', 'if kind not in ("test",):'),
+    ("a plugin use is refused", 'if target.get("pluginUsages"):', "if False:"),
+    ("unsafe flags SwiftPM reads are refused", """if '"unsafeFlags"' in json.dumps""", "if False and json.dumps"),
+    ("an unreadable manifest is refused", "        if result.returncode:\n            reason =",
+     "        if False:\n            reason ="),
+    ("a NUL is read as a space", '.replace("\\0", " ")', ""),
+    ("a space after @ still names inline", r"@\s*inline\b(?!", r"@inline\b(?!"),
+    ("a space after @ still names a C binding", r"(?<![\w@])@\s*c\b", r"(?<![\w@])@c\b"),
+    ("a space after the dot still names a package call", r"\.\s*`?(?:package|macro|plugin)",
+     r"\.`?(?:package|macro|plugin)"),
+    ("a one-line string ends at its line break", ''' or (quote == '"' and char == "\\n")''', ""),
+    ("a target outside the source folders is refused",
+     'if target.get("path") and not target["path"].startswith(TARGET_FOLDERS):', "if False:"),
+    ("a manifest that branches is refused", "            for match in BRANCHES.finditer(code):",
+     "            for match in BRANCHES.finditer(''):"),
+    ("ProcessInfo is a branch", r'BRANCHES = re.compile(r"\bProcessInfo\b|', 'BRANCHES = re.compile(r"'),
+    ("a function always inlined is refused", r'|@\s*inline\b(?!\s*\(\s*never\s*\))', ""),
+    ("a function never inlined is allowed", r'@\s*inline\b(?!\s*\(\s*never\s*\))', r'@\s*inline\b'),
     ("source of another package is refused", '    (OTHER_SOURCE, "which compiles',
      '    (re.compile("(?!)"), "which compiles'),
     ("the plugin modules are refused", r'\b(?:CompilerPluginSupport|PackagePlugin)\b|', ""),
@@ -979,13 +1076,15 @@ MUTATIONS = [
     ("Release for the simulator is read", ', "Release-iphonesimulator")', ")"),
     ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
     ("the demangler's count is compared", "    if len(demangled) != len(unique):", "    if False:"),
-    ("a failing tool fails the run", "    if result.returncode:", "    if False:"),
-    ("every source rule is applied", "for pattern, why in SOURCE_RULES:", "for pattern, why in SOURCE_RULES[:0]:"),
+    ("a failing tool fails the run", "    if result.returncode:\n        raise", "    if False:\n        raise"),
+    ("every source rule is applied to each line",
+     "            for pattern, why in SOURCE_RULES:\n                if match := pattern.search(line):",
+     "            for pattern, why in SOURCE_RULES[:0]:\n                if match := pattern.search(line):"),
     ("a binding attribute is refused", "    (BINDING, ", "    (re.compile(r\"(?!)\"), "),
     ("_silgen_name is a binding", 'BINDING = re.compile(r"_silgen_name|', 'BINDING = re.compile(r"'),
     ("_cdecl is a binding", "|_cdecl|", "|"),
     ("_extern is a binding", "|_extern\\b|", "|"),
-    ("@c is a binding", '|(?<![\\w@])@c\\b")', '")'),
+    ("@c is a binding", '|(?<![\\w@])@\\s*c\\b")', '")'),
     ("a shims module is refused", "    (SHIMS, ", "    (re.compile(r\"(?!)\"), "),
     ("a runtime lookup is refused", "    (RUNTIME_LOOKUP, ", "    (re.compile(r\"(?!)\"), "),
     ("every runtime lookup is refused", 'RUNTIME_LOOKUP = re.compile(r"\\b_getTypeByMangledNameIn\\w*")',
@@ -993,7 +1092,7 @@ MUTATIONS = [
     ("a shims module's name ends the word", 'SHIMS = re.compile(r"\\b\\w*Shims\\b")',
      'SHIMS = re.compile(r"\\b\\w*Shims")'),
     ("_typeByName is a lookup", ', "Swift._typeByName")', ")"),
-    ("@code is not @c", '@c\\b")', '@c")'),
+    ("@code is not @c", '@\\s*c\\b")', '@\\s*c")'),
     ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
     ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
     ("name Swift._replPrintLiteralString", '"Swift._replPrintLiteralString", ', ""),
@@ -1002,7 +1101,7 @@ MUTATIONS = [
     ("a selector made through its literal conformance is a lookup", " or SELECTOR_LITERAL.search(demangled)", ""),
     ("_implements is a binding", "|_implements\\b|", "|"),
     ("_dynamicReplacement is a binding", '|_dynamicReplacement\\b"', '"'),
-    ("@abi is a binding", 'r"|(?<![\\w@])@abi\\b|', 'r"|'),
+    ("@abi is a binding", 'r"|(?<![\\w@])@\\s*abi\\b|', 'r"|'),
     ("name __C.OS_dispatch_io", ', "__C.OS_dispatch_io",', ","),
     ("a selector made from a string is refused", "SWIFT_LOOKUP.search(demangled) or ", ""),
     ("a referenced selector counts as a call",

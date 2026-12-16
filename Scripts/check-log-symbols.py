@@ -44,9 +44,12 @@ language, and code compiled only for x86_64.
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,7 +92,7 @@ C_PREFIXES = ("asl_", "_simple_asl", "_CFLog", "swift_report", "_swift_stdlib_re
 C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile", "_swift_stdlib_reportUnimplementedInitializer"}
 # Attributes that bind a declaration to a symbol by name, or give it a name or a role its own name does not show.
 BINDING = re.compile(r"_silgen_name|_cdecl|_extern\b|_implements\b|_dynamicReplacement\b"
-                     r"|(?<![\w@])@abi\b|(?<![\w@])@c\b")
+                     r"|(?<![\w@])@\s*abi\b|(?<![\w@])@\s*c\b")
 # The runtime's shims modules, such as `SwiftShims`, declare functions the compiler's code calls, the reporters above
 # among them.
 SHIMS = re.compile(r"\b\w*Shims\b")
@@ -102,11 +105,11 @@ RUNTIME_LOOKUP = re.compile(r"\b_getTypeByMangledNameIn\w*")
 BUILTIN = re.compile(r"\b_builtin\w*")
 # Attributes that copy a function's body into its caller's object, so the call leaves no symbol behind. Any
 # `@inline` but `@inline(never)` on one line is refused, however it is spelled or split.
-INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@inline\b(?!\s*\(\s*never\s*\))")
+INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@\s*inline\b(?!\s*\(\s*never\s*\))")
 # Settings that pass the compiler a flag or rename a module, past every rule above.
 COMPILER_FLAGS = re.compile(r"\b(?:unsafeFlags|moduleAliases)\b")
 # What compiles source these checks do not read: another package, a macro, or a plugin that writes source at build time.
-OTHER_SOURCE = re.compile(r"\b(?:CompilerPluginSupport|PackagePlugin)\b|\.(?:package|macro|plugin)\s*\(")
+OTHER_SOURCE = re.compile(r"\b(?:CompilerPluginSupport|PackagePlugin)\b|\.\s*`?(?:package|macro|plugin)`?\s*\(")
 # What a Swift file under SOURCE_FOLDERS may not name, even in a comment, and why.
 SOURCE_RULES = (
     (BINDING, "which binds a symbol by name, or names one differently from its source, past the checks. Use a "
@@ -125,6 +128,11 @@ SOURCE_RULES = (
 SOURCE_FOLDERS = ("Sources", "ThirdParty")
 # The package manifests, read with SOURCE_RULES too.
 MANIFESTS = "Package*.swift"
+# Where a target's sources may live.
+TARGET_FOLDERS = ("Sources/", "Tests/", "ThirdParty/")
+# SwiftPM reads a manifest once, on one machine; a manifest that branches on where it runs can build something else
+# elsewhere.
+BRANCHES = re.compile(r"\bProcessInfo\b|\bContext\s*\.|#\s*if\b|\bgetenv\b")
 # Every symbol that is not Swift's, measured from the builds above. A register variant of a retain or release, and a
 # module's autolink marker, differ by compiler and are allowed by shape.
 ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
@@ -229,6 +237,99 @@ def demangle(raw: list[str]) -> dict[str, str]:
     if len(demangled) != len(unique):
         raise SystemExit(f"error: the demangler returned {len(demangled)} names for {len(unique)} symbols")
     return dict(zip(unique, demangled))
+
+
+def manifest_problems(root: Path) -> list[str]:
+    """Read the package manifest as SwiftPM evaluates it, and name what brings in code the object check does not read.
+
+    The source rules read the manifest's text, which a comment, a raw string or a function value can disguise; SwiftPM's
+    own reading cannot be disguised. It evaluates the manifest this toolchain selects, so the text rules stay for the
+    others and for branches it does not take.
+
+    - Parameter root: the repository root.
+    - Returns: one error line per dependency, target that is not source or tests, plugin use and unsafe flag; empty
+      when the root has no manifest, since nothing then builds.
+    """
+    if not (root / "Package.swift").is_file():
+        return []
+    cache_folder = os.environ.get("CHECK_LOG_SYMBOLS_MANIFEST_CACHE")
+    key = hashlib.sha256((root / "Package.swift").read_bytes()).hexdigest()
+    cached = Path(cache_folder) / f"{key}.json" if cache_folder else None
+    if cached and cached.is_file():
+        printed = cached.read_text(encoding="utf-8")
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            try:
+                result = subprocess.run(["xcrun", "swift", "package", "dump-package", "--package-path", str(root),
+                                         "--scratch-path", scratch], capture_output=True, text=True, check=False,
+                                        timeout=300)
+            except subprocess.TimeoutExpired:
+                return ["Package.swift: error: SwiftPM did not read it within 300 seconds"]
+        if result.returncode:
+            reason = (result.stderr.strip().splitlines() or ["no output"])[-1]
+            return [f"Package.swift: error: SwiftPM could not read it ({reason}), so what it builds is unknown"]
+        printed = result.stdout
+        if cached:
+            cached.write_text(printed, encoding="utf-8")
+    package = json.loads(printed)
+    problems = [f"Package.swift: error: depends on another package, whose code the check does not read"
+                for _ in package.get("dependencies", [])]
+    for target in package.get("targets", []):
+        name, kind = target.get("name"), target.get("type")
+        if kind not in ("regular", "test"):
+            problems.append(f"Package.swift: error: declares the {kind} target {name}, which the check does not read")
+        if target.get("pluginUsages"):
+            problems.append(f"Package.swift: error: {name} uses a build plugin, which writes code the check does not "
+                            "read")
+        if target.get("path") and not target["path"].startswith(TARGET_FOLDERS):
+            problems.append(f"Package.swift: error: {name} is compiled from {target['path']}, outside "
+                            f"{', '.join(TARGET_FOLDERS)}")
+        if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
+            problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
+    return problems
+
+
+def without_comments(text: str) -> str:
+    """Blank every comment in Swift source, keeping line breaks and string literals.
+
+    - Parameter text: the source.
+    - Returns: the source with each comment's characters but its line breaks replaced by spaces, so a rule that reads
+      the text whole is not split by a comment and still reports the right line.
+    """
+    out: list[str] = []
+    index, depth, quote = 0, 0, ""
+    while index < len(text):
+        two, char = text[index:index + 2], text[index]
+        if depth:
+            if two == "/*":
+                depth, step = depth + 1, 2
+            elif two == "*/":
+                depth, step = depth - 1, 2
+            else:
+                step = 1
+            out.append("".join("\n" if c == "\n" else " " for c in text[index:index + step]))
+        elif quote:
+            step = 2 if char == "\\" else len(quote) if text.startswith(quote, index) else 1
+            # A one-line string ends at its line break, so a quote this does not model (a raw string's backslash, a
+            # regex literal) costs one line, not the rest of the file.
+            quote = "" if (text.startswith(quote, index) and char != "\\") or (quote == '"' and char == "\n") else quote
+            out.append(text[index:index + step])
+        elif two == "//":
+            end = text.find("\n", index)
+            step = (len(text) if end < 0 else end) - index
+            out.append(" " * step)
+        elif two == "/*":
+            depth, step = 1, 2
+            out.append("  ")
+        elif char == '"':
+            quote = '"""' if text.startswith('"""', index) else '"'
+            step = len(quote)
+            out.append(quote)
+        else:
+            step = 1
+            out.append(char)
+        index += step
+    return "".join(out)
 
 
 def selectors(objects: list[Path]) -> dict[Path, list[str]]:
@@ -476,11 +577,35 @@ def main() -> int:
               f"change, then set SINK_SHA256 in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
         failed = True
     sources = [source for folder in SOURCE_FOLDERS for source in sorted((root / folder).rglob("*.swift"))]
+    for problem in manifest_problems(root):
+        print(problem, file=sys.stderr)
+        failed = True
     for source in sources + sorted(root.glob(MANIFESTS)):
-        for number, line in enumerate(source.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        # Swift reads a NUL as a space, and Python's `\s` does not.
+        text = source.read_text(encoding="utf-8", errors="replace").replace("\0", " ")
+        found: set[tuple[int, str]] = set()
+        for number, line in enumerate(text.split("\n"), 1):
             for pattern, why in SOURCE_RULES:
                 if match := pattern.search(line):
+                    found.add((number, why))
                     print(f"{source.relative_to(root)}:{number}: error: names {match[0]}, {why}", file=sys.stderr)
+                    failed = True
+        # The whole text again without its comments, so a comment or a line break between two tokens of a spelling
+        # does not hide it.
+        code = without_comments(text)
+        if source.name.startswith("Package"):
+            for match in BRANCHES.finditer(code):
+                number = code.count("\n", 0, match.start()) + 1
+                print(f"{source.relative_to(root)}:{number}: error: names {match[0]}, so it can build something else "
+                      "where it runs", file=sys.stderr)
+                failed = True
+        for pattern, why in SOURCE_RULES:
+            for match in pattern.finditer(code):
+                number = code.count("\n", 0, match.start()) + 1
+                if (number, why) not in found:
+                    found.add((number, why))
+                    print(f"{source.relative_to(root)}:{number}: error: names {' '.join(match[0].split())}, {why}",
+                          file=sys.stderr)
                     failed = True
 
     shipped: list[tuple[str, Path]] = []
