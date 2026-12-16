@@ -11,27 +11,27 @@ package protocol PayabliLoggable {
 /// One log record: literal text, numbers, flags, `PayabliLoggable` values and `identifier:` strings, nothing else.
 /// A digit run spans any non-letter characters and ends at a letter. A run is written `[REDACTED]` when it holds 12
 /// digits in a row, or 12 in all without a letter directly before its first digit and directly after its last.
-package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLoggable, Sendable, Equatable {
+package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Equatable {
     /// The finished text, as the sink writes it.
     package let rendered: String
 
-    package var logDescription: String {
-        rendered
-    }
+    /// The text before the digit check, so a joined or nested record is checked as one.
+    private let unchecked: String
 
     package init(stringLiteral value: StaticString) {
-        self.init(rendered: value.description)
+        self.init(unchecked: value.description)
     }
 
     package init(stringInterpolation: StringInterpolation) {
-        self.init(rendered: stringInterpolation.rendered)
+        self.init(unchecked: stringInterpolation.unchecked)
     }
 
     /// Builds every message, so no text reaches `rendered` without the digit check.
     ///
-    /// - Parameter rendered: the assembled text, before the check.
-    private init(rendered: String) {
-        self.rendered = Self.longDigitRunsRedacted(rendered)
+    /// - Parameter unchecked: the assembled text, before the check.
+    private init(unchecked: String) {
+        self.unchecked = unchecked
+        rendered = Self.longDigitRunsRedacted(unchecked)
     }
 
     /// Joins two messages, so a long record can be written across lines and still be built only from safe parts.
@@ -40,7 +40,16 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
     /// - Parameter rhs: the text that follows it.
     /// - Returns: the two texts, one after the other, checked as one record.
     package static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
-        PayabliLogMessage(rendered: lhs.rendered + rhs.rendered)
+        PayabliLogMessage(unchecked: lhs.unchecked + rhs.unchecked)
+    }
+
+    /// Compares two messages by the text the sink would write.
+    ///
+    /// - Parameter lhs: one message.
+    /// - Parameter rhs: the other message.
+    /// - Returns: whether both render the same text.
+    package static func == (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> Bool {
+        lhs.rendered == rhs.rendered
     }
 
     /// The fewest digits that make a run a card number's length.
@@ -158,63 +167,70 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
     }
 
     package struct StringInterpolation: StringInterpolationProtocol {
-        fileprivate var rendered = ""
+        fileprivate var unchecked = ""
 
         package init(literalCapacity: Int, interpolationCount _: Int) {
-            rendered.reserveCapacity(literalCapacity)
+            unchecked.reserveCapacity(literalCapacity)
         }
 
         package mutating func appendLiteral(_ literal: StaticString) {
-            rendered += literal.description
+            unchecked += literal.description
         }
 
         /// - Parameter value: a count, a status or a code.
         package mutating func appendInterpolation(_ value: Int) {
-            rendered += String(value)
+            unchecked += String(value)
         }
 
         /// - Parameter value: a count, a status or a code, rendered `nil` when there is none.
         package mutating func appendInterpolation(_ value: Int?) {
-            rendered += value.map(String.init) ?? "nil"
+            unchecked += value.map(String.init) ?? "nil"
         }
 
         /// - Parameter value: a duration, rendered at 3 decimal places with `.` as the separator in every locale.
         package mutating func appendInterpolation(_ value: Double) {
-            rendered += String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
+            unchecked += String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
         }
 
         /// - Parameter value: an amount as the SDK holds it.
         package mutating func appendInterpolation(_ value: Decimal) {
-            rendered += "\(value)"
+            unchecked += "\(value)"
         }
 
         /// - Parameter value: a flag.
         package mutating func appendInterpolation(_ value: Bool) {
-            rendered += String(value)
+            unchecked += String(value)
+        }
+
+        /// Takes another record's text before its digit check, so the joined text is checked as one.
+        ///
+        /// - Parameter message: a record built the same way.
+        package mutating func appendInterpolation(_ message: PayabliLogMessage) {
+            unchecked += message.unchecked
         }
 
         /// - Parameter value: a value whose type declares every instance loggable.
         package mutating func appendInterpolation(_ value: some PayabliLoggable) {
-            rendered += value.logDescription
+            unchecked += value.logDescription
         }
 
         /// Writes each value's log text, separated by `, `.
         ///
         /// - Parameter values: values whose type declares every instance loggable.
         package mutating func appendInterpolation(_ values: [some PayabliLoggable]) {
-            rendered += values.map(\.logDescription).joined(separator: ", ")
+            unchecked += values.map(\.logDescription).joined(separator: ", ")
         }
 
         /// - Parameter value: a field the service or a platform defines as an identifier or a code, never one that can
         ///   hold text a person typed. It is written as `PayabliLogMessage.loggableIdentifier(_:)` returns it.
         package mutating func appendInterpolation(identifier value: String?) {
-            rendered += PayabliLogMessage.loggableIdentifier(value)
+            unchecked += PayabliLogMessage.loggableIdentifier(value)
         }
 
         /// - Parameter value: a transaction id the service minted. It is written as
         ///   `PayabliLogMessage.loggableTransactionId(_:)` returns it.
         package mutating func appendInterpolation(transactionId value: String?) {
-            rendered += PayabliLogMessage.loggableTransactionId(value)
+            unchecked += PayabliLogMessage.loggableTransactionId(value)
         }
     }
 }
