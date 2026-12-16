@@ -108,6 +108,28 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "operation exceeded its total timeout (before-attempt)")
     }
 
+    func testARecordJoinedAfterItsOwnCheckIsCheckedAgainAsOne() {
+        let head: PayabliLogMessage = "pan=\(411_111_111_111)"
+
+        XCTAssertEqual((head + "\(7384)").rendered, "pan=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("\(head)\(7384)").rendered, "pan=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("\(PayabliLogMessage("\(head)"))\(7384)").rendered, "pan=[REDACTED]")
+    }
+
+    func testAGenericHelperOverALoggableIsCheckedWithWhatFollowsIt() {
+        func described<T: PayabliLoggable>(_ value: T) -> PayabliLogMessage {
+            "\(value)"
+        }
+
+        XCTAssertEqual(PayabliLogMessage("\(described(LeakingLoggable("pan=4111111")))\(11117384)").rendered, "pan=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("\([LeakingLoggable("pan=41111111")])\(1111)").rendered, "pan=[REDACTED]")
+    }
+
+    /// A message is not a loggable, so neither the list overload nor a generic helper can take its checked text.
+    func testAMessageIsNotALoggable() {
+        XCTAssertFalse(PayabliLogMessage.self is any PayabliLoggable.Type)
+    }
+
     func testAnIdentifierIsWrittenOnlyWhenItHasAnIdentifiersShape() {
         let written = ["A01", "TXN-LOG-CONTENT", "227-3f9a_b.c", "NSURLErrorDomain", "12345678901", String(repeating: "a", count: 64)]
         for value in written {
