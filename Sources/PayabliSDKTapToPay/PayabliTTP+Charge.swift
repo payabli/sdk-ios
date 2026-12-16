@@ -680,43 +680,32 @@ extension PayabliTTP {
 }
 
 extension PayabliTTPCustomerData {
-    /// Which fields the caller set, never what they hold: each renders
-    /// `[REDACTED]` when set and `[nil]` when not.
-    ///
-    /// `.private` redacts a value in a shared log and still delivers it to a
-    /// local stream and to a sysdiagnose, so a cardholder name has no privacy
-    /// level it may be logged at. The same holds for the contact and address
-    /// fields beside it.
+    /// Which fields the caller set, never what they hold: each is written `field=[REDACTED]` when set and
+    /// `field=[nil]` when not. A customer's text has no privacy level it may be logged at.
     var redactedFieldSummary: PayabliLogMessage {
-        let fields: [(LoggedCustomerField, Bool)] = [
-            (.firstName, firstName != nil),
-            (.lastName, lastName != nil),
-            (.customerNumber, customerNumber != nil),
-            (.customerId, customerId != nil),
-            (.company, company != nil),
-            (.email, email != nil),
-            (.phone, phone != nil),
-            (.billingAddress1, billingAddress1 != nil),
-            (.billingAddress2, billingAddress2 != nil),
-            (.billingCity, billingCity != nil),
-            (.billingState, billingState != nil),
-            (.billingZip, billingZip != nil),
-            (.billingCountry, billingCountry != nil),
-            (.billingEmail, billingEmail != nil),
-            (.billingPhone, billingPhone != nil),
-            (.shippingAddress1, shippingAddress1 != nil),
-            (.shippingAddress2, shippingAddress2 != nil),
-            (.shippingCity, shippingCity != nil),
-            (.shippingState, shippingState != nil),
-            (.shippingZip, shippingZip != nil),
-            (.shippingCountry, shippingCountry != nil)
+        let fields = [
+            CustomerFieldPresence(field: .firstName, isSet: firstName != nil),
+            CustomerFieldPresence(field: .lastName, isSet: lastName != nil),
+            CustomerFieldPresence(field: .customerNumber, isSet: customerNumber != nil),
+            CustomerFieldPresence(field: .customerId, isSet: customerId != nil),
+            CustomerFieldPresence(field: .company, isSet: company != nil),
+            CustomerFieldPresence(field: .email, isSet: email != nil),
+            CustomerFieldPresence(field: .phone, isSet: phone != nil),
+            CustomerFieldPresence(field: .billingAddress1, isSet: billingAddress1 != nil),
+            CustomerFieldPresence(field: .billingAddress2, isSet: billingAddress2 != nil),
+            CustomerFieldPresence(field: .billingCity, isSet: billingCity != nil),
+            CustomerFieldPresence(field: .billingState, isSet: billingState != nil),
+            CustomerFieldPresence(field: .billingZip, isSet: billingZip != nil),
+            CustomerFieldPresence(field: .billingCountry, isSet: billingCountry != nil),
+            CustomerFieldPresence(field: .billingEmail, isSet: billingEmail != nil),
+            CustomerFieldPresence(field: .billingPhone, isSet: billingPhone != nil),
+            CustomerFieldPresence(field: .shippingAddress1, isSet: shippingAddress1 != nil),
+            CustomerFieldPresence(field: .shippingAddress2, isSet: shippingAddress2 != nil),
+            CustomerFieldPresence(field: .shippingCity, isSet: shippingCity != nil),
+            CustomerFieldPresence(field: .shippingState, isSet: shippingState != nil),
+            CustomerFieldPresence(field: .shippingZip, isSet: shippingZip != nil),
+            CustomerFieldPresence(field: .shippingCountry, isSet: shippingCountry != nil)
         ]
-        var summary: PayabliLogMessage = ""
-        for (index, (field, isSet)) in fields.enumerated() {
-            let separator: PayabliLogMessage = index == 0 ? "" : " "
-            let marker: PayabliLogMessage = isSet ? "[REDACTED]" : "[nil]"
-            summary = summary + separator + "\(field)=" + marker
-        }
-        return summary
+        return "\(fields)"
     }
 }

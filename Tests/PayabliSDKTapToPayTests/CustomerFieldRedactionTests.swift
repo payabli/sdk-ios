@@ -71,6 +71,19 @@ final class CustomerFieldRedactionTests: XCTestCase {
         XCTAssertFalse(summary.contains("Ada"), summary)
     }
 
+    func testTheSummaryIsOneLineOfEveryFieldInOrder() {
+        let summary = PayabliTTPCustomerData(firstName: "Ada", billingZip: "30301").redactedFieldSummary.rendered
+
+        XCTAssertEqual(
+            summary,
+            "firstName=[REDACTED], lastName=[nil], customerNumber=[nil], customerId=[nil], company=[nil], email=[nil], " +
+                "phone=[nil], billing.address1=[nil], billing.address2=[nil], billing.city=[nil], billing.state=[nil], " +
+                "billing.zip=[REDACTED], billing.country=[nil], billing.email=[nil], billing.phone=[nil], " +
+                "shipping.address1=[nil], shipping.address2=[nil], shipping.city=[nil], shipping.state=[nil], " +
+                "shipping.zip=[nil], shipping.country=[nil]"
+        )
+    }
+
     func testEveryFieldIsNamed() {
         let summary = Self.populated().redactedFieldSummary.rendered
 
