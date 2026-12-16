@@ -289,7 +289,7 @@ package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleB
 
 /// The `NSError` domain of an error, named only when it is one the SDK or the platform defines.
 package enum ErrorDomain: Sendable, CaseIterable, PayabliLoggable {
-    case url, cocoa, posix, osStatus, cfNetwork, deviceCheck, tapToPay, payIn, session, other
+    case url, cocoa, posix, osStatus, cfNetwork, deviceCheck, tapToPay, payIn, session, cancellation, other
 
     /// Names the domain of an error by comparing it with each known domain's text.
     ///
@@ -310,6 +310,7 @@ package enum ErrorDomain: Sendable, CaseIterable, PayabliLoggable {
         case .tapToPay: "com.payabli.ttp"
         case .payIn: "com.payabli.payIn"
         case .session: "com.payabli.session"
+        case .cancellation: "Swift.CancellationError"
         case .other: "other"
         }
     }

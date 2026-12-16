@@ -254,6 +254,10 @@ final class ErrorSummaryTests: XCTestCase {
         XCTAssertFalse(summary.contains("offline"), summary)
     }
 
+    func testACancelledTaskIsNamedByItsDomain() {
+        XCTAssertEqual(ErrorSummary.of(CancellationError()).rendered, "Swift.CancellationError(1)")
+    }
+
     func testAnErrorFromADomainNoOneListedIsWrittenOther() {
         let error = NSError(domain: "Jane Smith", code: 3)
 
