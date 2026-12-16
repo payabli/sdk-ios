@@ -184,6 +184,9 @@ public struct PayabliV2Envelope<T: Decodable>: Decodable {
 public struct PayabliResponse {
     public let statusCode: Int
     public init(statusCode: Int, headers: [String: String], body: [UInt8]) { self.statusCode = statusCode }
+    public static func withoutBody(statusCode: Int) -> PayabliResponse {
+        PayabliResponse(statusCode: statusCode, headers: [:], body: [])
+    }
 }
 ''',
     "PayabliService.swift": '''
@@ -645,6 +648,11 @@ CASES = [
             CORE_IMPORT + "public func f() -> PayabliResponse {\n"
             "    PayabliResponse(statusCode: 1, headers: [:], body: [])\n}\n",
             ONLY),
+    allowed("allows the pay-in error to build a response without a body",
+            CORE_IMPORT + "public func f() -> PayabliResponse { .withoutBody(statusCode: 402) }\n",
+            folder="PayabliSDKPayIn-t.build", file="PayabliPayInError.o"),
+    refused("refuses another file building a response without a body",
+            CORE_IMPORT + "public func f() -> PayabliResponse { .withoutBody(statusCode: 402) }\n", ONLY),
     allowed("allows any file to read a response",
             CORE_IMPORT + "public func f(_ r: PayabliResponse) -> Int { r.statusCode }\n"),
     allowed("allows ordinary Foundation work",
@@ -756,6 +764,7 @@ class TreeCase:
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
     message: str | None = None
     caller: str | None = None
+    caller_file: str = "Caller"
 
 
 TREE_CASES = [
@@ -969,6 +978,11 @@ TREE_CASES = [
     TreeCase("refuses another file calling an interpolation of text",
              f"PayabliSDKPayIn/Caller.o: error: calls {STRING_SIGNATURE}", message=STRING_INTERPOLATION,
              caller='import PayabliSDKCore\n\npublic func f(_ s: String) -> PayabliLogMessage {\n    "v=\\(s)"\n}\n'),
+    TreeCase("refuses the pay-in error building a response with a body",
+             "PayabliSDKPayIn/PayabliPayInError.o: error: calls PayabliSDKCore.PayabliResponse.init(",
+             caller_file="PayabliPayInError",
+             caller=CORE_IMPORT + "public func f() -> PayabliResponse {\n"
+             "    PayabliResponse(statusCode: 1, headers: [:], body: [7])\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -1045,6 +1059,9 @@ def build_objects(work: Path) -> dict[str, Path]:
             sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
             jobs.append(lambda folder=work / "src" / f"message{index:02}", sources=sources:
                         compile_swift("PayabliSDKCore", sources, folder, modules))
+        elif case.caller is not None and case.message is None:
+            jobs.append(lambda folder=work / "src" / f"caller{index:02}", case=case:
+                        compile_swift("PayabliSDKPayIn", {f"{case.caller_file}.swift": case.caller}, folder, modules))
         elif case.message is not None:
             own = work / f"modules-message{index:02}"
             shutil.copytree(modules, own)
@@ -1053,7 +1070,8 @@ def build_objects(work: Path) -> dict[str, Path]:
             def message_and_caller(index: int = index, own: Path = own, sources: dict[str, str] = sources,
                                    caller: str = case.caller) -> None:
                 compile_swift("PayabliSDKCore", sources, work / "src" / f"message{index:02}", own, emit_module=True)
-                compile_swift("PayabliSDKPayIn", {"Caller.swift": caller}, work / "src" / f"caller{index:02}", own)
+                compile_swift("PayabliSDKPayIn", {f"{TREE_CASES[index].caller_file}.swift": caller},
+                              work / "src" / f"caller{index:02}", own)
             jobs.append(message_and_caller)
     sinks = {"quiet": QUIET_SINK, "nslog": NSLOG_SINK, "clear": CLEAR_SINK, "formatless": FORMATLESS_SINK}
     for kind, text in sinks.items():
@@ -1070,7 +1088,7 @@ def build_objects(work: Path) -> dict[str, Path]:
                 for kind in ("quiet", "nslog", "clear", "formatless")}
     objects |= {f"message{index:02}": work / "src" / f"message{index:02}" / "PayabliLogMessage.o"
                 for index, case in enumerate(TREE_CASES) if case.message is not None}
-    objects |= {f"caller{index:02}": work / "src" / f"caller{index:02}" / "Caller.o"
+    objects |= {f"caller{index:02}": work / "src" / f"caller{index:02}" / f"{case.caller_file}.o"
                 for index, case in enumerate(TREE_CASES) if case.caller is not None}
     objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
                 for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
@@ -1113,7 +1131,8 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         placed.append(("PayabliSDKCore-t.build", "arm64", "PayabliLogMessage.o",
                        objects[f"message{TREE_CASES.index(case):02}"]))
     if case and case.caller is not None:
-        placed.append(("PayabliSDKPayIn-t.build", "arm64", "Caller.o", objects[f"caller{TREE_CASES.index(case):02}"]))
+        placed.append(("PayabliSDKPayIn-t.build", "arm64", f"{case.caller_file}.o",
+                       objects[f"caller{TREE_CASES.index(case):02}"]))
     if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
     if case and case.sink_object == "clear-in-debug":
@@ -1234,6 +1253,11 @@ MUTATIONS = [
     ("a reader state is parsed by the reader only", '"PayabliSDKTapToPay.ReaderTransactionState": (', '"Nothing": ('),
     ("a field presence is built by the charge only", '"PayabliSDKTapToPay.CustomerFieldPresence": (', '"Nothing": ('),
     ("a response is built by the transport only", '"PayabliSDKCore.PayabliResponse": (', '"Nothing": ('),
+    ("a response with a body is built by the transport only",
+     '(r"init\\(", frozenset({CORE + "PayabliService.o"})),', '(r"init\\(", EVERY),'),
+    ("a response without a body is built by the pay-in error only",
+     'frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),\n                                       (r"", EVERY)),',
+     'EVERY),\n                                       (r"", EVERY)),'),
     ("a code's members are listed", '"PayabliSDKCore.ResponseCode": (),', ""),
     ("a code is decoded by the listed files only",
      '"PayabliSDKCore.ResponseCode": frozenset({CORE + "PayabliService.o", CORE + "ResponseEnvelope.o"}),', ""),

@@ -25,6 +25,15 @@ final class PayabliResponseTests: XCTestCase {
         XCTAssertEqual(Array(response.headers.keys), ["ReTrY-AfTeR"])
     }
 
+    func testAResponseWithoutABodyCarriesOnlyItsStatus() {
+        for status in [200, 402, 500] {
+            let response = PayabliResponse.withoutBody(statusCode: status)
+            XCTAssertEqual(response.statusCode, status)
+            XCTAssertTrue(response.headers.isEmpty)
+            XCTAssertTrue(response.body.isEmpty)
+        }
+    }
+
     func testIsSuccessfulCoversTwoHundredsOnly() {
         for status in [200, 201, 204, 299] {
             XCTAssertTrue(PayabliResponse(statusCode: status, headers: [:], body: Data()).isSuccessful)
