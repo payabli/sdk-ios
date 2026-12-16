@@ -203,7 +203,9 @@ extension PayabliTTP {
                 charge: charge,
                 progress: progress
             )
-        } catch {
+        } catch let sent {
+            // Only a resent key is held, so a new key's refusal reads as the answer itself.
+            let error = reservation.reused ? sent : (sent as? ChargeKeyRefusal)?.answer ?? sent
             if !progress.askedForCard {
                 // A refused key extends no marker an earlier send wrote, and a send that never left writes none. Any
                 // other answer means the service saw the key.

@@ -79,19 +79,11 @@ package final class TTPTransactionClient: Sendable {
         do {
             let response = try await transport.perform(request)
             status = response.statusCode
-            if response.statusCode == 409, !Self.isJSONObject(response.body) {
-                throw ChargeKeyRefusal()
+            do {
+                try Self.refuse(response)
+            } catch where refusesTheKey(response) {
+                throw ChargeKeyRefusal(answer: error)
             }
-            if let failure = Self.codeDecided(response) {
-                throw failure
-            }
-            if response.statusCode == 404 {
-                throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
-            }
-            if let refusal = CustomerDataRefusal(response: response) {
-                throw refusal
-            }
-            try mapPayabliHTTPError(response: response)
             envelope = try decodePayabliV2Envelope(InitiateData.self, from: response)
         } catch {
             logger.error("[initiate] transport/decode error: \(ErrorSummary.of(error))")
@@ -134,6 +126,23 @@ package final class TTPTransactionClient: Sendable {
         .union(CharacterSet(charactersIn: "\u{1C}\u{1D}\u{1E}\u{1F}"))
         .subtracting(CharacterSet(charactersIn: "\u{85}\u{200B}"))
 
+    /// Throws the failure a refused opening's answer is, read from its code before its status.
+    ///
+    /// - Parameter response: the opening's answer.
+    /// - Throws: the answer's failure; nothing for a successful answer.
+    private static func refuse(_ response: PayabliResponse) throws {
+        if let failure = codeDecided(response) {
+            throw failure
+        }
+        if response.statusCode == 404 {
+            throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
+        }
+        if let refusal = CustomerDataRefusal(response: response) {
+            throw refusal
+        }
+        try mapPayabliHTTPError(response: response)
+    }
+
     /// The words a refusal's body gives, when it gives any.
     ///
     /// - Parameter response: the refused answer.
@@ -170,10 +179,6 @@ package final class TTPTransactionClient: Sendable {
     private static func namedPayment(of response: PayabliResponse) -> String? {
         let named = (try? JSONDecoder().decode(NamedPayment.self, from: response.body))?.data?.paymentTransId
         return named.flatMap { isAddressable($0) ? $0 : nil }
-    }
-
-    private static func isJSONObject(_ body: Data) -> Bool {
-        (try? JSONSerialization.jsonObject(with: body)) is [String: Any]
     }
 
     private static func makeWirePaymentDetails(
@@ -313,23 +318,30 @@ package final class TTPTransactionClient: Sendable {
     }
 }
 
-/// A 409 whose body is not a JSON object, which only the check refusing a key it has already seen sends. Any other 409,
-/// such as a refused duplicate sale, carries a JSON body.
+/// An answer read as refusing the idempotency key an opening carried. It reads as that answer wherever it is not
+/// translated for a host.
 struct ChargeKeyRefusal: PayabliError {
+    /// What the answer is when the key was new.
+    let answer: any Error
+
     var type: PayabliErrorType {
-        .conflict
+        (answer as? any PayabliError)?.type ?? .conflict
     }
 
     var httpStatus: Int? {
-        409
+        (answer as? any PayabliError)?.httpStatus
     }
 
     var reason: String {
-        PayabliErrorType.conflict.message
+        (answer as? any PayabliError)?.reason ?? type.message
     }
 
     var detail: String? {
-        nil
+        (answer as? any PayabliError)?.detail
+    }
+
+    var rawCode: String? {
+        (answer as? any PayabliError)?.rawCode
     }
 }
 

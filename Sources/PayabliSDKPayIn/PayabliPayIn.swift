@@ -450,7 +450,9 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
             }
             heldKeys.settle(entry: reservedEntry, environment: reservedEnvironment, reservation, outcome: .answered)
             return result
-        } catch {
+        } catch let sent {
+            // Only a resent key is held, so a new key's refusal reads as the answer itself.
+            let error = reservation.reused ? sent : (sent as? PayInOpenOutcome)?.onANewKey ?? sent
             var outcome = Self.outcome(of: error, reused: reservation.reused)
             // A decline answers the payment even when its 401 lowered the mark.
             if !mark.mayHaveLeft, (error as? any PayabliError)?.type != .paymentDeclined {

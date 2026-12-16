@@ -370,9 +370,9 @@ final class PayInPaymentFlowClient: Sendable {
             answer = response
             return try decodeResult(from: response)
         } catch {
-            let refusedKey = error is IdempotencyCheckRefusal
-            let failure: any Error = if refusedKey {
-                PayabliGenericError(type: .conflict, reason: "Conflict (409)", httpStatus: answer?.statusCode, rawCode: nil)
+            let refusal = error as? IdempotencyCheckRefusal
+            let failure: any Error = if let refusal {
+                refusal.answer
             } else if PayInInterruption.isCancellation(error) {
                 CancellationError()
             } else {
@@ -383,14 +383,17 @@ final class PayInPaymentFlowClient: Sendable {
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
-            guard carriesKey, conflict || Self.leavesOutcomeUnknown(failure) else { throw failure }
+            let open = conflict || Self.leavesOutcomeUnknown(failure)
+            guard carriesKey, open || refusal != nil else { throw failure }
             let interruption = PayabliPayInError.Unsettled(
                 type: conflict ? .conflict : PayInInterruption.type(of: failure),
                 cause: failure,
                 paymentTransId: Self.namedTransaction(in: answer),
                 paymentReference: nil
             )
-            throw PayInOpenOutcome(interruption: interruption, cause: failure, refusedKey: refusedKey)
+            let onANewKey: any Error = open ? PayInOpenOutcome(interruption: interruption, cause: failure) : failure
+            guard refusal != nil else { throw onANewKey }
+            throw PayInOpenOutcome(interruption: interruption, cause: failure, onANewKey: onANewKey)
         }
     }
 
@@ -408,9 +411,14 @@ final class PayInPaymentFlowClient: Sendable {
     }
 
     private func decodeResult(from response: PayabliResponse) throws -> PayabliPayInResult {
-        if response.statusCode == 409, !Self.isJSONObject(response.body) {
-            throw IdempotencyCheckRefusal()
+        do {
+            return try decodeAnswer(from: response)
+        } catch where refusesTheKey(response) {
+            throw IdempotencyCheckRefusal(answer: error)
         }
+    }
+
+    private func decodeAnswer(from response: PayabliResponse) throws -> PayabliPayInResult {
         let transaction = Self.namedTransaction(in: response)
         // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
         if let code = payerRefusalCode(of: response) {
@@ -469,10 +477,6 @@ final class PayInPaymentFlowClient: Sendable {
         let envelope = try? JSONDecoder().decode(PayInPaymentFlowFailureEnvelope.self, from: response.body)
         return envelope?.failure(httpStatusCode: response.statusCode)
             ?? PayabliPayInFailure(code: code, httpStatusCode: response.statusCode)
-    }
-
-    private static func isJSONObject(_ body: Data) -> Bool {
-        (try? JSONSerialization.jsonObject(with: body)) is [String: Any]
     }
 
     private func decodeFailure(
@@ -537,8 +541,11 @@ private struct NamedTransaction: Decodable {
     }
 }
 
-/// A 409 whose body is not a JSON object, which only the check that refuses a key it has already seen sends.
-private struct IdempotencyCheckRefusal: Error {}
+/// An answer read as refusing the idempotency key a request carried.
+private struct IdempotencyCheckRefusal: Error {
+    /// What the answer is when the key was new.
+    let answer: any Error
+}
 
 /// A money-moving request whose outcome is open, for the facade to report once it knows which key was sent.
 struct PayInOpenOutcome: Error {
@@ -546,8 +553,13 @@ struct PayInOpenOutcome: Error {
     let interruption: PayabliPayInError.Unsettled
     /// What failed, before it was read as an open outcome.
     let cause: any Error
-    /// The service refused the key because it had already seen it.
-    let refusedKey: Bool
+    /// What the request ends in when its key was new, or nil when the answer did not refuse the key.
+    var onANewKey: (any Error)?
+
+    /// The answer refused the key, so a resent key stays held.
+    var refusedKey: Bool {
+        onANewKey != nil
+    }
 }
 
 private struct TransactionRequestBody: Encodable {

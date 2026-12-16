@@ -13,9 +13,9 @@ final class PayInHeldKeyTests: XCTestCase {
         PayInKeyStore.process.forgetHeld()
     }
 
-    private let transport = ScriptedTransport()
-    private let clock = TestClock()
-    private lazy var flow = makeFlow(prefix: "k")
+    let transport = ScriptedTransport()
+    let clock = TestClock()
+    lazy var flow = makeFlow(prefix: "k")
 
     // MARK: - A capture or an authorization
 
@@ -352,7 +352,7 @@ final class PayInHeldKeyTests: XCTestCase {
         XCTAssertEqual(transport.sentKeys, ["k1", "k1", "k2"])
     }
 
-    func testAConflictIsReadFromTheStatusWhateverTheBodySays() async throws {
+    func testARefusedKeyIsReadFromTheStatusWhateverTheBodySays() async throws {
         let envelopes = [
             #"{"status":200,"message":"Duplicate payment"}"#,
             #"{"isSuccess":false,"responseCode":6000,"responseText":"Duplicate payment"}"#,
@@ -367,8 +367,8 @@ final class PayInHeldKeyTests: XCTestCase {
             let refused = await failure { try await flow.capture(self.request(.retry)) }
             _ = try await flow.capture(request(.retry))
 
-            XCTAssertEqual(PayInFixture.interruption(refused)?.type, .conflict, envelope)
-            XCTAssertEqual(transport.sentKeys.suffix(3), ["k1", "k1", "k2"], "the conflict kept the key: \(envelope)")
+            XCTAssertEqual(PayInFixture.interruption(refused)?.type, .retryRefused, envelope)
+            XCTAssertEqual(transport.sentKeys.suffix(3), ["k1", "k1", "k1"], "the refusal let the key go: \(envelope)")
         }
     }
 
@@ -477,11 +477,16 @@ final class PayInHeldKeyTests: XCTestCase {
         XCTAssertEqual(transport.sentKeys, ["k1", "k1"])
     }
 
-    /// Whether a 409 refuses the key turns on whether its body is a JSON object, never on a field's name.
-    func testOnlyAConflictWithoutAJSONObjectIsARefusedRetry() async {
+    /// Only a 409 naming the earlier payment at `responseData.referenceId` lets a held key go.
+    func testOnlyAConflictNamingTheEarlierPaymentIsNotARefusedRetry() async {
         let bodies: [(String, PayabliErrorType)] = [
-            (#"{"IsSuccess":false,"ResponseText":"Duplicate payment"}"#, .conflict),
-            (#"{"isSuccess":"no"}"#, .conflict),
+            (#"{"isSuccess":false,"responseData":{"referenceId":"trans-0"}}"#, .conflict),
+            (Self.stillRunning, .retryRefused),
+            (#"{"IsSuccess":false,"ResponseText":"Duplicate payment"}"#, .retryRefused),
+            (#"{"isSuccess":"no"}"#, .retryRefused),
+            (#"{"isSuccess":false,"responseData":{"referenceId":"  "}}"#, .retryRefused),
+            (#"{"isSuccess":false,"responseData":{"referenceId":7}}"#, .retryRefused),
+            (#"{"code":"X0001","data":{"paymentTransId":"trans-0"}}"#, .retryRefused),
             ("Duplicated idempotencyKey", .retryRefused),
             (#""Duplicated idempotencyKey""#, .retryRefused),
             ("", .retryRefused)
@@ -642,11 +647,11 @@ final class PayInHeldKeyTests: XCTestCase {
         return flow
     }
 
-    private func makeFlow(prefix: String) -> PayabliPayIn {
+    func makeFlow(prefix: String) -> PayabliPayIn {
         makeFlow(prefix: prefix, over: transport)
     }
 
-    private func request(
+    func request(
         _ attempt: PayabliAttempt,
         reference: String? = "p1",
         totalAmount: Double = 12.34
@@ -661,7 +666,7 @@ final class PayInHeldKeyTests: XCTestCase {
         )
     }
 
-    private func authorized(_ transId: String) -> PayabliPayInAuthorizedRequest {
+    func authorized(_ transId: String) -> PayabliPayInAuthorizedRequest {
         PayabliPayInAuthorizedRequest(
             transId: transId,
             paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10)
@@ -672,7 +677,7 @@ final class PayInHeldKeyTests: XCTestCase {
         (failure as? PayabliPayInError.Unsettled)?.paymentReference
     }
 
-    private func failure(_ block: () async throws -> PayabliPayInResult) async -> any Error {
+    func failure(_ block: () async throws -> PayabliPayInResult) async -> any Error {
         await PayInFixture.failure(from: { _ = try await block() })
     }
 }
