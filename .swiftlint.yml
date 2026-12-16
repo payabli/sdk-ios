@@ -224,6 +224,15 @@ custom_rules:
     message: "A log interpolation takes an Int, Int?, Double, Decimal, Bool, a PayabliLoggable, a list of them, or another PayabliLogMessage."
     severity: error
 
+  # A loggable's text is chosen by its case, never read from a case's payload, so a logDescription binds none.
+  # Its body runs to the first closing brace indented 4 spaces or less.
+  log_description_binds_payload:
+    name: "Log description binds a payload"
+    included: '/Sources/'
+    regex: '\bvar\s+logDescription\s*:\s*String\s*\{(?:(?!\n {0,4}\})[\s\S])*?\bcase\s+(?:(?:let|var)\b|\.\w+\s*\([^)]*\b(?:let|var)\b)'
+    message: "Write a loggable's text from its case alone; bind no payload in logDescription."
+    severity: error
+
   # The reader's credentials are read by their key, so a key a record names is the key read.
   reader_credential_read_by_text:
     name: "Reader credential read by text"

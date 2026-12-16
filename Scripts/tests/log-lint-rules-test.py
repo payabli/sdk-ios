@@ -120,9 +120,16 @@ LITERAL = "log_literal_not_static"
 STORED = "log_description_stored"
 INTERPOLATION = "log_interpolation_of_text"
 CREDENTIAL = "reader_credential_read_by_text"
+PAYLOAD = "log_description_binds_payload"
 READER = "Sources/PayabliSDKTapToPay/Adapters/FiservCardReader.swift"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
 TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
+
+
+def described(*cases: str, after: str = "") -> str:
+    body = "".join(f"        {line}\n" for line in cases)
+    return (f"extension State: PayabliLoggable {{\n    package var logDescription: String {{\n        switch self {{\n"
+            f"{body}        }}\n    }}\n{after}}}\n")
 
 
 def interpolation(signature: str) -> str:
@@ -181,6 +188,31 @@ CASES += [
     *(Case(f"allows {text.strip()}", text, READER, False, CREDENTIAL) for text in (
         "let key = raw[.apiKey]\n", "let key = raw[ .apiKey ]\n", "let keys = keys.filter { raw[$0] == nil }\n",
         'let key = draw["apiKey"]\n',
+    )),
+    *(Case(f"refuses {label}", text, VOCABULARY_FILES[2], rule=PAYLOAD) for label, text in (
+        ("case let", described('case .idle: "idle"', "case let .pending(id): id")),
+        ("case var", described("case var .pending(id): id")),
+        ("a let inside the case", described("case .pending(let id): id")),
+        ("a labelled let inside the case", described("case .pending(activationId: let id): id")),
+        ("a var inside the case", described("case .pending(var id): id")),
+        ("a let after a wildcard", described("case .both(_, let id): id")),
+        ("if case let", "extension State: PayabliLoggable {\n    var logDescription: String {\n"
+                        '        if case let .pending(id) = self { return id }\n        return "x"\n    }\n}\n'),
+        ("a binding past a nested brace", described('case .idle: { "idle" }()', "case let .pending(id): id")),
+        ("a binding in a nested type's logDescription",
+         "enum Outer {\n    enum State: PayabliLoggable {\n        var logDescription: String {\n"
+         "            switch self {\n            case let .pending(id): id\n            }\n        }\n    }\n}\n"),
+    )),
+    *(Case(f"allows {label}", text, VOCABULARY_FILES[2], False, PAYLOAD) for label, text in (
+        ("a case with no payload", described('case .idle: "idle"', 'case .pending: "pending"')),
+        ("a wildcard payload", described('case .pending(_): "pending"')),
+        ("a binding in another member after it", described('case .pending: "pending"',
+                                                           after="    var inner: String {\n        switch self {\n"
+                                                                 "        case let .pending(id): id\n        }\n"
+                                                                 "    }\n")),
+        ("a binding in another member before it", "enum State {\n    var inner: String {\n        switch self {\n"
+                                                   "        case let .pending(id): id\n        }\n    }\n"
+                                                   '    var logDescription: String { "s" }\n}\n'),
     )),
     Case("allows a read by text in another file", 'let key = raw["apiKey"]\n', rule=CREDENTIAL, refused=False),
 ]
@@ -254,6 +286,15 @@ MUTATIONS = [
     ("a loggable is vetted", r"|some\s+PayabliLoggable)|", ")|"),
     ("a list of loggables is vetted", r"|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]", ""),
     ("a nested message is vetted", r"|_\s+message\s*:\s*PayabliLogMessage)", ")"),
+    ("the payload rule reads Sources/", "    included: '/Sources/'\n" + r"    regex: '\bvar\s+logDescription\s*:\s*String",
+     "    included: '/nowhere/'\n" + r"    regex: '\bvar\s+logDescription\s*:\s*String"),
+    ("the body runs past a nested brace", r"(?!\n {0,4}\})", r"(?!\})"),
+    ("the body ends at its closing brace", r"(?:(?!\n {0,4}\})[\s\S])*?", r"[\s\S]*?"),
+    ("case let is refused", r"\bcase\s+(?:(?:let|var)\b|", r"\bcase\s+(?:(?:var)\b|"),
+    ("case var is refused", r"(?:(?:let|var)\b|", r"(?:(?:let)\b|"),
+    ("a binding inside the case is refused", r"|\.\w+\s*\([^)]*\b(?:let|var)\b)'", r")'"),
+    ("a var inside the case is refused", r"[^)]*\b(?:let|var)\b)'", r"[^)]*\b(?:let)\b)'"),
+    ("if case is refused", r"\bcase\s+(?:(?:let", r"(?<!if )\bcase\s+(?:(?:let"),
     ("the credential rule reads the reader's file only",
      r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
     ("a credential read starts at a word boundary", r"regex: '\braw\s*\[", r"regex: 'raw\s*\["),
