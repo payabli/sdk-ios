@@ -129,7 +129,8 @@ custom_rules:
   # `{0,160}` reads as if it works while hiding violations: the span runs forward
   # to the furthest field it can reach, so one match swallows the next log call
   # and that call never gets a match of its own. Lazy takes the nearest field,
-  # which is the one being logged.
+  # which is the one being logged. The span also stops at a `)` that ends a line,
+  # the call's end, so a name in the next statement is not read.
   #
   # 160 is measured, and widening it backfires. At 400 the tree reports seven log
   # calls that carry no value: the span runs past the end of its own call into the
@@ -162,12 +163,11 @@ custom_rules:
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
   # response.
   #
-  # The names are the repository's own, not a generic list: `holderName`,
-  # `achHolder`, `achAccount`, `achRouting`, `cardCvv` and `cardExpiration` all
-  # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
+  # A name matches in any case and inside a longer one, so `billingEmail`, `emails`
+  # and `cardCvv` match, and so does `emailCount`, a false positive kept for them.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)]|\\\([^)"]*\b(?:activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip))|\\\(identifier:[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|token[,)])'
+    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\((?:(?!\)\s*\n)[\s\S]){0,160}?(?:(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|address|country|billingState|shippingState)|\\\([^)"]*\btoken[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
