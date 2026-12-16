@@ -303,7 +303,7 @@ final class PayabliLogMessageTests: XCTestCase {
     }
 
     /// A letter ends a run, and a run with a letter directly on both sides needs 12 digits in a row to be refused.
-    func testALetterInterleavedRunPassesByDecision() {
+    func testARunWithALetterDirectlyOnBothSidesKeepsUnderTwelveDigitsInARow() {
         XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("4111a1111b1111c1111"))").rendered, "id=4111a1111b1111c1111")
         XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "id=x4111-1111-1111-1111y")
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "v=x4111-1111-1111-1111y")

@@ -28,10 +28,10 @@ final class ReaderVocabularyTests: XCTestCase {
         }
     }
 
-    /// Every case's text is fixed: after a sentinel goes through the init, each case still writes its own literal.
+    /// Every case's text is fixed: a sentinel is parsed as `other`, and each case still writes its own literal.
     func testEachCaseWritesItsLiteral() {
-        _ = CardNetwork(parsing: "4111111111111111")
-        _ = ReaderTransactionState(parsing: "4111111111111111")
+        XCTAssertEqual(CardNetwork(parsing: "4111111111111111"), .other)
+        XCTAssertEqual(ReaderTransactionState(parsing: "4111111111111111"), .other)
         let networks: [CardNetwork: String] = [
             .visa: "visa", .mastercard: "mastercard", .amex: "amex", .discover: "discover", .jcb: "jcb",
             .dinersClub: "dinersClub", .unionPay: "unionPay", .other: "other", .absent: "<nil>"

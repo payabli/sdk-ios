@@ -78,6 +78,10 @@ enum LogSweep: Equatable {
 /// Sweeps every message for each of `secrets` and for its last four characters, the usual partial form of a value, so
 /// a sentinel needs a last four that no message asserted present holds. The head is not swept, because sentinels share
 /// their first characters. An empty run is `nothingWasLogged`, never absence.
+///
+/// - Parameter secrets: the values that must not appear.
+/// - Parameter records: what the run logged.
+/// - Returns: `nothingWasLogged` for an empty run, `found` with the first value or last four seen, else `absent`.
 func sweepLog(for secrets: [String], in records: [RecordingLogSink.Record]) -> LogSweep {
     guard !records.isEmpty else { return .nothingWasLogged }
     let flattened = flattenLog(records)

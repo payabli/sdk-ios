@@ -5,7 +5,8 @@ import Foundation
 import XCTest
 
 final class ErrorDomainTests: XCTestCase {
-    /// A decoding error bridges to the Cocoa domain.
+    /// Each known domain is named from a real error of it, and a decoding error, which bridges to the Cocoa domain,
+    /// is named `cocoa`.
     func testEachKnownDomainIsNamedFromARealError() {
         let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))
         let rows: [(error: any Error, expected: ErrorDomain)] = [
@@ -46,9 +47,9 @@ final class ErrorDomainTests: XCTestCase {
         }
     }
 
-    /// Every case's text is fixed: after a sentinel goes through the init, each case still writes its own literal.
+    /// Every case's text is fixed: a sentinel domain is named `other`, and each case still writes its own literal.
     func testEachCaseWritesItsLiteral() {
-        _ = ErrorDomain(of: NSError(domain: "4111111111111111", code: 1))
+        XCTAssertEqual(ErrorDomain(of: NSError(domain: "4111111111111111", code: 1)), .other)
         let table: [ErrorDomain: String] = [
             .url: "NSURLErrorDomain", .cocoa: "NSCocoaErrorDomain", .posix: "NSPOSIXErrorDomain",
             .osStatus: "NSOSStatusErrorDomain", .cfNetwork: "kCFErrorDomainCFNetwork",
