@@ -28,7 +28,7 @@ final class DeviceRouteLoggingTests: XCTestCase {
 
             _ = try await post(route, over: transport, sink: sink)
 
-            XCTAssertEqual(transport.sent.map(\.path), [route.template.template], "a POST route embeds no identifier")
+            XCTAssertEqual(transport.sent.map(\.path), [route.template.path], "a POST route embeds no identifier")
             XCTAssertEqual(transport.sent.map(\.route), [route.template])
             assertLineLogged("[\(route.rawValue)] → POST /api/v2/device/taptopay/\(route.rawValue) bytes=", in: sink)
             assertLineLogged("[\(route.rawValue)] ← [200]", in: sink)
@@ -143,7 +143,7 @@ final class DeviceRouteLoggingTests: XCTestCase {
 
     private static let configRequest = PayabliRequest(
         method: .get,
-        path: PercentEncoding.path(from: DeviceRoute.config.template.template, segment: PercentEncoding.segment("SENTINEL-ENTRY")),
+        path: PercentEncoding.path(from: DeviceRoute.config.template.path, segment: PercentEncoding.segment("SENTINEL-ENTRY")),
         route: DeviceRoute.config.template,
         headers: assertion.asDictionary
     )

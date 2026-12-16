@@ -42,7 +42,7 @@ final class TTPConfigClient: Sendable {
         // Attestation headers are component-specific; bearer is added by the transport.
         let request = PayabliRequest(
             method: .get,
-            path: PercentEncoding.path(from: DeviceRoute.config.template.template, segment: PercentEncoding.segment(entry)),
+            path: PercentEncoding.path(from: DeviceRoute.config.template.path, segment: PercentEncoding.segment(entry)),
             route: DeviceRoute.config.template,
             headers: headers.asDictionary,
             isCredentialPinned: true
