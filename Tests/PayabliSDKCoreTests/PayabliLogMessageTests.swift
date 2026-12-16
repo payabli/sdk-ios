@@ -308,6 +308,14 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "v=x4111-1111-1111-1111y")
     }
 
+    /// A split run with an ASCII letter on one side only is not letter-bounded, so 12 digits in all are redacted.
+    func testASplitRunWithALetterOnOneSideOnlyIsRedacted() {
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("x4111-1111-1111-1111"))").rendered, "id=x[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("x4111-1111-1111-1111-"))").rendered, "id=x[REDACTED]-")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("4111-1111-1111-1111y"))").rendered, "id=[REDACTED]y")
+        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("-4111-1111-1111-1111y"))").rendered, "id=-[REDACTED]y")
+    }
+
     /// Marks, invisible fillers and dash-like letters outside ASCII are gaps, so they join the groups around them.
     func testOnlyAnAsciiLetterEndsADigitRun() {
         let gaps = [
