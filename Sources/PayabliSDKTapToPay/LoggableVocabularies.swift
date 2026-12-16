@@ -166,3 +166,86 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
         return "\(paypoint)-" + hex(high) + hex(low)
     }
 }
+
+/// The card network a reader's answer names, from a closed set. A name outside it is `other`, and none is `absent`.
+package enum CardNetwork: Sendable, CaseIterable, PayabliLoggable {
+    case visa, mastercard, amex, discover, jcb, dinersClub, unionPay, other, absent
+
+    /// Names the network, ignoring case, spaces and `_`, so no text from the answer is kept.
+    ///
+    /// - Parameter text: the network as the reader's answer spelled it, or nil.
+    package init(parsing text: String?) {
+        switch text.map(asciiKey) {
+        case nil: self = .absent
+        case "VISA": self = .visa
+        case "MASTERCARD": self = .mastercard
+        case "AMEX", "AMERICANEXPRESS": self = .amex
+        case "DISCOVER": self = .discover
+        case "JCB": self = .jcb
+        case "DINERS", "DINERSCLUB": self = .dinersClub
+        case "UNIONPAY": self = .unionPay
+        default: self = .other
+        }
+    }
+
+    package var logDescription: String {
+        switch self {
+        case .visa: "visa"
+        case .mastercard: "mastercard"
+        case .amex: "amex"
+        case .discover: "discover"
+        case .jcb: "jcb"
+        case .dinersClub: "dinersClub"
+        case .unionPay: "unionPay"
+        case .other: "other"
+        case .absent: "<nil>"
+        }
+    }
+}
+
+/// The state a reader's answer gives a transaction, from a closed set. A state outside it is `other`, and none is
+/// `absent`.
+package enum ReaderTransactionState: Sendable, CaseIterable, PayabliLoggable {
+    case authorized, captured, declined, voided, waiting, other, absent
+
+    /// Names the state, ignoring case, so no text from the answer is kept.
+    ///
+    /// - Parameter text: the state as the reader's answer spelled it, or nil.
+    package init(parsing text: String?) {
+        switch text.map(asciiKey) {
+        case nil: self = .absent
+        case "AUTHORIZED": self = .authorized
+        case "CAPTURED": self = .captured
+        case "DECLINED": self = .declined
+        case "VOIDED": self = .voided
+        case "WAITING": self = .waiting
+        default: self = .other
+        }
+    }
+
+    package var logDescription: String {
+        switch self {
+        case .authorized: "AUTHORIZED"
+        case .captured: "CAPTURED"
+        case .declined: "DECLINED"
+        case .voided: "VOIDED"
+        case .waiting: "WAITING"
+        case .other: "other"
+        case .absent: "<nil>"
+        }
+    }
+}
+
+/// Uppercases ASCII letters and drops spaces and `_`; any other byte is kept, so text outside ASCII matches no name.
+///
+/// - Parameter text: a name as an answer spelled it.
+/// - Returns: the key the name is compared by.
+private func asciiKey(_ text: String) -> String {
+    String(decoding: text.utf8.compactMap { byte -> UInt8? in
+        switch byte {
+        case 0x20, 0x5F: nil
+        case 0x61 ... 0x7A: byte - 0x20
+        default: byte
+        }
+    }, as: UTF8.self)
+}
