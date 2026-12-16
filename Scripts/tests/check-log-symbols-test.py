@@ -40,6 +40,7 @@ OTHER_TARGET = "declares the binary target B"
 UNSAFE = "passes unsafe compiler flags"
 UNREADABLE = "SwiftPM could not read it"
 ELSEWHERE = "is compiled from Other, outside"
+CLIMBS = "is compiled from Sources/../Unscanned, outside"
 BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
@@ -710,6 +711,12 @@ TREE_CASES = [
              source='let s = #"\\"#\n.package /* x */ (url: "https://example.com/a", from: "1.0.0")\n'),
     TreeCase("refuses a target compiled from outside the source folders", ELSEWHERE, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", path: "Other")])\n'),
+    TreeCase("refuses a target whose path climbs out of the source folders", CLIMBS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Sources/../Unscanned")])\n'),
+    TreeCase("allows a target under the source folders", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Sources/P")])\n'),
     TreeCase("refuses a manifest that reads its environment", BRANCHED, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let on = ProcessInfo.processInfo.environment["X"] != nil\n'
                     'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
@@ -1033,8 +1040,10 @@ MUTATIONS = [
     ("a space after the dot still names a package call", r"\.\s*`?(?:package|macro|plugin)",
      r"\.`?(?:package|macro|plugin)"),
     ("a one-line string ends at its line break", ''' or (quote == '"' and char == "\\n")''', ""),
+    ("a target's path is resolved before it is compared",
+     '(root / target["path"]).resolve() if', '(root / target["path"]) if'),
     ("a target outside the source folders is refused",
-     'if target.get("path") and not target["path"].startswith(TARGET_FOLDERS):', "if False:"),
+     "        if place and not any(", "        if False and not any("),
     ("a manifest that branches is refused", "            for match in BRANCHES.finditer(code):",
      "            for match in BRANCHES.finditer(''):"),
     ("ProcessInfo is a branch", r'BRANCHES = re.compile(r"\bProcessInfo\b|', 'BRANCHES = re.compile(r"'),

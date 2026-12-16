@@ -281,7 +281,9 @@ def manifest_problems(root: Path) -> list[str]:
         if target.get("pluginUsages"):
             problems.append(f"Package.swift: error: {name} uses a build plugin, which writes code the check does not "
                             "read")
-        if target.get("path") and not target["path"].startswith(TARGET_FOLDERS):
+        # Resolved first, so `Sources/../Other` or a link under `Sources/` is read where it leads.
+        place = (root / target["path"]).resolve() if target.get("path") else None
+        if place and not any(place.is_relative_to((root / folder).resolve()) for folder in TARGET_FOLDERS):
             problems.append(f"Package.swift: error: {name} is compiled from {target['path']}, outside "
                             f"{', '.join(TARGET_FOLDERS)}")
         if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
