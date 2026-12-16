@@ -121,6 +121,8 @@ STORED = "log_description_stored"
 INTERPOLATION = "log_interpolation_of_text"
 CREDENTIAL = "reader_credential_read_by_text"
 PAYLOAD = "log_description_binds_payload"
+SENSITIVE = "sensitive_field_in_log"
+NEW_NAMES = ("securityCode", "fullName", "city", "address", "country", "billingState", "shippingState")
 READER = "Sources/PayabliSDKTapToPay/Adapters/FiservCardReader.swift"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
 TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
@@ -214,6 +216,26 @@ CASES += [
                                                    "        case let .pending(id): id\n        }\n    }\n"
                                                    '    var logDescription: String { "s" }\n}\n'),
     )),
+    *(Case(f"refuses {label}", text, rule=SENSITIVE) for label, text in (
+        *((name, f'logger.info("v=\\({name})")\n') for name in NEW_NAMES),
+        ("a field in any case", 'logger.info("v=\\(CVV) \\(Email)")\n'),
+        ("a field ending a longer name", 'logger.info("v=\\(customer.billingEmail)")\n'),
+        ("a field starting a longer name", 'logger.info("v=\\(emails)")\n'),
+        ("a count of a field, by decision", 'logger.info("v=\\(emailCount)")\n'),
+        ("a field in a plural", 'logger.info("v=\\(deviceIds) \\(zipcode)")\n'),
+        ("a field on a later line of the call", 'logger.info(\n    "a " +\n        "v=\\(cardNumber)"\n)\n'),
+        ("a field past an interpolation that ends a line", 'logger.info(\n    "v=\\(count)"\n        + "\\(cvv)"\n)\n'),
+        ("the bearer ending an interpolation", 'logger.info("v=\\(response.token)")\n'),
+        ("the bearer with a privacy", 'logger.info("v=\\(token, privacy: .private)")\n'),
+        ("the general log method", 'logger.log(level: .info, "v=\\(address)")\n'),
+    )),
+    *(Case(f"allows {label}", text, rule=SENSITIVE, refused=False) for label, text in (
+        ("a token word in the text", 'logger.info("Access token refreshed")\n'),
+        ("the token provider", 'logger.info("v=\\(accessTokenProvider) \\(tokenProvider)")\n'),
+        ("a reader state", 'logger.info("state=\\(ReaderTransactionState(parsing: x))")\n'),
+        ("a field in the statement after the call", 'logger.info("attested")\nreturn Result(keyId: keyId)\n'),
+        ("a field after a multi-line call", 'logger.info(\n    "a"\n)\nreturn deviceId\n'),
+    )),
     Case("allows a read by text in another file", 'let key = raw["apiKey"]\n', rule=CREDENTIAL, refused=False),
 ]
 
@@ -295,6 +317,12 @@ MUTATIONS = [
     ("a binding inside the case is refused", r"|\.\w+\s*\([^)]*\b(?:let|var)\b)'", r")'"),
     ("a var inside the case is refused", r"[^)]*\b(?:let|var)\b)'", r"[^)]*\b(?:let)\b)'"),
     ("if case is refused", r"\bcase\s+(?:(?:let", r"(?<!if )\bcase\s+(?:(?:let"),
+    ("a field matches in any case", "(?:(?i:cardholderName", "(?:(?:cardholderName"),
+    ("a field matches after other letters", "(?:(?i:cardholderName", r"(?:\b(?i:cardholderName"),
+    ("a field matches before other letters", "|shippingState)|", r"|shippingState)\b|"),
+    ("the span stops at the call's end", r"\((?:(?!\)\s*\n)[\s\S]){0,160}?", r"\([\s\S]{0,160}?"),
+    ("the span stops only at a parenthesis ending a line", r"(?!\)\s*\n)", r"(?!\))"),
+    *((f"{name} is a field", f"|{name}", "") for name in NEW_NAMES),
     ("the credential rule reads the reader's file only",
      r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
     ("a credential read starts at a word boundary", r"regex: '\braw\s*\[", r"regex: 'raw\s*\["),
