@@ -669,7 +669,8 @@ extension PayabliTTP {
     private func logChargeStart(paymentDetails: PayabliTTPPaymentDetails, customer: PayabliTTPCustomerData) {
         // The invoice number and order description are the merchant's own text, so the line names neither.
         logger.info(
-            "[charge] → amount=\(paymentDetails.amount) serviceFee=\(paymentDetails.serviceFee) " +
+            "[charge] → amount=\(paymentDetails.amount.roundedAsCharged) " +
+                "serviceFee=\(paymentDetails.serviceFee.roundedAsCharged) " +
                 "currency=\(safe: paymentDetails.currency.asSent.code)"
         )
 

@@ -53,6 +53,31 @@ final class ChargeLogContentTests: XCTestCase {
         }
     }
 
+    /// `Decimal(19.99)` is built from a binary `Double` and holds `19.989999999999997952`. The charge record writes the
+    /// amount as it is charged, at two places.
+    func testAHostsBinaryAmountIsLoggedAsItIsCharged() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: Decimal(19.99), currency: .usd))
+
+        assertLineLogged("[charge] → amount=19.99 serviceFee=0 currency=USD", in: sink)
+        XCTAssertFalse(sink.lines.contains { $0.contains("[REDACTED]") }, "\(sink.lines)")
+    }
+
+    func testTheReadersChargeLineBeforeTheReaderIsConfiguredNamesNoCurrency() {
+        let request = CardReadRequest(
+            amount: Decimal(19.99),
+            merchantTransactionId: Self.paymentTransId,
+            merchantOrderId: nil,
+            merchantInvoiceNumber: nil
+        )
+
+        let line = FiservCardReader.chargeLine(for: request, currency: nil).rendered
+
+        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> merchantTxId=TXN-LOG-CONTENT")
+    }
+
     // MARK: - Fixture
 
     private func makeReadyTTP(logging sink: LogLineSink) async throws -> PayabliTTP {
