@@ -24,15 +24,18 @@ enum ErrorSummary {
     }
 
     /// A decline and a server failure both name their kind by a structured value: the decline's wire
-    /// code and the server's status. Neither is free text.
+    /// code and the server's status. Neither is free text. A decline whose code no record may show is
+    /// written `[unexpected]`, and one that carries no code `no code`.
     ///
     /// - Parameter error: the payment error to name for a log.
     /// - Returns: the error's kind, with its wire code or status where it carries one.
     static func of(_ error: PayabliPaymentError) -> PayabliLogMessage {
         switch error {
         case let .decline(decline):
-            guard let code = decline.loggedCode else { return "decline(no code)" }
-            return "decline(\(code))"
+            if let code = decline.loggedCode {
+                return "decline(\(code))"
+            }
+            return decline.rawCode == nil ? "decline(no code)" : "decline([unexpected])"
         case let .server(server):
             guard let status = server.httpStatus else { return "server(no status)" }
             return "server(\(status))"

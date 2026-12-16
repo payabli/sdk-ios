@@ -150,13 +150,14 @@ final class ErrorSummaryTests: XCTestCase {
         XCTAssertFalse(summary.contains("Do not honor"), summary)
     }
 
-    /// Only the service's answer names a decline's code in a record: a decline a host decodes from its own JSON has none.
+    /// Only the service's answer names a decline's code in a record: a decline a host decodes from its own JSON carries
+    /// a code no record shows, and is written `[unexpected]`.
     func testADeclineDecodedFromAHostsJsonCarriesNoCode() throws {
         for body in [#"{"code":"D2001"}"#, #"{"code":"123"}"#, #"{"code":"0425"}"#] {
             let decline = try JSONDecoder().decode(PayabliDeclineError.self, from: Data(body.utf8))
 
             XCTAssertNil(decline.loggedCode, body)
-            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline(no code)", body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline([unexpected])", body)
         }
     }
 
@@ -167,7 +168,7 @@ final class ErrorSummaryTests: XCTestCase {
             (#"{"responseCode":5001}"#, "5001", "decline(5001)"),
             (#"{"code":"X","responseCode":3}"#, "X", "decline([unexpected])"),
             (#"{"code":3,"responseCode":5001}"#, "5001", "decline(5001)"),
-            (#"{"responseCode":"0425"}"#, "425", "decline(no code)"),
+            (#"{"responseCode":"0425"}"#, "425", "decline([unexpected])"),
             (#"{"responseCode":"425"}"#, "425", "decline(425)"),
             (#"{"responseCode":10001}"#, "10001", "decline([unexpected])"),
             (#"{"reason":"r"}"#, nil, "decline(no code)")
@@ -176,6 +177,23 @@ final class ErrorSummaryTests: XCTestCase {
             let decline = try Self.serviceDecline(row.body)
 
             XCTAssertEqual(decline.rawCode, row.rawCode, row.body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, row.summary, row.body)
+        }
+    }
+
+    /// A decline that carries a code no record may show is written `[unexpected]`, never as carrying none.
+    func testADeclineWhoseCodeIsNotLoggedIsWrittenUnexpected() throws {
+        let rows: [(body: String, rawCode: String?, summary: String)] = [
+            (#"{"responseCode":"0425"}"#, "425", "decline([unexpected])"),
+            (#"{"responseCode":"012"}"#, "12", "decline([unexpected])"),
+            (#"{"responseCode":"+12"}"#, "12", "decline([unexpected])"),
+            (#"{"reason":"Do not honor"}"#, nil, "decline(no code)")
+        ]
+        for row in rows {
+            let decline = try Self.serviceDecline(row.body)
+
+            XCTAssertEqual(decline.rawCode, row.rawCode, row.body)
+            XCTAssertNil(decline.loggedCode, row.body)
             XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, row.summary, row.body)
         }
     }
