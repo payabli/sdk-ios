@@ -127,7 +127,9 @@ let package = Package(
         ),
         .testTarget(
             name: "PayabliSDKCrossCapabilityTests",
-            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay", "PayabliSDKTestUtils"],
+            dependencies: [
+                "PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay", "PayabliSDKTelemetry", "PayabliSDKTestUtils"
+            ],
             path: "Tests/PayabliSDKCrossCapabilityTests"
         ),
         .testTarget(

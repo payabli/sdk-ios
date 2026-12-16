@@ -2,6 +2,7 @@ import Foundation
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
 @testable import PayabliSDKTapToPay
+import PayabliSDKTelemetry
 import XCTest
 
 /// Every type a record may show is built here in every value it can take. Each holds only numbers, flags, static text,
