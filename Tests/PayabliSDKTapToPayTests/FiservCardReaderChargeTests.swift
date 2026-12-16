@@ -30,6 +30,25 @@ import XCTest
             XCTAssertNotEqual(ids.first, ids.last)
         }
 
+        /// The answer's state is written by name from a closed set, never as the reader spelled it.
+        func testTheAnswerLineNamesTheStateFromAClosedSet() async throws {
+            let rows: [(json: String, line: String)] = [
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#, "cardNetwork=<nil> state=CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"4111111111111111"}}"#,
+                 "cardNetwork=<nil> state=other"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE"}}"#, "cardNetwork=<nil> state=<nil>")
+            ]
+            for row in rows {
+                let sink = LogLineSink()
+                let reader = FiservCardReader(logger: sink.logger)
+                reader.setReader(StubReaderCharging(answer: .success(try JSONDecoder().decode(Models.CommerceHubResponse.self, from: Data(row.json.utf8)))))
+
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+
+                XCTAssertTrue(sink.lines.contains { $0.hasPrefix("[fiserv.charges] ← OK (") && $0.hasSuffix(row.line) }, "\(sink.lines)")
+            }
+        }
+
         /// A declined cancel after a timed-out charge is a refused void, so the sale may have captured.
         func testADeclinedCancelInPlaceOfTheChargeIsNotADecline() async throws {
             let response = try JSONDecoder().decode(
