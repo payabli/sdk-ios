@@ -246,16 +246,15 @@ package enum ReaderTransactionState: Sendable, CaseIterable, PayabliLoggable {
     }
 }
 
-/// Uppercases ASCII letters and drops spaces and `_`; any other byte is kept, so text outside ASCII matches no name.
+/// Uppercases ASCII letters and drops spaces and `_`; any other scalar is kept, so text outside ASCII matches no name.
 ///
 /// - Parameter text: a name as an answer spelled it.
 /// - Returns: the key the name is compared by.
 private func asciiKey(_ text: String) -> String {
-    String(decoding: text.utf8.compactMap { byte -> UInt8? in
-        switch byte {
-        case 0x20, 0x5F: nil
-        case 0x61 ... 0x7A: byte - 0x20
-        default: byte
-        }
-    }, as: UTF8.self)
+    var key = ""
+    for scalar in text.unicodeScalars where scalar != " " && scalar != "_" {
+        let isLower = ("a" ... "z").contains(scalar)
+        key.unicodeScalars.append(isLower ? Unicode.Scalar(scalar.value - 0x20) ?? scalar : scalar)
+    }
+    return key
 }

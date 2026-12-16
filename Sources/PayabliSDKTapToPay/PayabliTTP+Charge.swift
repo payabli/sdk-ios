@@ -260,15 +260,7 @@ extension PayabliTTP {
         }
 
         // Step 2 — NFC tap.
-        let readRequest = CardReadRequest(
-            amount: context.paymentDetails.amount,
-            merchantTransactionId: paymentTransId,
-            loggedTransactionId: openedPayment.loggedId,
-            merchantOrderId: paymentTransId,
-            merchantInvoiceNumber: context.invoice.invoiceNumber,
-            customer: context.customer,
-            invoice: context.invoice
-        )
+        let readRequest = Self.readRequest(context, payment: openedPayment)
         let readResult: CardReadResult
         let generation = SessionSetupGate.shared.readerGeneration
         // Set before the reader is asked, not after it answers: the processor can take the sale before the
@@ -322,6 +314,23 @@ extension PayabliTTP {
 
         recordChargeActivity(.closing, for: charge)
         return try await runSuccessUpdate(paymentTransId: paymentTransId, readResult: readResult, reservation: reservation)
+    }
+
+    /// The reader's parameters for the payment the opening returned.
+    ///
+    /// - Parameter context: the charge's amounts, customer and invoice.
+    /// - Parameter payment: the payment the opening minted.
+    /// - Returns: the request the reader is asked with.
+    private static func readRequest(_ context: TTPTransactionContext, payment: OpenedPayment) -> CardReadRequest {
+        CardReadRequest(
+            amount: context.paymentDetails.amount,
+            merchantTransactionId: payment.id,
+            loggedTransactionId: payment.loggedId,
+            merchantOrderId: payment.id,
+            merchantInvoiceNumber: context.invoice.invoiceNumber,
+            customer: context.customer,
+            invoice: context.invoice
+        )
     }
 
     /// Records the payment this charge opened. Only the newest payment on an entry point can be closed from what is
