@@ -73,12 +73,13 @@ final class LoggableStorageTests: XCTestCase {
     }
 
     /// Asserts a value is a number, a flag, static text, a payload-free listed enum, or a listed loggable whose stored
-    /// properties are each one of those.
+    /// properties are each one of those. A number's type is compared exactly, so an optional or a bridged one fails.
     ///
     /// - Parameter value: the value to walk.
     /// - Parameter path: where the value sits, for the failure message.
     private func assertAllowed(_ value: Any, path: String) {
-        if value is Bool || value is Int || value is Double || value is Decimal || value is StaticString {
+        let allowed: [Any.Type] = [Bool.self, Int.self, Double.self, Decimal.self, StaticString.self]
+        if allowed.contains(where: { $0 == type(of: value) }) {
             return
         }
         let name = String(reflecting: type(of: value))
