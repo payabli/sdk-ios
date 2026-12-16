@@ -51,7 +51,7 @@ extension ReaderCredentialKey: PayabliLoggable {
 
 /// A customer field the charge summary names, by the name it is logged under. The summary says whether each is set,
 /// never what it holds.
-enum LoggedCustomerField: Sendable, PayabliLoggable {
+enum LoggedCustomerField: Sendable, CaseIterable, PayabliLoggable {
     case firstName
     case lastName
     case customerNumber
@@ -98,6 +98,16 @@ enum LoggedCustomerField: Sendable, PayabliLoggable {
         case .shippingZip: "shipping.zip"
         case .shippingCountry: "shipping.country"
         }
+    }
+}
+
+/// Whether the caller set one customer field: its name, then `=[REDACTED]` when set or `=[nil]` when not.
+struct CustomerFieldPresence: Sendable, PayabliLoggable {
+    let field: LoggedCustomerField
+    let isSet: Bool
+
+    var logDescription: String {
+        field.logDescription + (isSet ? "=[REDACTED]" : "=[nil]")
     }
 }
 
