@@ -102,10 +102,10 @@ have none; they build as dependencies of the products and the test targets.
   `LOGGABLE_TYPES` conforms; when a vocabulary file defines anything that returns a route, a response code or a
   transaction id but the one initializer `MADE_BY` names (a route's literal, or decoding); when SwiftPM's reading
   of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
-  `ProcessInfo`, `Context` or `#if`; and when the sink's text changes without the check. Each Swift file is read line by line and again whole, without its comments.
-  A Swift symbol from a module in
-  `MODULES` is refused only when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after
-  reading what the symbol or module does. CI runs it after the SDK tests; the step's commands are the ones to run
+  `ProcessInfo`, `Context` or `#if`; and when the sink's text changes without the check. Each Swift file is read
+  line by line and again whole, without its comments. A Swift symbol from a module in `MODULES` is refused only
+  when the check's `WRITERS` names it. Add to the allowed list or `MODULES` only after reading what the symbol or
+  module does. CI runs it after the SDK tests; the step's commands are the ones to run
   locally, with `-derivedDataPath DerivedData`, then `python3 Scripts/check-log-symbols.py DerivedData`. Run
   its tests, `python3 Scripts/tests/check-log-symbols-test.py --mutate`, after changing it. It does not see a
   write to a file, a message the Swift runtime prints about a misuse (a crash, or a checked continuation never
@@ -123,11 +123,12 @@ have none; they build as dependencies of the products and the test targets.
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
   Scripts/tests/log-lint-rules-test.py --mutate`), and `sensitive_field_in_log` names the fields that must never be
-  logged, in any case and inside a longer name. Anywhere in `Sources/`, `log_interpolation_of_text` names an
-  interpolation signature outside the vetted list, `log_description_stored` a stored `logDescription`,
-  `log_description_binds_payload` a `logDescription` that binds a case's payload, in the logging files
-  `log_literal_not_static` a `String` literal type, and in the reader adapter `reader_credential_read_by_text` a
-  credential read by its text rather than its key. The same script tests each of these.
+  logged, in any case, where a name starts a word or a capitalised part of one. Anywhere in `Sources/`,
+  `log_interpolation_of_text` names an interpolation signature outside the vetted list, `log_description_stored` a
+  stored `logDescription`, `log_description_binds_payload` a `logDescription` that binds a case's payload, in the
+  logging files `log_literal_not_static` a `String` literal type, and in the reader adapter
+  `reader_credential_read_by_text` a credential read by its text rather than its key. The same script tests each of
+  these.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a
