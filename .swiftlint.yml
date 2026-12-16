@@ -129,16 +129,17 @@ custom_rules:
   # `{0,160}` reads as if it works while hiding violations: the span runs forward
   # to the furthest field it can reach, so one match swallows the next log call
   # and that call never gets a match of its own. Lazy takes the nearest field,
-  # which is the one being logged. The span also stops at a `)` that ends a line,
-  # the call's end, so a name in the next statement is not read.
+  # which is the one being logged. A call whose argument opens on the line after
+  # its `(`, as the formatter wraps one, is read up to the `)` that starts a line at
+  # the call's own indentation, so a line ending in `)` inside it is crossed and a
+  # nested call's closing line is not its end. Any other call is read up to a `)`
+  # that ends a line. Either way a name in the next statement is not read.
   #
-  # 160 is measured, and widening it backfires. At 400 the tree reports seven log
-  # calls that carry no value: the span runs past the end of its own call into the
-  # next statement, so `logger.error("Access token rejected and no tokenProvider
-  # configured")` matches the `accessToken` four lines below it in a thrown error's
-  # detail. The cost runs the other way too. A window is not the call, so an
-  # argument longer than it puts its tail out of reach, and the two longest calls
-  # here reach 324 and 364 characters. Following the call expression itself needs a
+  # The single-line window is 160. At 400 it reported seven log calls that carry no
+  # value, running past its own call into the next statement. The wrapped call's
+  # window is 400, because it stops at the call's closing line, and the two longest
+  # calls here reach 324 and 364 characters. A window is not the call, so an argument
+  # longer than it puts its tail out of reach. Following the call expression itself needs a
   # rule compiled into SwiftLint; a `custom_rules` entry is a regex. This one is a
   # net under the prohibition in CLAUDE.md, not a proof of it.
   #
@@ -163,11 +164,14 @@ custom_rules:
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
   # response.
   #
-  # A name matches in any case and inside a longer one, so `billingEmail`, `emails`
-  # and `cardCvv` match, and so does `emailCount`, a false positive kept for them.
+  # A name matches in any case where it starts a word or a capitalised part of one,
+  # and whatever follows it, so `billingEmail`, `emails`, `cardCvv` and `customerPhone`
+  # match and `capacity` and `microphone` do not. `emailCount` matches too, a false
+  # positive kept so a plural and a suffix are read. `ipAddress` is a network
+  # address, so an address after `ip` does not match.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\((?:(?!\)\s*\n)[\s\S]){0,160}?(?:(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|address|country|billingState|shippingState)|\\\([^)"]*\btoken[,)])'
+    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|(?<!\bip)address|country|billingState|shippingState)|\\\([^)"]*\btoken[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
