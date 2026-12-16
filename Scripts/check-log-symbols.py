@@ -232,10 +232,11 @@ TYPE_RULES = {
     "PayabliSDKTapToPay.ReaderTransactionState": ((r"init\(parsing: Swift\.String\?\) -> ",
                                                    frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),
     "PayabliSDKTapToPay.CustomerFieldPresence": ((r"init\(field: ", frozenset({TAP + "PayabliTTP+Charge.o"})),),
-    # A response the service did not send could carry a code into a decline, so only the transport builds one. The
-    # pay-in error builds one with an empty body.
-    "PayabliSDKCore.PayabliResponse": ((r"init\(", frozenset({CORE + "PayabliService.o",
-                                                               "PayabliSDKPayIn/PayabliPayInError.o"})),
+    # A response the service did not send could carry a code into a decline, so only the transport builds one with a
+    # body. The pay-in error builds one through the initializer that takes none.
+    "PayabliSDKCore.PayabliResponse": ((r"init\(", frozenset({CORE + "PayabliService.o"})),
+                                       (r"withoutBody\(statusCode: Swift\.Int\) -> ",
+                                        frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),
                                        (r"", EVERY)),
 }
 # The types that hold a value read from the service's answer, with the objects that may decode each: the files that

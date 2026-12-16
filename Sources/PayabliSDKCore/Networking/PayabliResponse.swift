@@ -19,6 +19,14 @@ package struct PayabliResponse: Sendable {
         self.body = body
     }
 
+    /// Makes a response that carries a status and nothing else.
+    ///
+    /// - Parameter statusCode: the HTTP status.
+    /// - Returns: a response with no headers and an empty body.
+    package static func withoutBody(statusCode: Int) -> PayabliResponse {
+        PayabliResponse(statusCode: statusCode, headers: [:], body: Data())
+    }
+
     /// True for 2xx.
     package var isSuccessful: Bool {
         (200 ..< 300).contains(statusCode)
