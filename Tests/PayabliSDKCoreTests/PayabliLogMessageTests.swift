@@ -330,6 +330,24 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111-1111-1111-1111y"))").rendered, "v=x4111-1111-1111-1111y")
     }
 
+    /// A dynamic cast reads conditional conformances too, so `Optional` or `Array` made loggable for `String` fails here.
+    func testNoTextTypeIsLoggable() {
+        let textTypes: [(name: String, type: Any.Type)] = [
+            ("String", String.self),
+            ("Substring", Substring.self),
+            ("Character", Character.self),
+            ("Data", Data.self),
+            ("URL", URL.self),
+            ("UUID", UUID.self),
+            ("String?", String?.self),
+            ("[String]", [String].self)
+        ]
+
+        for textType in textTypes {
+            XCTAssertFalse(textType.type is any PayabliLoggable.Type, "\(textType.name) is loggable")
+        }
+    }
+
     func testTheLoggerHandsTheSinkTheRenderedText() {
         let sink = RecordingLogSink()
 
