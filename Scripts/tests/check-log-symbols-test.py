@@ -76,6 +76,9 @@ UNLISTED_MEMBER = "that TYPE_RULES in this check does not list"
 DECODED = "decode it, from the service's answer"
 UNPINNED = "Add the type to LOGGABLE_TYPES"
 ROUTE_MADE = "A route is made only by its literal initializer"
+STRING_INTERPOLATION = ("extension PayabliLogMessage.StringInterpolation {\n"
+                        "    public mutating func appendInterpolation(_ value: String) { text += value }\n}\n")
+STRING_SIGNATURE = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation(Swift.String) -> ()"
 TAP_IMPORT = "import Foundation\nimport PayabliSDKCore\nimport PayabliSDKTapToPay\n\n"
 TAP_FOLDER = "PayabliSDKTapToPay-t.build"
 
@@ -739,6 +742,7 @@ class TreeCase:
     source: str | None = None
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
     message: str | None = None
+    caller: str | None = None
 
 
 TREE_CASES = [
@@ -937,6 +941,11 @@ TREE_CASES = [
              message='public func route() -> RouteTemplate? { nil }\n'),
     TreeCase("refuses a property holding a route in the message's file", ROUTE_MADE,
              message='public struct Holder {\n    public var route: RouteTemplate { "/a" }\n}\n'),
+    TreeCase("refuses an interpolation of text defined in the message's file",
+             f"PayabliSDKCore/PayabliLogMessage.o: error: defines {STRING_SIGNATURE}", message=STRING_INTERPOLATION),
+    TreeCase("refuses another file calling an interpolation of text",
+             f"PayabliSDKPayIn/Caller.o: error: calls {STRING_SIGNATURE}", message=STRING_INTERPOLATION,
+             caller='import PayabliSDKCore\n\npublic func f(_ s: String) -> PayabliLogMessage {\n    "v=\\(s)"\n}\n'),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -1009,10 +1018,20 @@ def build_objects(work: Path) -> dict[str, Path]:
             jobs.append(lambda folder=work / "src" / f"vocabulary{index:02}", sources=sources:
                         compile_swift("PayabliSDKTapToPay", sources, folder, modules))
     for index, case in enumerate(TREE_CASES):
-        if case.message is not None:
+        if case.message is not None and case.caller is None:
             sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
             jobs.append(lambda folder=work / "src" / f"message{index:02}", sources=sources:
                         compile_swift("PayabliSDKCore", sources, folder, modules))
+        elif case.message is not None:
+            own = work / f"modules-message{index:02}"
+            shutil.copytree(modules, own)
+            sources = CORE | {"PayabliLogMessage.swift": CORE["PayabliLogMessage.swift"] + case.message}
+
+            def message_and_caller(index: int = index, own: Path = own, sources: dict[str, str] = sources,
+                                   caller: str = case.caller) -> None:
+                compile_swift("PayabliSDKCore", sources, work / "src" / f"message{index:02}", own, emit_module=True)
+                compile_swift("PayabliSDKPayIn", {"Caller.swift": caller}, work / "src" / f"caller{index:02}", own)
+            jobs.append(message_and_caller)
     sinks = {"quiet": QUIET_SINK, "nslog": NSLOG_SINK, "clear": CLEAR_SINK, "formatless": FORMATLESS_SINK}
     for kind, text in sinks.items():
         jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
@@ -1028,6 +1047,8 @@ def build_objects(work: Path) -> dict[str, Path]:
                 for kind in ("quiet", "nslog", "clear", "formatless")}
     objects |= {f"message{index:02}": work / "src" / f"message{index:02}" / "PayabliLogMessage.o"
                 for index, case in enumerate(TREE_CASES) if case.message is not None}
+    objects |= {f"caller{index:02}": work / "src" / f"caller{index:02}" / "Caller.o"
+                for index, case in enumerate(TREE_CASES) if case.caller is not None}
     objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
                 for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
                 for name in ("LoggableVocabularies.o", "Names.o")}
@@ -1068,6 +1089,8 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
     if case and case.message is not None:
         placed.append(("PayabliSDKCore-t.build", "arm64", "PayabliLogMessage.o",
                        objects[f"message{TREE_CASES.index(case):02}"]))
+    if case and case.caller is not None:
+        placed.append(("PayabliSDKPayIn-t.build", "arm64", "Caller.o", objects[f"caller{TREE_CASES.index(case):02}"]))
     if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
     if case and case.sink_object == "clear-in-debug":
@@ -1168,6 +1191,11 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 
 # Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
 MUTATIONS = [
+    ("an unlisted interpolation call is refused",
+     '        return f"calls {demangled}, an interpolation INTERPOLATIONS in this check does not list"',
+     "        pass"),
+    ("an unlisted interpolation definition is refused", "and unlisted_interpolation(demangled)]", "and False]"),
+    ("an interpolation is read to its end", r'r".*?\) -> \(\))")', r'r".*?\))")'),
     ("a type rule's callers are read", "if callers is EVERY or name in callers:", "if True:"),
     ("an unlisted member is refused",
      '            return f"calls {demangled}, a member of {type_name} that TYPE_RULES in this check does not list"',

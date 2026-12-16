@@ -25,6 +25,7 @@ The checks:
     one of them; and those files refer to nothing another SDK file defines but a type's or a protocol's descriptor
     and the numbers in NUMBER_CALLS, so what they log is written in them;
   * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
+  * no file calls, and no vocabulary file defines, an interpolation of the message INTERPOLATIONS does not list;
   * only the files TYPE_RULES names call each member it lists of a type a record shows, and no file calls a member it
     leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type that
     stores one; only the types in LOGGABLE_TYPES conform to `PayabliLoggable`; and the file that declares
@@ -199,6 +200,17 @@ ALLOWED_MEMBER = re.compile(
     r"|StringInterpolation\.(?:init\(literalCapacity:|appendLiteral\(|appendInterpolation[(<])"
     r"|\+ infix\("
 )
+# The interpolations a record may be built with, as the demangler writes them. Any other one, defined in a vocabulary
+# file or called from anywhere, is refused, so a new overload cannot take text into a record.
+INTERPOLATIONS = frozenset({
+    "appendInterpolation(Swift.Int) -> ()", "appendInterpolation(Swift.Int?) -> ()",
+    "appendInterpolation(Swift.Double) -> ()", "appendInterpolation(__C.NSDecimal) -> ()",
+    "appendInterpolation(Swift.Bool) -> ()", "appendInterpolation(PayabliSDKCore.PayabliLogMessage) -> ()",
+    "appendInterpolation<A where A: PayabliSDKCore.PayabliLoggable>(A) -> ()",
+    "appendInterpolation<A where A: PayabliSDKCore.PayabliLoggable>([A]) -> ()",
+})
+INTERPOLATION = re.compile(r"PayabliSDKCore\.PayabliLogMessage\.StringInterpolation\.(?P<signature>appendInterpolation"
+                           r".*?\) -> \(\))")
 # Who may call what of a type whose values a record shows. Each member pattern, matched at the member's start, names
 # the objects that may call it, or EVERY; a member no pattern matches is refused. A closed enum's other members are
 # open to every object, since each of its values is a literal. Metadata, conformances and copies are
@@ -480,6 +492,15 @@ def c_name(symbol: str) -> str | None:
     return DARWIN_VARIANT.sub("", symbol[1:] if symbol.startswith("_") else symbol)
 
 
+def unlisted_interpolation(demangled: str) -> bool:
+    """Return whether a symbol names an interpolation of the message that INTERPOLATIONS does not list.
+
+    - Parameter demangled: the symbol, demangled.
+    - Returns: true when one of its interpolations is unlisted.
+    """
+    return any(match["signature"] not in INTERPOLATIONS for match in INTERPOLATION.finditer(demangled))
+
+
 def call_problem(name: str, raw: str, demangled: str, context: Context) -> str | None:
     """Return why one object may not call one symbol.
 
@@ -503,6 +524,8 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
                          or "os" in context.modules.get(raw, set())):
         return (f"calls {demangled}, from the unified log's module. Only {SINK_SOURCE} uses it; log through "
                 "PayabliLogger")
+    if unlisted_interpolation(demangled):
+        return f"calls {demangled}, an interpolation INTERPOLATIONS in this check does not list"
     member = MESSAGE_MEMBER.search(demangled)
     if name not in VOCABULARY and member and not ALLOWED_MEMBER.match(member["member"]):
         return f"calls {demangled}. Build a PayabliLogMessage from a literal with interpolation"
@@ -677,6 +700,10 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
         problems += [f"defines {demangled}. What a log record may hold is declared in PayabliLogMessage.swift, "
                      "PayabliError.swift and LoggableVocabularies.swift"
                      for raw, demangled in defined if declares_vocabulary(context.trees.get(raw))]
+    if name in VOCABULARY:
+        problems += [f"defines {demangled}, an interpolation INTERPOLATIONS in this check does not list"
+                     for raw, demangled in defined
+                     if raw.startswith(("_$s", "$s")) and unlisted_interpolation(demangled)]
     for _, demangled in defined:
         conformance = CONFORMANCE.fullmatch(demangled)
         if conformance and conformance["type"] not in LOGGABLE_TYPES:

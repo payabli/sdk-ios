@@ -95,7 +95,8 @@ have none; they build as dependencies of the products and the test targets.
   `LoggableVocabularies.swift` declares a conformance, a `logDescription`, a member of the message or its
   interpolation type, or a `where` clause that makes a type the same as one of them; when one of those three files
   refers to anything another SDK file defines but a type's or a protocol's descriptor or a number the check's
-  `NUMBER_CALLS` lists, so what they log is written in them; when a file its `TYPE_RULES` does not name calls a
+  `NUMBER_CALLS` lists, so what they log is written in them; when any file calls, or a vocabulary file defines, an
+  interpolation of the message its `INTERPOLATIONS` does not list; when a file its `TYPE_RULES` does not name calls a
   member of a type a record shows (an error's domain, a card network, a route), or a file its `DECODER_RULES` does
   not name decodes a value read from the service's answer or a type that stores one; when a type outside
   `LOGGABLE_TYPES` conforms; when the route's file defines anything that returns a route but its literal
