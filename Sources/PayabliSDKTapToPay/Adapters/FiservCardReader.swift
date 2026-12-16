@@ -179,6 +179,17 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         return "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(armed) \(transaction)"
     }
 
+    /// The record a charge's answer closes with. `CommerceHubResponse` carries `paymentTokens.tokenData` and the
+    /// card's expiry, so the record gets the shape of the response.
+    ///
+    /// - Parameter result: the read result made from the answer.
+    /// - Parameter elapsedMs: how long the charge took, in milliseconds.
+    /// - Returns: the time, the response's size, and the card network and state as closed sets name them.
+    static func answerLine(for result: CardReadResult, elapsedMs: Int) -> PayabliLogMessage {
+        "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
+            "cardNetwork=\(CardNetwork(parsing: result.cardNetwork)) state=\(ReaderTransactionState(parsing: result.providerState))"
+    }
+
     /// Names the currency a reader is armed in.
     ///
     /// - Parameter code: the currency code the reader's configuration carries.
@@ -410,12 +421,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
             let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
             let result = try Self.readResult(from: response)
-            // `CommerceHubResponse` carries `paymentTokens.tokenData` and the
-            // card's expiry, so the log gets the shape of the response.
-            logger.info(
-                "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(CardNetwork(parsing: result.cardNetwork)) state=\(ReaderTransactionState(parsing: result.providerState))"
-            )
+            logger.info(Self.answerLine(for: result, elapsedMs: elapsedMs))
             return result
         #else
             throw PayabliTTPError.nfcFailed(reason: "Tap to Pay is iOS-only")
