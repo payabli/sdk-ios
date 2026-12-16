@@ -2,8 +2,8 @@ import Foundation
 @testable import PayabliSDKCore
 import XCTest
 
-/// What each kind of value a log record may carry renders as. A `String` has no overload to reach, so its refusal is a
-/// build failure rather than a case here.
+/// What each kind of value a log record may carry renders as. A `String` has no overload to reach, so a record that
+/// interpolates one does not build.
 final class PayabliLogMessageTests: XCTestCase {
     func testALiteralIsTakenAsWritten() {
         let message: PayabliLogMessage = "session_state state=ready"
