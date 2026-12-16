@@ -147,10 +147,16 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         /// - Parameter charging: the reader to charge on, or `nil` for none.
         /// - Parameter creds: the credentials it stands armed with, or `nil` for none.
         func setReader(_ charging: ReaderCharging?, armedWith creds: Credentials? = nil) {
-            lock.withLock {
-                reader = charging
-                chargeCurrency = creds.map { Self.loggedCurrency(code: $0.currencyCode) }
-            }
+            lock.withLock { arm(charging, with: creds) }
+        }
+
+        /// Stores the reader `startReading()` charges on and the currency it is armed in. The caller holds the lock.
+        ///
+        /// - Parameter charging: the reader to charge on, or `nil` for none.
+        /// - Parameter creds: the credentials it is armed with, or `nil` for none.
+        private func arm(_ charging: ReaderCharging?, with creds: Credentials?) {
+            reader = charging
+            chargeCurrency = creds.map { Self.loggedCurrency(code: $0.currencyCode) }
         }
     #endif
 
@@ -517,8 +523,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             let newReader = FiservTTPCardReader(configuration: config)
 
             lock.lock()
-            reader = newReader
-            chargeCurrency = Self.loggedCurrency(code: creds.currencyCode)
+            arm(newReader, with: creds)
             lock.unlock()
 
             return newReader
