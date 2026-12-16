@@ -223,3 +223,11 @@ custom_rules:
     regex: 'func\s+appendInterpolation\b(?!\s*\((?:_\s+value\s*:\s*(?:Int\??|Double|Decimal|Bool|some\s+PayabliLoggable)|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]|_\s+message\s*:\s*PayabliLogMessage)\s*\)\s*\{)'
     message: "A log interpolation takes an Int, Int?, Double, Decimal, Bool, a PayabliLoggable, a list of them, or another PayabliLogMessage."
     severity: error
+
+  # The reader's credentials are read by their key, so a key a record names is the key read.
+  reader_credential_read_by_text:
+    name: "Reader credential read by text"
+    included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'
+    regex: '\braw\s*\[\s*+(?!\.\w+\s*\]|\$0\s*\])'
+    message: "Read a reader credential by its ReaderCredentialKey, as raw[.apiKey]."
+    severity: error
