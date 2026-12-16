@@ -380,7 +380,8 @@ package func isOpenOutcomeAnswered401(_ response: PayabliResponse) -> Bool {
 }
 
 /// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer
-/// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
+/// `responseCode`, quoted or not, as text. `logged` is read from the same field and form as `code`, and is nil where
+/// that form writes `code` differently from the answer's text, so a record never names a code other than `code`.
 private struct ErrorCodeBody: Decodable {
     let code: String?
     let logged: ResponseCode?
@@ -392,11 +393,20 @@ private struct ErrorCodeBody: Decodable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let named = (try? container.decodeIfPresent(String.self, forKey: .code)) ?? nil
-        let legacy = (try? container.decodeIfPresent(Int.self, forKey: .responseCode))
-            ?? (try? container.decodeIfPresent(String.self, forKey: .responseCode)).flatMap { Int($0) }
-        code = named ?? legacy.map(String.init)
-        logged = (try? container.decodeIfPresent(ResponseCode.self, forKey: .code))
-            ?? (try? container.decodeIfPresent(ResponseCode.self, forKey: .responseCode)) ?? nil
+        if let named = (try? container.decodeIfPresent(String.self, forKey: .code)) ?? nil {
+            code = named
+            logged = try? container.decode(ResponseCode.self, forKey: .code)
+        } else if let number = (try? container.decodeIfPresent(Int.self, forKey: .responseCode)) ?? nil {
+            code = String(number)
+            logged = try? container.decode(ResponseCode.self, forKey: .responseCode)
+        } else if let quoted = (try? container.decodeIfPresent(String.self, forKey: .responseCode)) ?? nil,
+                  let number = Int(quoted)
+        {
+            code = String(number)
+            logged = String(number) == quoted ? try? container.decode(ResponseCode.self, forKey: .responseCode) : nil
+        } else {
+            code = nil
+            logged = nil
+        }
     }
 }

@@ -160,6 +160,26 @@ final class ErrorSummaryTests: XCTestCase {
         }
     }
 
+    /// The code a decline's summary names is read from the same field, in the same form, as the decline's `rawCode`.
+    func testADeclineNamesOnlyTheCodeItCarries() throws {
+        let rows: [(body: String, rawCode: String?, summary: String)] = [
+            (#"{"code":"D0329"}"#, "D0329", "decline(D0329)"),
+            (#"{"responseCode":5001}"#, "5001", "decline(5001)"),
+            (#"{"code":"X","responseCode":3}"#, "X", "decline([unexpected])"),
+            (#"{"code":3,"responseCode":5001}"#, "5001", "decline(5001)"),
+            (#"{"responseCode":"0425"}"#, "425", "decline(no code)"),
+            (#"{"responseCode":"425"}"#, "425", "decline(425)"),
+            (#"{"responseCode":10001}"#, "10001", "decline([unexpected])"),
+            (#"{"reason":"r"}"#, nil, "decline(no code)")
+        ]
+        for row in rows {
+            let decline = try Self.serviceDecline(row.body)
+
+            XCTAssertEqual(decline.rawCode, row.rawCode, row.body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, row.summary, row.body)
+        }
+    }
+
     func testADeclineCodeOfAnotherShapeIsWrittenUnexpected() throws {
         let decline = try Self.serviceDecline(#"{"code":"4111111111111111","reason":"Do not honor"}"#)
 
