@@ -47,6 +47,17 @@ final class RequestRouteLoggingTests: XCTestCase {
         assertNeverLogged([Self.identifier], in: [sink])
     }
 
+    func testANetworkFailureFromAnUnlistedDomainIsLoggedOther() async throws {
+        StubURLProtocol.handler = { _ in throw NSError(domain: "Jane Smith", code: 9) }
+        defer { StubURLProtocol.handler = nil }
+        let sink = RecordingLogSink()
+
+        _ = try? await makeTransport(sink: sink).perform(Self.request(route: Self.template))
+
+        assertLogged("Network error on \(Self.template.template): other 9", in: sink, category: .network)
+        assertNeverLogged(["Jane Smith"], in: [sink])
+    }
+
     func testARequestWithoutATemplateIsLoggedRedacted() async throws {
         let stub = RecordingStub(status: 200)
         stub.install()

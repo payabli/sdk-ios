@@ -276,6 +276,34 @@ package struct RouteTemplate: PayabliLoggable, Sendable, Equatable, ExpressibleB
 
 // MARK: - The vocabularies Core logs
 
+/// The `NSError` domain of an error, named only when it is one the SDK or the platform defines.
+package enum ErrorDomain: Sendable, CaseIterable, PayabliLoggable {
+    case url, cocoa, posix, osStatus, cfNetwork, deviceCheck, tapToPay, payIn, session, other
+
+    /// Names the domain of an error by comparing it with each known domain's text.
+    ///
+    /// - Parameter error: the error whose domain is named.
+    package init(of error: any Error) {
+        let domain = (error as NSError).domain
+        self = Self.allCases.first { $0 != .other && $0.logDescription == domain } ?? .other
+    }
+
+    package var logDescription: String {
+        switch self {
+        case .url: "NSURLErrorDomain"
+        case .cocoa: "NSCocoaErrorDomain"
+        case .posix: "NSPOSIXErrorDomain"
+        case .osStatus: "NSOSStatusErrorDomain"
+        case .cfNetwork: "kCFErrorDomainCFNetwork"
+        case .deviceCheck: "com.apple.devicecheck.error"
+        case .tapToPay: "com.payabli.ttp"
+        case .payIn: "com.payabli.payIn"
+        case .session: "com.payabli.session"
+        case .other: "other"
+        }
+    }
+}
+
 extension HTTPMethod: PayabliLoggable {
     package var logDescription: String {
         switch self {
