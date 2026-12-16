@@ -167,7 +167,7 @@ custom_rules:
   # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\((safe|identifier):[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|token[,)])'
+    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\(identifier:[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|token[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
@@ -194,4 +194,15 @@ custom_rules:
     excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
     regex: '\b(PayabliLoggable|logDescription|appendInterpolation)\b'
     message: "Declare what may be logged in PayabliLogMessage.swift, LoggableVocabularies.swift or, for the error type, PayabliError.swift."
+    severity: error
+
+  # An interpolation overload that takes text writes whatever string a caller hands it. Text
+  # enters a record through `identifier:` alone, which writes only a value with an
+  # identifier's shape. Text-like types are matched anywhere in the signature, generic
+  # constraints and `where` clauses included, up to the body's opening brace.
+  log_interpolation_of_text:
+    name: "Log interpolation of text"
+    included: '/Sources/'
+    regex: 'func\s+appendInterpolation\b(?!\s*\(\s*identifier\s+\w+\s*:\s*String\?\s*\)\s*\{)[^{]*?\b(String|Substring|Character|NSString|NSAttributedString|AttributedString|Any|AnyObject|AnyHashable|CustomStringConvertible|CustomDebugStringConvertible|LosslessStringConvertible|TextOutputStreamable|StringProtocol|Encodable|Error|URL|Data)\b'
+    message: "A log interpolation takes a number, a flag or a PayabliLoggable. Text enters a record only through identifier:, which checks its shape."
     severity: error
