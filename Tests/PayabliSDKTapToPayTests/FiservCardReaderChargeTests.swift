@@ -34,14 +34,19 @@ import XCTest
         func testTheAnswerLineNamesTheStateFromAClosedSet() async throws {
             let rows: [(json: String, line: String)] = [
                 (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#, "cardNetwork=<nil> state=CAPTURED"),
-                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"4111111111111111"}}"#,
-                 "cardNetwork=<nil> state=other"),
+                (
+                    #"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"4111111111111111"}}"#,
+                    "cardNetwork=<nil> state=other"
+                ),
                 (#"{"gatewayResponse":{"transactionType":"CHARGE"}}"#, "cardNetwork=<nil> state=<nil>")
             ]
             for row in rows {
                 let sink = LogLineSink()
                 let reader = FiservCardReader(logger: sink.logger)
-                reader.setReader(StubReaderCharging(answer: .success(try JSONDecoder().decode(Models.CommerceHubResponse.self, from: Data(row.json.utf8)))))
+                reader.setReader(StubReaderCharging(answer: .success(try JSONDecoder().decode(
+                    Models.CommerceHubResponse.self,
+                    from: Data(row.json.utf8)
+                ))))
 
                 _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
 

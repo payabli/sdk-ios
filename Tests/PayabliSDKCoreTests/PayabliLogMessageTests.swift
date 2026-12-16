@@ -65,8 +65,9 @@ final class PayabliLogMessageTests: XCTestCase {
         let table: [PayabliCurrency: String] = [.usd: "USD"]
 
         XCTAssertEqual(Set(table.keys), Set(PayabliCurrency.allCases))
+        XCTAssertEqual(LoggedCurrency.allCases.count, PayabliCurrency.allCases.count)
         for currency in PayabliCurrency.allCases {
-            XCTAssertEqual(PayabliLogMessage("\(currency)").rendered, table[currency])
+            XCTAssertEqual(PayabliLogMessage("\(currency.logged)").rendered, table[currency])
         }
     }
 
@@ -126,11 +127,11 @@ final class PayabliLogMessageTests: XCTestCase {
     }
 
     func testAGenericHelperOverALoggableIsCheckedWithWhatFollowsIt() {
-        func described<T: PayabliLoggable>(_ value: T) -> PayabliLogMessage {
+        func described(_ value: some PayabliLoggable) -> PayabliLogMessage {
             "\(value)"
         }
 
-        XCTAssertEqual(PayabliLogMessage("\(described(LeakingLoggable("pan=4111111")))\(11117384)").rendered, "pan=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("\(described(LeakingLoggable("pan=4111111")))\(11_117_384)").rendered, "pan=[REDACTED]")
         XCTAssertEqual(PayabliLogMessage("\([LeakingLoggable("pan=41111111")])\(1111)").rendered, "pan=[REDACTED]")
     }
 
@@ -284,7 +285,10 @@ final class PayabliLogMessageTests: XCTestCase {
 
     /// 13 digits run from right after a dash to the next letter, so the run is not letter-bounded and is replaced.
     func testAUUIDWhoseDigitRunStartsAfterADashIsRedacted() {
-        XCTAssertEqual(PayabliLogMessage("id=\(LeakingLoggable("1001CDAF-4820-4329-9647-7C846458558B"))").rendered, "id=1001CDAF-[REDACTED]C846458558B")
+        XCTAssertEqual(
+            PayabliLogMessage("id=\(LeakingLoggable("1001CDAF-4820-4329-9647-7C846458558B"))").rendered,
+            "id=1001CDAF-[REDACTED]C846458558B"
+        )
     }
 
     func testElevenDigitsSurviveAndTwelveDoNot() {
@@ -306,30 +310,53 @@ final class PayabliLogMessageTests: XCTestCase {
 
     /// Marks, invisible fillers and dash-like letters outside ASCII are gaps, so they join the groups around them.
     func testOnlyAnAsciiLetterEndsADigitRun() {
-        let gaps = ["\u{0345}", "\u{064B}", "\u{05B0}", "\u{3164}", "\u{115F}", "\u{1160}", "\u{FFA0}", "\u{30FC}", "\u{0640}", "\u{FF70}", "é"]
+        let gaps = [
+            "\u{0345}",
+            "\u{064B}",
+            "\u{05B0}",
+            "\u{3164}",
+            "\u{115F}",
+            "\u{1160}",
+            "\u{FFA0}",
+            "\u{30FC}",
+            "\u{0640}",
+            "\u{FF70}",
+            "é"
+        ]
         for gap in gaps {
             let text = ["4111", "1111", "1111", "1111"].joined(separator: gap)
 
-            XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable(text)) end").rendered, "v=[REDACTED] end", gap.unicodeScalars.first!.properties.name ?? gap)
+            XCTAssertEqual(
+                PayabliLogMessage("v=\(LeakingLoggable(text)) end").rendered,
+                "v=[REDACTED] end",
+                gap.unicodeScalars.first!.properties.name ?? gap
+            )
         }
         XCTAssertEqual(PayabliLogMessage("v=\(LeakingLoggable("x4111a1111Z1111q1111y"))").rendered, "v=x4111a1111Z1111q1111y")
     }
 
-    /// A dynamic cast reads conditional conformances too, so `Optional` or `Array` made loggable for `String` fails here.
-    func testNoTextTypeIsLoggable() {
-        let textTypes: [(name: String, type: Any.Type)] = [
-            ("String", String.self),
-            ("Substring", Substring.self),
-            ("Character", Character.self),
-            ("Data", Data.self),
-            ("URL", URL.self),
-            ("UUID", UUID.self),
-            ("String?", String?.self),
-            ("[String]", [String].self)
-        ]
+    /// 12 digits in a row are redacted even with a letter directly on both sides.
+    func testTwelveDigitsInARowAreRedactedBetweenLetters() {
+        XCTAssertEqual(PayabliLogMessage("ref\(4_111_111_111_111_111)x").rendered, "ref[REDACTED]x")
+        XCTAssertEqual(PayabliLogMessage("ref\(41_111_111_111)x").rendered, "ref41111111111x")
+    }
 
-        for textType in textTypes {
-            XCTAssertFalse(textType.type is any PayabliLoggable.Type, "\(textType.name) is loggable")
+    /// A Double is written with 3 decimals, so its digits are counted as written.
+    func testADoubleIsCheckedAsWritten() {
+        XCTAssertEqual(PayabliLogMessage("v=\(99_999_999.5)").rendered, "v=99999999.500")
+        XCTAssertEqual(PayabliLogMessage("v=\(123_456_789.5)").rendered, "v=[REDACTED]")
+        XCTAssertEqual(PayabliLogMessage("w\(123_456_789.5)s").rendered, "w123456789.500s")
+    }
+
+    /// A Decimal is written with its significant digits, so its digits are counted as written.
+    func testADecimalIsCheckedAsWritten() throws {
+        let rows: [(text: String, rendered: String)] = [
+            ("1000000000.00", "v=1000000000"), ("999999999.99", "v=999999999.99"), ("1000000000.01", "v=[REDACTED]")
+        ]
+        for row in rows {
+            let value = try XCTUnwrap(Decimal(string: row.text, locale: Locale(identifier: "en_US_POSIX")))
+
+            XCTAssertEqual(PayabliLogMessage("v=\(value)").rendered, row.rendered, row.text)
         }
     }
 

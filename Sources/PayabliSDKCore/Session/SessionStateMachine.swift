@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the SDK can do right now: one value per process, readable before any session exists.
-enum SdkState: Sendable, Equatable {
+enum SdkState: Sendable, Equatable, CaseIterable {
     case uninitialized
     case ready
     case reinitializeRequired
