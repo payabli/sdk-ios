@@ -116,6 +116,7 @@ public struct RouteTemplate: PayabliLoggable, ExpressibleByStringLiteral {
     public init(stringLiteral value: StaticString) { literal = value }
     public var path: String { literal.description }
     public var count: Int { 1 }
+    public static var depth: Int { 2 }
     public var logDescription: String { path }
 }
 
@@ -593,6 +594,8 @@ CASES = [
             CORE_IMPORT + 'public func f() -> String { let r: RouteTemplate = "/a"; return r.path }\n'),
     refused("refuses a route member the rules do not list",
             CORE_IMPORT + 'public func f() -> Int { let r: RouteTemplate = "/a"; return r.count }\n', UNLISTED_MEMBER),
+    refused("refuses a static route member the rules do not list",
+            CORE_IMPORT + "public func f() -> Int { RouteTemplate.depth }\n", UNLISTED_MEMBER),
     refused("refuses a code's text read directly", CORE_IMPORT + "public func f(_ c: ResponseCode) -> Int {\n"
             "    c.logDescription.count\n}\n", UNLISTED_MEMBER),
     refused("refuses another file decoding a response code", decoding("ResponseCode"), DECODED),
