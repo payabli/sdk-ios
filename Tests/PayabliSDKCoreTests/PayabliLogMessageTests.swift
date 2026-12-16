@@ -360,6 +360,22 @@ final class PayabliLogMessageTests: XCTestCase {
         }
     }
 
+    /// A record printed outside the logger shows its checked text and never the text before the check.
+    func testARecordPrintedOutsideTheLoggerShowsOnlyItsCheckedText() {
+        let message: PayabliLogMessage = "card \(4_111_111_111_111_111)"
+        var dumped = ""
+        dump(message, to: &dumped)
+        let children = Mirror(reflecting: message).children.map { "\($0.label ?? "_")=\($0.value)" }
+
+        XCTAssertEqual(String(describing: message), "card [REDACTED]")
+        XCTAssertEqual(String(reflecting: message), "PayabliLogMessage(\"card [REDACTED]\")")
+        XCTAssertEqual(children, ["rendered=card [REDACTED]"])
+        for printed in [String(describing: message), String(reflecting: message), dumped] + children {
+            XCTAssertFalse(printed.contains("4111"), printed)
+        }
+        XCTAssertFalse(dumped.contains("unchecked"), dumped)
+    }
+
     func testTheLoggerHandsTheSinkTheRenderedText() {
         let sink = RecordingLogSink()
 
