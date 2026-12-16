@@ -113,7 +113,7 @@ final class TransactionIdLoggingTests: XCTestCase {
                 "[fiserv.charges] → amount=1 currency=USD \(row.written)"
             )
         }
-        let unread = CardReadRequest(amount: 1, merchantTransactionId: "3040-\(Self.hex)")
+        let unread = CardReadRequest(amount: 1, merchantTransactionId: "3040-\(Self.hex)", loggedTransactionId: nil)
         XCTAssertEqual(
             FiservCardReader.chargeLine(for: unread, currency: nil).rendered,
             "[fiserv.charges] → amount=1 currency=<nil> txn=<nil>"

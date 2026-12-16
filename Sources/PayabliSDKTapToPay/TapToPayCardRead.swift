@@ -25,7 +25,7 @@ package struct CardReadRequest: Sendable {
     package init(
         amount: Decimal,
         merchantTransactionId: String,
-        loggedTransactionId: TransactionId? = nil,
+        loggedTransactionId: TransactionId?,
         merchantOrderId: String? = nil,
         merchantInvoiceNumber: String? = nil,
         customer: PayabliTTPCustomerData = PayabliTTPCustomerData(),

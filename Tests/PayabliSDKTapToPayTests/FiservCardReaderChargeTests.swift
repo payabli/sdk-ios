@@ -15,7 +15,7 @@ import XCTest
             let stub = StubReaderCharging(answer: .success(response))
             let reader = FiservCardReader()
             reader.setReader(stub)
-            let request = CardReadRequest(amount: 1, merchantTransactionId: "tx")
+            let request = CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil)
 
             let first = try await reader.startReading(request)
             _ = try await reader.startReading(request)
@@ -48,7 +48,7 @@ import XCTest
                     from: Data(row.json.utf8)
                 ))))
 
-                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
 
                 XCTAssertTrue(sink.lines.contains { $0.hasPrefix("[fiserv.charges] ← OK (") && $0.hasSuffix(row.line) }, "\(sink.lines)")
             }
@@ -63,7 +63,7 @@ import XCTest
             let reader = FiservCardReader()
             reader.setReader(StubReaderCharging(answer: .success(response)))
 
-            let result = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+            let result = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
 
             XCTAssertEqual(result.outcome, .indeterminate)
             XCTAssertEqual(result.providerState, "DECLINED")
@@ -78,7 +78,7 @@ import XCTest
             reader.setReader(stub)
 
             do {
-                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx"))
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
                 XCTFail("the charge succeeded with the reader failing it")
             } catch {
                 XCTAssertEqual(
