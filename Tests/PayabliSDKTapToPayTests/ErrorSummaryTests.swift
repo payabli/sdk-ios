@@ -220,4 +220,10 @@ final class ErrorSummaryTests: XCTestCase {
         XCTAssertEqual(summary, "NSURLErrorDomain(-1009)")
         XCTAssertFalse(summary.contains("offline"), summary)
     }
+
+    func testAnErrorFromADomainNoOneListedIsWrittenOther() {
+        let error = NSError(domain: "Jane Smith", code: 3)
+
+        XCTAssertEqual(ErrorSummary.of(error).rendered, "other(3)")
+    }
 }

@@ -19,7 +19,7 @@ enum ErrorSummary {
             // `NSError` on its own says nothing; the domain and code are what
             // identify a platform failure, and neither is server text.
             let ns = error as NSError
-            return "\(identifier: ns.domain)(\(ns.code))"
+            return "\(ErrorDomain(of: error))(\(ns.code))"
         }
     }
 

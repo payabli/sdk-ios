@@ -1,0 +1,63 @@
+import CFNetwork
+import DeviceCheck
+import Foundation
+@testable import PayabliSDKCore
+import XCTest
+
+final class ErrorDomainTests: XCTestCase {
+    /// A decoding error bridges to the Cocoa domain.
+    func testEachKnownDomainIsNamedFromARealError() {
+        let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))
+        let rows: [(error: any Error, expected: ErrorDomain)] = [
+            (URLError(.timedOut), .url),
+            (CocoaError(.fileNoSuchFile), .cocoa),
+            (POSIXError(.ENOENT), .posix),
+            (NSError(domain: NSOSStatusErrorDomain, code: -50), .osStatus),
+            (NSError(domain: kCFErrorDomainCFNetwork as String, code: 1), .cfNetwork),
+            (DCError(.invalidKey), .deviceCheck),
+            (NSError(domain: "com.payabli.ttp", code: 1), .tapToPay),
+            (NSError(domain: "com.payabli.payIn", code: 1), .payIn),
+            (NSError(domain: "com.payabli.session", code: 1), .session),
+            (decoding, .cocoa)
+        ]
+
+        for row in rows {
+            XCTAssertEqual(ErrorDomain(of: row.error), row.expected, "\(row.error)")
+        }
+    }
+
+    func testTheFrameworkDomainsAreTheTextsCompared() {
+        XCTAssertEqual(NSURLErrorDomain, ErrorDomain.url.logDescription)
+        XCTAssertEqual(NSCocoaErrorDomain, ErrorDomain.cocoa.logDescription)
+        XCTAssertEqual(NSPOSIXErrorDomain, ErrorDomain.posix.logDescription)
+        XCTAssertEqual(NSOSStatusErrorDomain, ErrorDomain.osStatus.logDescription)
+        XCTAssertEqual(kCFErrorDomainCFNetwork as String, ErrorDomain.cfNetwork.logDescription)
+        XCTAssertEqual(DCErrorDomain, ErrorDomain.deviceCheck.logDescription)
+    }
+
+    /// A domain is never echoed, so a name, a card number or a token in one is written `other`.
+    func testAnyOtherDomainIsWrittenOther() {
+        for domain in ["Jane Smith", "4111111111111111", "pyb_live_x", "", "NSURLErrorDomain ", "nsurlerrordomain"] {
+            let error = NSError(domain: domain, code: 7)
+
+            XCTAssertEqual(ErrorDomain(of: error), .other, domain)
+            XCTAssertEqual(PayabliLogMessage("\(ErrorDomain(of: error))(\(error.code))").rendered, "other(7)", domain)
+        }
+    }
+
+    /// Every case's text is fixed: after a sentinel goes through the init, each case still writes its own literal.
+    func testEachCaseWritesItsLiteral() {
+        _ = ErrorDomain(of: NSError(domain: "4111111111111111", code: 1))
+        let table: [ErrorDomain: String] = [
+            .url: "NSURLErrorDomain", .cocoa: "NSCocoaErrorDomain", .posix: "NSPOSIXErrorDomain",
+            .osStatus: "NSOSStatusErrorDomain", .cfNetwork: "kCFErrorDomainCFNetwork",
+            .deviceCheck: "com.apple.devicecheck.error", .tapToPay: "com.payabli.ttp", .payIn: "com.payabli.payIn",
+            .session: "com.payabli.session", .other: "other"
+        ]
+
+        XCTAssertEqual(Set(table.keys), Set(ErrorDomain.allCases))
+        for domain in ErrorDomain.allCases {
+            XCTAssertEqual(domain.logDescription, table[domain])
+        }
+    }
+}
