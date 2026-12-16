@@ -669,11 +669,11 @@ extension PayabliTTP {
         logger.info(
             "[charge] → amount=\(paymentDetails.amount.roundedAsCharged) " +
                 "serviceFee=\(paymentDetails.serviceFee.roundedAsCharged) " +
-                "currency=\(safe: paymentDetails.currency.asSent.code)"
+                "currency=\(identifier: paymentDetails.currency.asSent.code)"
         )
 
         guard !customer.isEmpty else { return }
-        logger.info("[charge] customer \(safe: customer.redactedFieldSummary)")
+        logger.info("[charge] customer \(customer.redactedFieldSummary)")
     }
 }
 
@@ -685,32 +685,36 @@ extension PayabliTTPCustomerData {
     /// local stream and to a sysdiagnose, so a cardholder name has no privacy
     /// level it may be logged at. The same holds for the contact and address
     /// fields beside it.
-    var redactedFieldSummary: String {
-        let fields: [(String, String?)] = [
-            ("firstName", firstName),
-            ("lastName", lastName),
-            ("customerNumber", customerNumber),
-            ("customerId", customerId.map(String.init)),
-            ("company", company),
-            ("email", email),
-            ("phone", phone),
-            ("billing.address1", billingAddress1),
-            ("billing.address2", billingAddress2),
-            ("billing.city", billingCity),
-            ("billing.state", billingState),
-            ("billing.zip", billingZip),
-            ("billing.country", billingCountry),
-            ("billing.email", billingEmail),
-            ("billing.phone", billingPhone),
-            ("shipping.address1", shippingAddress1),
-            ("shipping.address2", shippingAddress2),
-            ("shipping.city", shippingCity),
-            ("shipping.state", shippingState),
-            ("shipping.zip", shippingZip),
-            ("shipping.country", shippingCountry)
+    var redactedFieldSummary: PayabliLogMessage {
+        let fields: [(LoggedCustomerField, Bool)] = [
+            (.firstName, firstName != nil),
+            (.lastName, lastName != nil),
+            (.customerNumber, customerNumber != nil),
+            (.customerId, customerId != nil),
+            (.company, company != nil),
+            (.email, email != nil),
+            (.phone, phone != nil),
+            (.billingAddress1, billingAddress1 != nil),
+            (.billingAddress2, billingAddress2 != nil),
+            (.billingCity, billingCity != nil),
+            (.billingState, billingState != nil),
+            (.billingZip, billingZip != nil),
+            (.billingCountry, billingCountry != nil),
+            (.billingEmail, billingEmail != nil),
+            (.billingPhone, billingPhone != nil),
+            (.shippingAddress1, shippingAddress1 != nil),
+            (.shippingAddress2, shippingAddress2 != nil),
+            (.shippingCity, shippingCity != nil),
+            (.shippingState, shippingState != nil),
+            (.shippingZip, shippingZip != nil),
+            (.shippingCountry, shippingCountry != nil)
         ]
-        return fields
-            .map { "\($0.0)=\(PayabliLogger.redactFully($0.1))" }
-            .joined(separator: " ")
+        var summary: PayabliLogMessage = ""
+        for (index, (field, isSet)) in fields.enumerated() {
+            let separator: PayabliLogMessage = index == 0 ? "" : " "
+            let marker: PayabliLogMessage = isSet ? "[REDACTED]" : "[nil]"
+            summary = summary + separator + "\(field)=" + marker
+        }
+        return summary
     }
 }

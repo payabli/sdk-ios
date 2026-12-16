@@ -31,3 +31,72 @@ extension PayabliTTPSessionState: PayabliLoggable {
         }
     }
 }
+
+extension ReaderCredentialKey: PayabliLoggable {
+    package var logDescription: String {
+        switch self {
+        case .secretKey: "secretKey"
+        case .apiKey: "apiKey"
+        case .merchantId: "merchantId"
+        case .terminalId: "terminalId"
+        case .environment: "environment"
+        case .currencyCode: "currencyCode"
+        case .appleTtpMerchantId: "appleTtpMerchantId"
+        case .merchantName: "merchantName"
+        case .merchantCategoryCode: "merchantCategoryCode"
+        case .terminalProfileId: "terminalProfileId"
+        }
+    }
+}
+
+/// A customer field the charge summary names, by the name it is logged under. The summary says whether each is set,
+/// never what it holds.
+enum LoggedCustomerField: Sendable, PayabliLoggable {
+    case firstName
+    case lastName
+    case customerNumber
+    case customerId
+    case company
+    case email
+    case phone
+    case billingAddress1
+    case billingAddress2
+    case billingCity
+    case billingState
+    case billingZip
+    case billingCountry
+    case billingEmail
+    case billingPhone
+    case shippingAddress1
+    case shippingAddress2
+    case shippingCity
+    case shippingState
+    case shippingZip
+    case shippingCountry
+
+    var logDescription: String {
+        switch self {
+        case .firstName: "firstName"
+        case .lastName: "lastName"
+        case .customerNumber: "customerNumber"
+        case .customerId: "customerId"
+        case .company: "company"
+        case .email: "email"
+        case .phone: "phone"
+        case .billingAddress1: "billing.address1"
+        case .billingAddress2: "billing.address2"
+        case .billingCity: "billing.city"
+        case .billingState: "billing.state"
+        case .billingZip: "billing.zip"
+        case .billingCountry: "billing.country"
+        case .billingEmail: "billing.email"
+        case .billingPhone: "billing.phone"
+        case .shippingAddress1: "shipping.address1"
+        case .shippingAddress2: "shipping.address2"
+        case .shippingCity: "shipping.city"
+        case .shippingState: "shipping.state"
+        case .shippingZip: "shipping.zip"
+        case .shippingCountry: "shipping.country"
+        }
+    }
+}

@@ -2,7 +2,7 @@ import Foundation
 @testable import PayabliSDKCore
 import XCTest
 
-/// What each kind of value a log record may carry renders as. A `String` that is not passed as `safe:` has no
+/// What each kind of value a log record may carry renders as. A `String` that is not passed as `identifier:` has no
 /// overload to reach, so its refusal is a build failure rather than a case here.
 final class PayabliLogMessageTests: XCTestCase {
     func testALiteralIsTakenAsWritten() {
@@ -53,6 +53,14 @@ final class PayabliLogMessageTests: XCTestCase {
         }
     }
 
+    func testEachLoggerCategoryIsLoggedByItsSubsystemCategory() {
+        for category in PayabliLogger.Category.allCases {
+            let message: PayabliLogMessage = "category=\(category)"
+
+            XCTAssertEqual(message.rendered, "category=\(category.rawValue)")
+        }
+    }
+
     func testNumbersAndFlagsRenderAsTheirValues() {
         let count = 3
         let missing: Int? = nil
@@ -71,20 +79,18 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(message.rendered, "PATCH NETWORK_ERROR reinitialize_required")
     }
 
-    func testASafeStringRendersVerbatim() {
-        let route = "/api/v2/MoneyIn/update/{transId}"
-
-        let message: PayabliLogMessage = "→ \(safe: route)"
-
-        XCTAssertEqual(message.rendered, "→ /api/v2/MoneyIn/update/{transId}")
-    }
-
     func testARouteRendersItsTemplate() {
         let route: RouteTemplate = "/api/v2/MoneyIn/update/{transId}"
 
         let message: PayabliLogMessage = "→ \(route)"
 
         XCTAssertEqual(message.rendered, "→ /api/v2/MoneyIn/update/{transId}")
+    }
+
+    func testAListOfLoggablesIsWrittenCommaSeparated() {
+        let message: PayabliLogMessage = "methods: \([HTTPMethod.get, .post])"
+
+        XCTAssertEqual(message.rendered, "methods: GET, POST")
     }
 
     func testJoinedMessagesKeepBothHalvesInOrder() {

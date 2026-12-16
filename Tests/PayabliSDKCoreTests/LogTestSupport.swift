@@ -77,9 +77,9 @@ enum LogSweep: Equatable {
 
 /// Sweeps every message for each of `secrets` and for the last four characters of each.
 ///
-/// `PayabliLogger.redact` keeps a four-character tail, so a record carrying its output holds part of the
-/// credential while the whole value is absent, and a sweep for whole values alone reports that as
-/// absence. A sentinel therefore needs a last four that appears in no message asserted present.
+/// A last four is the usual partial form of a value, and a record carrying one holds part of the value
+/// while the whole is absent, which a sweep for whole values alone reports as absence. A sentinel
+/// therefore needs a last four that appears in no message asserted present.
 ///
 /// The head is not swept. Nothing here keeps a leading fragment, and the sentinels share their first
 /// characters, so a head sweep would match one sentinel against another rather than against a leak.

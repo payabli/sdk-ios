@@ -35,7 +35,7 @@ final class PayabliLoggerTests: XCTestCase {
     func testEveryCategoryReachesTheSinkUnderItsOwnName() {
         for category in PayabliLogger.Category.allCases {
             let sink = RecordingLogSink()
-            PayabliLogger(category: category, sink: sink).info("under \(safe: category.rawValue)")
+            PayabliLogger(category: category, sink: sink).info("under \(category)")
 
             XCTAssertEqual(sink.records.count, 1, "\(category.rawValue) wrote no record")
             XCTAssertEqual(sink.records.first?.category, category)
@@ -49,32 +49,6 @@ final class PayabliLoggerTests: XCTestCase {
         PayabliLogger(category: .network, sink: sink).info(awkward)
 
         XCTAssertEqual(sink.records.first?.message, awkward.rendered)
-    }
-
-    // MARK: - Redaction helpers
-
-    func testRedactKeepsOnlyTheLastFourCharacters() {
-        XCTAssertEqual(PayabliLogger.redact("abcdefghij"), "[REDACTED]…ghij")
-    }
-
-    func testRedactDropsAValueTooShortToShowATail() {
-        // At four characters or fewer a tail would be the whole value.
-        XCTAssertEqual(PayabliLogger.redact("abcd"), "[REDACTED]")
-        XCTAssertEqual(PayabliLogger.redact(""), "[REDACTED]")
-    }
-
-    func testRedactFullyDistinguishesAbsentFromPresent() {
-        XCTAssertEqual(PayabliLogger.redactFully(nil), "[nil]")
-        XCTAssertEqual(PayabliLogger.redactFully(""), "[REDACTED]")
-        XCTAssertEqual(PayabliLogger.redactFully("a value"), "[REDACTED]")
-    }
-
-    func testNeitherHelperLeavesAnyOfTheValueBehind() {
-        let secret = "SENTINEL-LOGGER-VALUE"
-
-        XCTAssertFalse(PayabliLogger.redactFully(secret).contains(secret))
-        // `redact` keeps a tail by design, so the whole value is what must not survive.
-        XCTAssertFalse(PayabliLogger.redact(secret).contains(secret))
     }
 
     // MARK: - The fixture that reads a run
@@ -106,12 +80,12 @@ final class PayabliLoggerTests: XCTestCase {
         )
     }
 
-    /// `redact` keeps four characters of its input, so a record carrying its output is a partial leak
-    /// that a sweep for whole values reports as absence.
-    func testASweepRejectsARecordCarryingOnlyTheRedactedTail() {
+    /// A record carrying only a value's last four characters is a partial leak that a sweep for whole values reports
+    /// as absence.
+    func testASweepRejectsARecordCarryingOnlyTheLastFour() {
         let sink = RecordingLogSink()
         let credential = "SENTINEL-PARTIAL-CREDENTIAL-WXYZ"
-        PayabliLogger(category: .auth, sink: sink).info("\(safe: PayabliLogger.redact(credential))")
+        PayabliLogger(category: .auth, sink: sink).info("last four \(identifier: "WXYZ")")
 
         XCTAssertFalse(flattenLog(sink.records).contains(credential), "the whole value is absent")
         XCTAssertEqual(sweepLog(for: [credential], in: sink.records), .found("WXYZ"))
