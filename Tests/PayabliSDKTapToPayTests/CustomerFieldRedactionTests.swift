@@ -38,7 +38,7 @@ final class CustomerFieldRedactionTests: XCTestCase {
     }
 
     func testNoCustomerValueReachesTheSummary() {
-        let summary = Self.populated().redactedFieldSummary
+        let summary = Self.populated().redactedFieldSummary.rendered
 
         for value in Self.values {
             XCTAssertFalse(
@@ -53,7 +53,7 @@ final class CustomerFieldRedactionTests: XCTestCase {
     }
 
     func testEveryFieldOfAPopulatedCustomerRendersRedacted() {
-        let summary = Self.populated().redactedFieldSummary
+        let summary = Self.populated().redactedFieldSummary.rendered
 
         XCTAssertEqual(
             summary.components(separatedBy: "[REDACTED]").count - 1,
@@ -64,7 +64,7 @@ final class CustomerFieldRedactionTests: XCTestCase {
     }
 
     func testAnUnsetFieldIsDistinguishedFromASetOne() {
-        let summary = PayabliTTPCustomerData(firstName: "Ada").redactedFieldSummary
+        let summary = PayabliTTPCustomerData(firstName: "Ada").redactedFieldSummary.rendered
 
         XCTAssertTrue(summary.contains("firstName=[REDACTED]"), summary)
         XCTAssertTrue(summary.contains("lastName=[nil]"), summary)
@@ -72,7 +72,7 @@ final class CustomerFieldRedactionTests: XCTestCase {
     }
 
     func testEveryFieldIsNamed() {
-        let summary = Self.populated().redactedFieldSummary
+        let summary = Self.populated().redactedFieldSummary.rendered
 
         let names = [
             "firstName", "lastName", "customerNumber", "customerId", "company",

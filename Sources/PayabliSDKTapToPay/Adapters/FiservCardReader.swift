@@ -5,6 +5,20 @@ import PayabliSDKCore
     import ProximityReader
 #endif
 
+/// A key of the reader credentials the configuration route sends, by the name it sends it under.
+enum ReaderCredentialKey: String, CaseIterable, Sendable {
+    case secretKey
+    case apiKey
+    case merchantId
+    case terminalId
+    case environment
+    case currencyCode
+    case appleTtpMerchantId
+    case merchantName
+    case merchantCategoryCode
+    case terminalProfileId
+}
+
 /// `TapToPayProvider` adapter over the vendored `PayabliCardReaderCore`. `charges(amount:)` reads and charges
 /// in one call, so `startReading` returns the processor response as `providerResponseJSON`, forwarded verbatim.
 /// `/config` credentials live in RAM only, dropped once `buildReader` hands them over; a retry refetches them.
@@ -164,14 +178,14 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     // MARK: - TapToPayProvider
 
     /// Keys that must be present and non-empty in the `/config` dict.
-    static let requiredCredentialKeys: [String] = [
-        "secretKey", "apiKey", "merchantId", "terminalId", "environment", "currencyCode"
+    static let requiredCredentialKeys: [ReaderCredentialKey] = [
+        .secretKey, .apiKey, .merchantId, .terminalId, .environment, .currencyCode
     ]
 
     /// Keys that fall back to safe defaults; `configure` logs a warning for
     /// each one missing.
-    static let optionalCredentialKeys: [String] = [
-        "appleTtpMerchantId", "merchantName", "merchantCategoryCode", "terminalProfileId"
+    static let optionalCredentialKeys: [ReaderCredentialKey] = [
+        .appleTtpMerchantId, .merchantName, .merchantCategoryCode, .terminalProfileId
     ]
 
     /// Validates the `/config` `providerCredentials` dict and stores it as `Credentials`.
@@ -180,9 +194,9 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// - Throws: `readerCredentialsUnusable` when a required key is absent, empty or whitespace, or names an
     ///   environment or a currency the reader is not armed in. The error names no key; the key names go to the log.
     package func configure(credentials raw: [String: String]) throws {
-        let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0]).isEmpty }
+        let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0.rawValue]).isEmpty }
         guard missing.isEmpty else {
-            logger.warning("[fiserv.configure] required credentials blank: \(safe: missing.joined(separator: ", "))")
+            logger.warning("[fiserv.configure] required credentials blank: \(missing)")
             throw PayabliTTPError.readerCredentialsUnusable
         }
         guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw["environment"]).lowercased()) else {
@@ -194,10 +208,10 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             throw PayabliTTPError.readerCredentialsUnusable
         }
 
-        let missingOptional = Self.optionalCredentialKeys.filter { raw[$0]?.isEmpty != false }
+        let missingOptional = Self.optionalCredentialKeys.filter { raw[$0.rawValue]?.isEmpty != false }
         if !missingOptional.isEmpty {
             logger.warning(
-                "[fiserv.configure] optional credentials missing, using defaults: \(safe: missingOptional.joined(separator: ", "))"
+                "[fiserv.configure] optional credentials missing, using defaults: \(missingOptional)"
             )
         }
 

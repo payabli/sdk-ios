@@ -10,7 +10,7 @@ import Foundation
 /// - PAN, CVV, expiry, account and routing numbers: never logged, period
 /// - A cardholder or payer name: never logged either. Leave it out of the payload.
 /// - Transaction IDs, state names, error codes, durations: loggable
-/// - Device identifiers and email addresses: use `redactFully(_:)`
+/// - Device identifiers and email addresses: never logged. A summary names which fields are set, not what they hold.
 package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category
@@ -71,29 +71,5 @@ package struct PayabliLogger: Sendable {
 
     package func fault(_ message: PayabliLogMessage) {
         sink.write(level: .fault, category: category, message: message)
-    }
-}
-
-// MARK: - Redaction helpers
-
-package extension PayabliLogger {
-    /// Returns a redacted form of a sensitive string, showing only the last 4
-    /// characters. Use for transaction debugging where the full value must never
-    /// be logged (e.g. never use this for PAN/CVV — those must be dropped entirely).
-    ///
-    /// - Parameter value: the sensitive string to redact, its last 4 characters staying visible.
-    /// - Returns: `"[REDACTED]…"` plus the last 4 characters, or `"[REDACTED]"` when there are 4 or fewer.
-    static func redact(_ value: String) -> String {
-        guard value.count > 4 else { return "[REDACTED]" }
-        return "[REDACTED]…" + String(value.suffix(4))
-    }
-
-    /// Returns `"[REDACTED]"`. Use when any trace of the value is unacceptable.
-    ///
-    /// - Parameter value: the value to leave no trace of, or nil.
-    /// - Returns: `"[REDACTED]"`, or `"[nil]"` when the value is nil.
-    static func redactFully(_ value: String?) -> String {
-        guard value != nil else { return "[nil]" }
-        return "[REDACTED]"
     }
 }

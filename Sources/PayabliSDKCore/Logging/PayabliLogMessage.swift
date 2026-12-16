@@ -10,8 +10,8 @@ package protocol PayabliLoggable {
 
 /// The text of one log record, built only from values known to be safe to write.
 ///
-/// An interpolated value is a number, a flag, a `PayabliLoggable`, or a string passed as `safe:` or `identifier:`.
-/// A literal part is a `StaticString`, so a runtime `String` enters only through those two labels.
+/// An interpolated value is a number, a flag, a `PayabliLoggable`, a list of `PayabliLoggable`s, or a string passed as
+/// `identifier:`. A literal part is a `StaticString`, so a runtime `String` enters only through that label.
 ///
 /// Every message is checked once more as it is built: each run of 12 or more decimal digits, in any script, is written
 /// `[REDACTED]`. A run continues across up to 3 characters that are neither a letter nor a digit (spaces, line breaks,
@@ -198,13 +198,9 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, PayabliLogga
             rendered += value.logDescription
         }
 
-        /// A string the call site vouches for: a constant the SDK declares, a route template, a platform error
-        /// domain, or an identifier the logging rules name as loggable. Never text from a host, a cardholder or
-        /// the service's own words.
-        ///
-        /// - Parameter value: the vetted string.
-        package mutating func appendInterpolation(safe value: String) {
-            rendered += value
+        /// - Parameter values: values whose type declares every instance loggable, written separated by `, `.
+        package mutating func appendInterpolation(_ values: [some PayabliLoggable]) {
+            rendered += values.map(\.logDescription).joined(separator: ", ")
         }
 
         /// - Parameter value: a field the service or a platform defines as an identifier or a code, never one that can
@@ -254,6 +250,19 @@ extension HTTPMethod: PayabliLoggable {
         case .patch: "PATCH"
         case .put: "PUT"
         case .delete: "DELETE"
+        }
+    }
+}
+
+extension PayabliLogger.Category: PayabliLoggable {
+    package var logDescription: String {
+        switch self {
+        case .core: "core"
+        case .auth: "auth"
+        case .network: "network"
+        case .tokenization: "tokenization"
+        case .taptopay: "taptopay"
+        case .telemetry: "telemetry"
         }
     }
 }
