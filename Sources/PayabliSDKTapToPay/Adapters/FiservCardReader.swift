@@ -19,6 +19,16 @@ enum ReaderCredentialKey: String, CaseIterable, Sendable {
     case terminalProfileId
 }
 
+private extension [String: String] {
+    /// Reads a credential by its key.
+    ///
+    /// - Parameter key: the credential to read.
+    /// - Returns: its value, or nil when the configuration has none.
+    subscript(key: ReaderCredentialKey) -> String? {
+        self[key.rawValue]
+    }
+}
+
 /// `TapToPayProvider` adapter over the vendored `PayabliCardReaderCore`. `charges(amount:)` reads and charges
 /// in one call, so `startReading` returns the processor response as `providerResponseJSON`, forwarded verbatim.
 /// `/config` credentials live in RAM only, dropped once `buildReader` hands them over; a retry refetches them.
@@ -198,21 +208,21 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// - Throws: `readerCredentialsUnusable` when a required key is absent, empty or whitespace, or names an
     ///   environment or a currency the reader is not armed in. The error names no key; the key names go to the log.
     package func configure(credentials raw: [String: String]) throws {
-        let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0.rawValue]).isEmpty }
+        let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0]).isEmpty }
         guard missing.isEmpty else {
             logger.warning("[fiserv.configure] required credentials blank: \(missing)")
             throw PayabliTTPError.readerCredentialsUnusable
         }
-        guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw["environment"]).lowercased()) else {
+        guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw[.environment]).lowercased()) else {
             logger.warning("[fiserv.configure] environment is not one the reader knows")
             throw PayabliTTPError.readerCredentialsUnusable
         }
-        guard Self.trimmed(raw["currencyCode"]).uppercased() == Self.readerCurrency else {
+        guard Self.trimmed(raw[.currencyCode]).uppercased() == Self.readerCurrency else {
             logger.warning("[fiserv.configure] currencyCode is not one the reader is armed in")
             throw PayabliTTPError.readerCredentialsUnusable
         }
 
-        let missingOptional = Self.optionalCredentialKeys.filter { raw[$0.rawValue]?.isEmpty != false }
+        let missingOptional = Self.optionalCredentialKeys.filter { raw[$0]?.isEmpty != false }
         if !missingOptional.isEmpty {
             logger.warning(
                 "[fiserv.configure] optional credentials missing, using defaults: \(missingOptional)"
@@ -221,16 +231,16 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
         setCredentials(
             Credentials(
-                secretKey: Self.trimmed(raw["secretKey"]),
-                apiKey: Self.trimmed(raw["apiKey"]),
+                secretKey: Self.trimmed(raw[.secretKey]),
+                apiKey: Self.trimmed(raw[.apiKey]),
                 environment: environment,
                 currencyCode: Self.readerCurrency,
-                merchantId: Self.trimmed(raw["merchantId"]),
-                appleTtpMerchantId: raw["appleTtpMerchantId"] ?? "",
-                merchantName: raw["merchantName"] ?? "",
-                merchantCategoryCode: raw["merchantCategoryCode"] ?? "",
-                terminalId: Self.trimmed(raw["terminalId"]),
-                terminalProfileId: raw["terminalProfileId"] ?? ""
+                merchantId: Self.trimmed(raw[.merchantId]),
+                appleTtpMerchantId: raw[.appleTtpMerchantId] ?? "",
+                merchantName: raw[.merchantName] ?? "",
+                merchantCategoryCode: raw[.merchantCategoryCode] ?? "",
+                terminalId: Self.trimmed(raw[.terminalId]),
+                terminalProfileId: raw[.terminalProfileId] ?? ""
             )
         )
     }

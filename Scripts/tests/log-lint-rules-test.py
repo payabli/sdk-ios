@@ -119,6 +119,8 @@ CASES += [
 LITERAL = "log_literal_not_static"
 STORED = "log_description_stored"
 INTERPOLATION = "log_interpolation_of_text"
+CREDENTIAL = "reader_credential_read_by_text"
+READER = "Sources/PayabliSDKTapToPay/Adapters/FiservCardReader.swift"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
 TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
 
@@ -172,6 +174,15 @@ CASES += [
                         "(_ value: Bool)", "(_ value: some PayabliLoggable)", "(_ values: [some PayabliLoggable])",
                         "(_ message: PayabliLogMessage)")),
     Case("allows any interpolation outside Sources", interpolation("(_ value: String)"), TESTS, False, INTERPOLATION),
+    *(Case(f"refuses {text.strip()}", text, READER, rule=CREDENTIAL) for text in (
+        'let key = raw["apiKey"]\n', 'let key = raw [ "apiKey" ]\n', "let key = raw[name]\n",
+        "let key = raw[$0.rawValue]\n", "let key = raw[.apiKey.rawValue]\n",
+    )),
+    *(Case(f"allows {text.strip()}", text, READER, False, CREDENTIAL) for text in (
+        "let key = raw[.apiKey]\n", "let key = raw[ .apiKey ]\n", "let keys = keys.filter { raw[$0] == nil }\n",
+        'let key = draw["apiKey"]\n',
+    )),
+    Case("allows a read by text in another file", 'let key = raw["apiKey"]\n', rule=CREDENTIAL, refused=False),
 ]
 
 # (what it proves, text in the rule, its replacement)
@@ -243,6 +254,14 @@ MUTATIONS = [
     ("a loggable is vetted", r"|some\s+PayabliLoggable)|", ")|"),
     ("a list of loggables is vetted", r"|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]", ""),
     ("a nested message is vetted", r"|_\s+message\s*:\s*PayabliLogMessage)", ")"),
+    ("the credential rule reads the reader's file only",
+     r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
+    ("a credential read starts at a word boundary", r"regex: '\braw\s*\[", r"regex: 'raw\s*\["),
+    ("a key read is allowed", r"(?!\.\w+\s*\]|", r"(?!"),
+    ("space before a key does not give a match back", r"\[\s*+(?!", r"\[\s*(?!"),
+    ("a key read ends at its bracket", r"\.\w+\s*\]|", r"\.\w+|"),
+    ("a key from a list is allowed", r"|\$0\s*\])'", r")'"),
+    ("a key from a list ends at its bracket", r"|\$0\s*\])'", r"|\$0)'"),
     ("a vetted signature ends at its body", r"PayabliLogMessage)\s*\)\s*\{)'", r"PayabliLogMessage)\s*\))'"),
 ]
 
