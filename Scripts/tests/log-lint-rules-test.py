@@ -2,8 +2,8 @@
 """Test the logging rules in .swiftlint.yml. `os_log_privacy_outside_sink` names a `.public` privacy anywhere in
 `Sources/` but the sink, in each spelling, and nothing else. `log_vocabulary_outside_its_files` names
 `PayabliLoggable`, `logDescription` and `appendInterpolation` anywhere in `Sources/` but the three files that declare
-what may be logged, whatever comes before or after the name. The identifier, literal, stored-description and
-interpolation rules each refuse what they name and allow the spellings the SDK uses.
+what may be logged, whatever comes before or after the name. The literal, stored-description and interpolation
+rules each refuse what they name and allow the spellings the SDK uses.
 
 Each case lints one file at its path in a copy of the configuration, with its rule alone. With `--mutate`, each edit
 below breaks a rule and needs a case to fail.
@@ -116,28 +116,11 @@ CASES += [
 ]
 
 
-def sensitive(label: str, text: str, refused: bool = True) -> Case:
-    return Case(label, text, SOURCE, refused, SENSITIVE)
-
-
-CASES += [
-    sensitive("refuses a token passed as an identifier", 'let message: PayabliLogMessage = "\\(identifier: token)"\n'),
-]
-
-
-IDENTIFIER = "log_identifier_not_listed"
-DIRECT = "log_identifier_check_called_directly"
 LITERAL = "log_literal_not_static"
 STORED = "log_description_stored"
 INTERPOLATION = "log_interpolation_of_text"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
 TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
-LISTED = ("domain", "currency", "merchantTransactionId", "cardNetwork", "providerState", "code", "attempted",
-          "paymentTransId")
-
-
-def identifier(argument: str) -> str:
-    return f'func f() {{\n    logger.info("x=\\(identifier: {argument})")\n}}\n'
 
 
 def interpolation(signature: str) -> str:
@@ -146,28 +129,6 @@ def interpolation(signature: str) -> str:
 
 
 CASES += [
-    Case("refuses an identifier the list does not name", identifier("activationCode"), rule=IDENTIFIER),
-    Case("refuses a listed name with more after it", identifier("codeValue"), rule=IDENTIFIER),
-    Case("refuses a listed name as a chain's head", identifier("code.secret"), rule=IDENTIFIER),
-    Case("refuses an expression on a listed name", identifier("code + secret"), rule=IDENTIFIER),
-    Case("refuses a call", identifier("code()"), rule=IDENTIFIER),
-    *(Case(f"allows {name}", identifier(name), refused=False, rule=IDENTIFIER) for name in LISTED),
-    Case("allows a listed name at the end of a chain", identifier("error.domain"), refused=False, rule=IDENTIFIER),
-    Case("allows a listed name after an optional chain", identifier("details?.currency"), refused=False,
-         rule=IDENTIFIER),
-    Case("allows a listed name with no space after the label", 'logger.info("\\(identifier:code)")\n',
-         refused=False, rule=IDENTIFIER),
-    Case("allows any identifier outside Sources", identifier("activationCode"), TESTS, False, IDENTIFIER),
-    Case("refuses a direct call of the identifier check", "let x = PayabliLogMessage.loggableIdentifier(value)\n",
-         rule=DIRECT),
-    Case("refuses a direct call with a space before the parenthesis",
-         "let x = PayabliLogMessage.loggableIdentifier (value)\n", rule=DIRECT),
-    Case("allows the call in the message's file", "let x = loggableIdentifier(value)\n", VOCABULARY_FILES[0], False,
-         DIRECT),
-    Case("allows a name that ends with the check's", "let x = notloggableIdentifier(value)\n", refused=False,
-         rule=DIRECT),
-    Case("allows the call outside Sources", "let x = PayabliLogMessage.loggableIdentifier(value)\n", TESTS, False,
-         DIRECT),
     *(Case(f"refuses {text.strip()}", text, LOGGING, rule=LITERAL) for text in (
         "init(stringLiteral value: String) {}\n",
         "init(unicodeScalarLiteral value: String) {}\n",
@@ -203,12 +164,13 @@ CASES += [
     *(Case(f"refuses appendInterpolation{signature}", interpolation(signature), rule=INTERPOLATION)
       for signature in ("(_ value: String)", "(raw value: String)", "<T>(_ value: T)",
                         "(_ value: some CustomStringConvertible)", "(_ value: Int, extra: String)",
-                        "(identifier value: String)", "(identifier value: String?, more: Int)", "(_ values: [String])",
-                        "(_ value: Int) throws", "(_ value: Int8)")),
+                        "(identifier value: String)", "(identifier value: String?)", "(_ values: [String])",
+                        "(_ value: Int) throws", "(_ value: Int8)", "(_ message: String)",
+                        "(_ message: PayabliLogMessage, extra: String)")),
     *(Case(f"allows appendInterpolation{signature}", interpolation(signature), refused=False, rule=INTERPOLATION)
       for signature in ("(_ value: Int)", "(_ value: Int?)", "(_ value: Double)", "(_ value: Decimal)",
                         "(_ value: Bool)", "(_ value: some PayabliLoggable)", "(_ values: [some PayabliLoggable])",
-                        "(identifier value: String?)")),
+                        "(_ message: PayabliLogMessage)")),
     Case("allows any interpolation outside Sources", interpolation("(_ value: String)"), TESTS, False, INTERPOLATION),
 ]
 
@@ -247,23 +209,6 @@ MUTATIONS = [
     ("a labelled token is refused", "|apiKey|token[,)])'\n", "|apiKey)'\n"),
     ("a labelled token ends the value", "|apiKey|token[,)])'\n", "|apiKey|token)'\n"),
     ("a vocabulary name ends at a word boundary", r"appendInterpolation)\b'", "appendInterpolation)'"),
-    ("the identifier rule reads Sources/ only", "    included: '/Sources/'\n" + r"    regex: '\\\(identifier:(?!",
-     r"    regex: '\\\(identifier:(?!"),
-    ("space is allowed after the identifier label", r"identifier:(?!\s*(?:", r"identifier:(?!(?:"),
-    ("a chain before the name is allowed", r"(?:[A-Za-z_]\w*[?!]?\.)*", ""),
-    ("an optional chain is allowed", r"[A-Za-z_]\w*[?!]?\.", r"[A-Za-z_]\w*\."),
-    ("the name ends at the closing parenthesis", r"paymentTransId)\s*\))'", r"paymentTransId))'"),
-    ("domain is listed", "(?:domain|", "(?:"),
-    *((f"{name} is listed", f"|{name}|", "|") for name in LISTED[1:-1]),
-    ("paymentTransId is listed", "|paymentTransId)", ")"),
-    ("the direct-call rule reads Sources/ only",
-     "    included: '/Sources/'\n" + r"    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'",
-     r"    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'"),
-    ("the message's file may call the check",
-     r"excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogMessage\.swift$'" + "\n" + r"    regex: '\bloggable",
-     "excluded: '/nowhere/'\n" + r"    regex: '\bloggable"),
-    ("the check's name starts at a word boundary", r"'\bloggableIdentifier", "'loggableIdentifier"),
-    ("space is allowed before the call's parenthesis", r"loggableIdentifier\s*\(", r"loggableIdentifier\("),
     ("the literal rule reads the logging folder only", "included: '/Sources/PayabliSDKCore/Logging/'",
      "included: '/Sources/'"),
     ("a String literal initializer is refused",
@@ -297,8 +242,8 @@ MUTATIONS = [
     ("Bool is vetted", "|Bool|", "|"),
     ("a loggable is vetted", r"|some\s+PayabliLoggable)|", ")|"),
     ("a list of loggables is vetted", r"|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]", ""),
-    ("identifier: String? is vetted", r"|identifier\s+value\s*:\s*String\?)", ")"),
-    ("a vetted signature ends at its body", r"String\?)\s*\)\s*\{)'", r"String\?)\s*\))'"),
+    ("a nested message is vetted", r"|_\s+message\s*:\s*PayabliLogMessage)", ")"),
+    ("a vetted signature ends at its body", r"PayabliLogMessage)\s*\)\s*\{)'", r"PayabliLogMessage)\s*\))'"),
 ]
 
 

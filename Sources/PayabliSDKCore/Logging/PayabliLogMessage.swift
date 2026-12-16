@@ -8,7 +8,7 @@ package protocol PayabliLoggable {
     var logDescription: String { get }
 }
 
-/// One log record: literal text, numbers, flags, `PayabliLoggable` values and `identifier:` strings, nothing else.
+/// One log record: literal text, numbers, flags, `PayabliLoggable` values and other records, nothing else.
 /// A digit run spans every character but an ASCII letter. A run is written `[REDACTED]` when it holds 12 digits in a
 /// row, or 12 in all without an ASCII letter directly before its first digit and directly after its last.
 package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Equatable {
@@ -54,9 +54,6 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
 
     /// The fewest digits that make a run a card number's length.
     private static let cardNumberLength = 12
-
-    /// The tags a credential's value starts with, lowercased: the service's token types and a compact JWS.
-    private static let credentialTags = ["pyb_", "rt_", "at_", "act_", "sk_", "pk_", "eyj"]
 
     /// Replaces each run `longDigitRuns(in:)` finds with `[REDACTED]`, the characters between its digits included.
     ///
@@ -133,29 +130,6 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         ("A" ... "Z").contains(scalar) || ("a" ... "z").contains(scalar)
     }
 
-    /// Checks an identifier's shape: 1 to 64 ASCII letters, digits, `.`, `_` or `-`, no run the record check redacts, and
-    /// no credential tag (`pyb_`, `rt_`, `at_`, `act_`, `sk_`, `pk_`, `eyJ`, any case) at the start or after a `.`, `_`
-    /// or `-`. An untagged secret passes, so the call site passes only a field the service defines as an identifier.
-    ///
-    /// - Parameter value: an identifier or code the SDK did not write itself, or nil.
-    /// - Returns: the value, `"<nil>"` when there is none, or `"[unexpected]"` when its shape is not an identifier's.
-    package static func loggableIdentifier(_ value: String?) -> String {
-        guard let value else { return "<nil>" }
-        let isIdentifierShaped = value.unicodeScalars.allSatisfy { scalar in
-            ("0" ... "9").contains(scalar) || ("a" ... "z").contains(scalar) || ("A" ... "Z").contains(scalar)
-                || "._-".unicodeScalars.contains(scalar)
-        }
-        let lowercased = value.lowercased()
-        guard isIdentifierShaped,
-              (1 ... 64).contains(value.count),
-              longDigitRuns(in: value).isEmpty,
-              !credentialTags.contains(where: { tag in
-                  lowercased.hasPrefix(tag) || [".", "_", "-"].contains { lowercased.contains($0 + tag) }
-              })
-        else { return "[unexpected]" }
-        return value
-    }
-
     package struct StringInterpolation: StringInterpolationProtocol {
         fileprivate var unchecked = ""
 
@@ -209,12 +183,6 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         /// - Parameter values: values whose type declares every instance loggable.
         package mutating func appendInterpolation(_ values: [some PayabliLoggable]) {
             unchecked += values.map(\.logDescription).joined(separator: ", ")
-        }
-
-        /// - Parameter value: a field the service or a platform defines as an identifier or a code, never one that can
-        ///   hold text a person typed. It is written as `PayabliLogMessage.loggableIdentifier(_:)` returns it.
-        package mutating func appendInterpolation(identifier value: String?) {
-            unchecked += PayabliLogMessage.loggableIdentifier(value)
         }
     }
 }
