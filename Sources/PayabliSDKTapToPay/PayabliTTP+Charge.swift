@@ -682,7 +682,7 @@ extension PayabliTTP {
         logger.info(
             "[charge] → amount=\(paymentDetails.amount.roundedAsCharged) " +
                 "serviceFee=\(paymentDetails.serviceFee.roundedAsCharged) " +
-                "currency=\(paymentDetails.currency.asSent)"
+                "currency=\(paymentDetails.currency.asSent.logged)"
         )
 
         guard !customer.isEmpty else { return }
