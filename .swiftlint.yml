@@ -146,17 +146,22 @@ custom_rules:
   # is not a credential but contains the name of one, and naming a closure in a log
   # line is legitimate, so the lookahead lets that one through.
   #
-  # A bare `token` holds the bearer in the transport, and it is
-  # matched where it terminates an interpolation. The word itself is ordinary in a
-  # log message — this SDK already writes "Access token refreshed" — so matching the
-  # name would report three of its own lines. Terminating rather than exact text,
-  # because `\(token, privacy: .private)` and `\(response.token)` are both the
-  # value reaching the log, and the second is how the reusable payment-method token
-  # on `PayabliPayInAPIResponse` would get there. `\(tokenProvider)` stays
-  # unmatched: it does not end the interpolation at `token`.
+  # A bare `token` holds the bearer in the transport. It and the other words in
+  # the second list (App Attest's `assertion`, `attestation` and `challenge`, the
+  # reader's `credentials`, and a bank's or a card's `account`, `number`, `holder`,
+  # `pan` and `routing`) are ordinary in a log message — this SDK writes "Access
+  # token refreshed" and "Attestation completed" — so each is matched only inside
+  # an interpolation, as a word or a capitalised part ending a name:
+  # `\(token, privacy: .private)`, `\(response.token)`, `\(token ?? "")` and
+  # `\(refreshToken)` are each the value reaching the log. `\(tokenProvider)`,
+  # `\(accountType)` and `\(panel)` stay unmatched: a letter follows the word.
   #
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
-  # response.
+  # response, and `secret` any other, a client's included. `expiry`, `cardexp`,
+  # `cardcvv`, `cardzip` and `postalCode` are a card's values as the form and the
+  # request name them; `hardwareId`, `customerVaultId`, `methodReferenceId` and
+  # `sensitiveDigits` are a device's id, a stored customer, a stored method and a
+  # card number's digits.
   #
   # A name matches in any case where it starts a word or a capitalised part of one,
   # and whatever follows it, so `billingEmail`, `emails`, `cardCvv` and `customerPhone`
@@ -165,7 +170,7 @@ custom_rules:
   # address, so an address after `ip` does not match.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|(?<!\bip)address|country|billingState|shippingState)|\\\([^)"]*\btoken[,)])'
+    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\\([^)"]*(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?i:token|assertion|attestation|challenge|credentials|account|number|holder|pan|routing)(?![A-Za-z]))'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
@@ -177,12 +182,13 @@ custom_rules:
   # options `insertsCardNumberSpaces`, `masksAccountNumber` and
   # `validatesRoutingNumberChecksum`, which are flags; `expirationSeparator`, the
   # character the form writes between month and year; and `orderDescription ?? ""`
-  # in the request configuration's equality signature, held in memory and never
-  # logged.
+  # in the request configuration's equality signature and `checkNumber ?? ""`, a
+  # check's sequence number, in the payment details' one, each held in memory and
+  # never logged.
   sensitive_field_interpolated:
     name: "Sensitive field interpolated"
     included: '/Sources/'
-    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? "")\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|(?<!\bip)address|country|billingState|shippingState)|\btoken[,)])'
+    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? "")\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?i:token|assertion|attestation|challenge|credentials|account|number|holder|pan|routing)(?![A-Za-z]))'
     message: "Do not interpolate a cardholder name, card value, account identifier, token or credential. A record built from the string reaches the log without a log call."
     severity: error
 
