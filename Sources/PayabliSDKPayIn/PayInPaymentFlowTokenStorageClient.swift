@@ -94,7 +94,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
                 throw PayabliPayInError.Refused(failure: decoded.failure(httpStatusCode: response.statusCode))
             }
             // A success that names no method gives the caller nothing to charge. The method may still have been stored.
-            guard let storedMethodId = decoded.responseData?.referenceId else {
+            guard let storedMethodId = decoded.responseData?.referenceId?.trimmed, !storedMethodId.isEmpty else {
                 throw PayabliPayInError.Undecodable(
                     reason: "The response could not be read.",
                     httpStatus: response.statusCode

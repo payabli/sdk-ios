@@ -160,7 +160,7 @@ struct PaymentMethodQAView: View {
 
         resultText = [
             "Code: \(outcome.code)",
-            "Stored method: \(method.storedMethodId ?? "-")"
+            "Stored method: \(method.storedMethodId)"
         ].joined(separator: "\n")
         Logger(
             subsystem: "com.payabli.example.app",

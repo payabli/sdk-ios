@@ -345,6 +345,33 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         }
     }
 
+    /// An identifier of only spaces, tabs or line breaks charges nothing, so it is no identifier.
+    func testABlankIdentifierIsNoIdentifier() async throws {
+        for blank in ["", "  ", #"\n\t"#] {
+            let body = #"{"responseText":"Success","isSuccess":true,"responseData":{"referenceId":"\#(blank)","resultCode":1}}"#
+            let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: body))
+            do {
+                _ = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+                XCTFail("\(body) was reported as stored")
+            } catch let error as PayabliPayInError.Undecodable {
+                XCTAssertEqual(error.reason, "The response could not be read.", body)
+                XCTAssertEqual(error.httpStatus, 200, body)
+            } catch {
+                XCTFail("\(body): wrong error \(type(of: error))")
+            }
+        }
+    }
+
+    func testAStoredIdentifierIsTrimmed() async throws {
+        let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: """
+        {"responseText":"Success","isSuccess":true,"responseData":{"referenceId":" stored-1\\n\\t","resultCode":1}}
+        """))
+
+        let stored = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+
+        XCTAssertEqual(stored.storedMethodId, "stored-1")
+    }
+
     /// An explicit refusal wins over a result code of one, so nothing is reported stored against the service's word.
     func testAnExplicitRefusalWinsOverAResultCodeOfOne() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: """

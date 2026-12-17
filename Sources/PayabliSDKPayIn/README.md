@@ -124,8 +124,8 @@ In sandbox, use Payabli's [test cards](https://docs.payabli.com/guides/test-acco
 ### Store a payment method and charge it later
 
 `storeMethod(_:)` saves a card or bank account and returns a `PayabliPayInStoredMethod`. The form does
-the same with `.storePaymentMethod(options)`, which sends those options with what the payer entered. Its `storedMethodId` is optional, and is `nil` when the service's
-answer names no ID. To charge a saved method, pass `.stored(.init(method: .card, storedMethodId: id))`
+the same with `.storePaymentMethod(options)`, which sends those options with what the payer entered. Its `storedMethodId` is always present: a save the service reports as
+successful without naming the method throws `PayabliPayInError.Undecodable`. To charge a saved method, pass `.stored(.init(method: .card, storedMethodId: id))`
 as the payment method.
 
 ### Authorize, then capture
