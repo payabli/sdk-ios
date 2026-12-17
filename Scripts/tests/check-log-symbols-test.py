@@ -855,10 +855,24 @@ def marking_nm(pattern: str, suffix: str) -> str:
             "else\n    exec /usr/bin/xcrun \"$@\"\nfi\n")
 
 
+def adding_nm(object_name: str, symbol: str) -> str:
+    """Return an `xcrun` that lists one more defined symbol for one object.
+
+    - Parameter object_name: the object's file name, without `.o`.
+    - Parameter symbol: the raw symbol added.
+    - Returns: the script.
+    """
+    return ("#!/bin/sh\nif [ \"$1\" = nm ] && [ \"$4\" = -U ]; then\n"
+            f"    /usr/bin/xcrun \"$@\" | awk '{{ print }} !done && /{object_name}\\.o: / "
+            f"{{ sub(/: .*/, \"\"); print $0 \": {symbol}\"; done = 1 }}'\n"
+            "else\n    exec /usr/bin/xcrun \"$@\"\nfi\n")
+
+
 # Each marker the demangler writes before a function a symbol is a form of: its mangled suffix and its text.
 MARKERS = (("Tm", "merged "), ("To", "@objc "), ("TO", "@nonobjc "), ("Tu", "async function pointer to "),
            ("TQ0_", "(1) await resume partial function for "), ("TY0_", "(1) suspend resume partial function for "),
-           ("Td", "super "), ("TD", "dynamic "))
+           ("Td", "super "), ("TD", "dynamic "), ("Twb", "back deployment thunk for "),
+           ("TwB", "back deployment fallback for "))
 INTERPOLATION_SYMBOL = "LogMessageV19StringInterpolationV06appendF0[A-Za-z0-9_]*F"
 # The vocabulary file's own text, after its import.
 VOCABULARY_TAIL = BASE["PayabliSDKTapToPay"]["LoggableVocabularies.swift"].removeprefix("\nimport PayabliSDKCore\n")
@@ -1269,6 +1283,8 @@ TREE_CASES = [
              f"defines @objc PayabliSDKTapToPay.Holder.value() -> Any. {HIDDEN}",
              vocabulary="import Foundation\n" + VOCABULARY_TAIL
              + "public final class Holder: NSObject {\n    @objc public func value() -> Any { 1 }\n}\n"),
+    TreeCase("allows a back deployment thunk of a standard library generic in the reader's vocabulary file", None,
+             xcrun=adding_nm("LoggableVocabularies", "_$sSN8containsySbxFTwb")),
     *(TreeCase(f"allows the form {text.strip()} of every listed interpolation", None,
                xcrun=marking_nm(INTERPOLATION_SYMBOL, suffix)) for suffix, text in MARKERS),
     TreeCase("allows a computed static number in the message's file", None,
@@ -1800,7 +1816,9 @@ MUTATIONS = [
     ("the marker merged is read", 're.compile(r"merged |', 're.compile(r"'),
     *((f"the marker {text.strip()} is read", f"|{text}|", "|")
       for text in ("@objc ", "@nonobjc ", "async function pointer to ", "super ")),
-    ("the marker dynamic is read", '|dynamic ")', '")'),
+    ("the marker dynamic is read", '|dynamic |back', '|back'),
+    ("a back deployment thunk's marker is read", "(?:thunk|fallback) for", "(?:fallback) for"),
+    ("a back deployment fallback's marker is read", "(?:thunk|fallback) for", "(?:thunk) for"),
     ("an await partial function's marker is read", r"(?:await|suspend) resume", "(?:suspend) resume"),
     ("a suspend partial function's marker is read", r"(?:await|suspend) resume", "(?:await) resume"),
     ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),

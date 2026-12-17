@@ -376,9 +376,10 @@ INSIDE_KINDS = frozenset({"ExplicitClosure", "ImplicitClosure", "PartialApplyFor
 # What the demangler writes before the declaration a forwarder or a default argument belongs to.
 INSIDE_PREFIX = re.compile(r"partial apply forwarder for |default argument \d+ of ")
 # What the demangler writes before a function a symbol is a form of: a merged copy, an `@objc` or `@nonobjc` thunk,
-# an async function pointer, a partial function of an async function, and a `super` or `dynamic` reference.
+# an async function pointer, a partial function of an async function, a `super` or `dynamic` reference, and a
+# back deployment thunk or fallback.
 MARKER_PREFIX = re.compile(r"merged |@objc |@nonobjc |async function pointer to |\(\d+\) (?:await|suspend) resume "
-                           r"partial function for |super |dynamic ")
+                           r"partial function for |super |dynamic |back deployment (?:thunk|fallback) for ")
 # The start of a closure's or a local function's text: its name and number, then its type and ` in `.
 LOCAL_NAME = re.compile(r"(?:implicit closure|closure|[^\s#]+) #\d+ ")
 # A private name's file discriminator, dropped before a symbol is compared with the list.
