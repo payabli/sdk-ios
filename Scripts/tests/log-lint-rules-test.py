@@ -122,6 +122,7 @@ INTERPOLATION = "log_interpolation_of_text"
 CREDENTIAL = "reader_credential_read_by_text"
 PAYLOAD = "log_description_binds_payload"
 SENSITIVE = "sensitive_field_in_log"
+INTERPOLATED = "sensitive_field_interpolated"
 NEW_NAMES = ("securityCode", "fullName", "city", "address", "country", "billingState", "shippingState")
 READER = "Sources/PayabliSDKTapToPay/Adapters/FiservCardReader.swift"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
@@ -266,9 +267,51 @@ CASES += [
         ("an IP address", 'logger.info("v=\\(ipAddress) \\(IPAddress)")\n'),
     )),
     Case("allows a read by text in another file", 'let key = raw["apiKey"]\n', rule=CREDENTIAL, refused=False),
+    *(Case(f"refuses {label}", text, rule=INTERPOLATED) for label, text in (
+        ("a record built in a helper",
+         "static func line(_ c: Customer) -> PayabliLogMessage { \"customer=\\(c.customerId)\" }\n"),
+        ("a record held in a typed let", 'let message: PayabliLogMessage = "exp=\\(card.expiryMonth)"\n'),
+        ("a field inside a nested call", 'let text = "\\(String(describing: c.customerId))"\n'),
+        ("a field after a balanced call", 'let text = "\\(f(a).customerId)"\n'),
+        ("a field in a raw string", 'let text = #"v=\\#(email)"#\n'),
+        ("a field in any case", 'let text = "\\(CVV)"\n'),
+        ("a capitalised field inside a name", 'let text = "\\(billingCity)"\n'),
+        ("the bearer ending an interpolation", 'let header = "Bearer \\(token)"\n'),
+        ("an allowed name used otherwise", 'let text = "o:\\(orderDescription)"\n'),
+        ("a longer name than an allowed one", 'let text = "\\(masksAccountNumberValue)"\n'),
+        ("a field in a second interpolation", 'let text = "\\(count) \\(email)"\n'),
+    )),
+    *(Case(f"allows {label}", text, rule=INTERPOLATED, refused=False) for label, text in (
+        ("a field named in the text after an interpolation", 'let text = "\\(count) emails sent"\n'),
+        ("the token provider", 'let text = "\\(tokenProvider)"\n'),
+        ("an IP address", 'let text = "\\(ipAddress)"\n'),
+        ("a word holding a field after a lower-case letter", 'let text = "\\(capacity) \\(microphone)"\n'),
+        ("the card number spacing option", 'let text = "spaces:\\(insertsCardNumberSpaces)"\n'),
+        ("the account number masking option", 'let text = "masksACH:\\(masksAccountNumber)"\n'),
+        ("the routing number checksum option", 'let text = "routingNumber:\\(validatesRoutingNumberChecksum)"\n'),
+        ("the expiration separator", 'let text = "separator:\\(expirationSeparator)"\n'),
+        ("the formatting's expiration separator",
+         'let text = "\\(month)\\(configuration.formatting.expirationSeparator)\\(year)"\n'),
+        ("the order text in the configuration's signature",
+         'let text = "orderDescription:\\(orderDescription ?? "")"\n'),
+    )),
+    Case("allows an interpolated field outside Sources", 'let text = "\\(email)"\n', TESTS, False, INTERPOLATED),
 ]
 
-# (what it proves, text in the rule, its replacement)
+
+def names_of(config: str, rule: str) -> str:
+    """Return the field names a sensitive-field rule's regex lists.
+
+    - Parameter config: the text of .swiftlint.yml.
+    - Parameter rule: the rule's name.
+    - Returns: the names, as the regex writes them, or an empty string when the rule has none.
+    """
+    start = config.find(f"\n  {rule}:\n")
+    block = config[start:config.find("\n\n", start + 1)] if start != -1 else ""
+    begin, end = block.find("(?i:cardholderName"), block.find("|shippingState")
+    return block[begin:end] if begin != -1 and end != -1 else ""
+
+# (what it proves, text in the rule, its replacement, and the one rule it is confined to where the text is in two)
 MUTATIONS = [
     ("the rule reads Sources/ only",
      "    included: '/Sources/'\n    excluded: '/Sources/PayabliSDKCore/Logging/UnifiedLogSink",
@@ -346,12 +389,13 @@ MUTATIONS = [
     ("a binding inside the case is refused", r"|\.\w+\s*\([^)]*\b(?:let|var)\b)'", r")'"),
     ("a var inside the case is refused", r"[^)]*\b(?:let|var)\b)'", r"[^)]*\b(?:let)\b)'"),
     ("if case is refused", r"\bcase\s+(?:(?:let", r"(?<!if )\bcase\s+(?:(?:let"),
-    ("a field matches in any case", "(?i:cardholderName", "(?:cardholderName"),
-    ("a field matches after other letters", "(?=[A-Z]))(?i:cardholderName", r"(?=[A-Z]))\b(?i:cardholderName"),
-    ("a field starts a word or a capitalised part", r"(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:", r"(?:(?:(?i:"),
-    ("a capitalised part of a name is read", r"(?:(?<![A-Za-z])|(?=[A-Z]))", r"(?:(?<![A-Za-z]))"),
-    ("an IP address is not an address", r"(?<!\bip)address", "address"),
-    ("a field matches before other letters", "|shippingState)|", r"|shippingState)\b|"),
+    ("a field matches in any case", "(?i:cardholderName", "(?:cardholderName", SENSITIVE),
+    ("a field matches after other letters", "(?=[A-Z]))(?i:cardholderName", r"(?=[A-Z]))\b(?i:cardholderName",
+     SENSITIVE),
+    ("a field starts a word or a capitalised part", r"(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:", r"(?:(?:(?i:", SENSITIVE),
+    ("a capitalised part of a name is read", r"(?:(?<![A-Za-z])|(?=[A-Z]))", r"(?:(?<![A-Za-z]))", SENSITIVE),
+    ("an IP address is not an address", r"(?<!\bip)address", "address", SENSITIVE),
+    ("a field matches before other letters", "|shippingState)|", r"|shippingState)\b|", SENSITIVE),
     ("the span stops at the call's end", r"|(?:(?!\)\s*\n)[\s\S]){0,160}?)", r"|[\s\S]{0,160}?)"),
     ("the span stops only at a parenthesis ending a line", r"(?!\)\s*\n)", r"(?!\))"),
     ("a wrapped call is read to its closing line", r"(?:(?!\n\1\))[\s\S]){0,400}?", r"[\s\S]{0,400}?"),
@@ -359,7 +403,28 @@ MUTATIONS = [
     ("a wrapped call ends at its own indentation", r"(?!\n\1\))", r"(?!\n[ \t]*\))"),
     ("the call's indentation is read whole", r"^([ \t]*+)", r"^([ \t]*)"),
     ("a wrapped call is read past its first line", r"\((?:[ \t]*\n(?:", r"\((?:[ \t]*\n\n(?:"),
-    *((f"{name} is a field", r"|(?<!\bip)address" if name == "address" else f"|{name}", "") for name in NEW_NAMES),
+    *((f"{name} is a field", r"|(?<!\bip)address" if name == "address" else f"|{name}", "", SENSITIVE)
+      for name in NEW_NAMES),
+    ("the interpolation rule reads Sources/ only", "    included: '/Sources/'\n    regex: '\\\\#*",
+     "    regex: '\\\\#*", INTERPOLATED),
+    ("a raw string's interpolation is read", r"'\\#*\(", r"'\\\(", INTERPOLATED),
+    ("an interpolation is read into a nested call", r"|\([^()\n]*\)|\()*?", r"|\([^()\n]*\))*?", INTERPOLATED),
+    ("an interpolation is read past a balanced call", r"|\([^()\n]*\)|\()*?", r"|\()*?", INTERPOLATED),
+    ("an interpolation ends at its closing parenthesis", r"(?:[^()\n]|", r"(?:[^\n]|", INTERPOLATED),
+    ("the card number spacing option is allowed", "insertsCardNumberSpaces|", "", INTERPOLATED),
+    ("the account number masking option is allowed", "|masksAccountNumber|", "|", INTERPOLATED),
+    ("the routing number checksum option is allowed", "|validatesRoutingNumberChecksum|", "|", INTERPOLATED),
+    ("the expiration separator is allowed", r"|(?:configuration\.formatting\.)?expirationSeparator|", "|",
+     INTERPOLATED),
+    ("the formatting's expiration separator is allowed", r"(?:configuration\.formatting\.)?", "", INTERPOLATED),
+    ("the order text in the signature is allowed", r'|orderDescription \?\? "")', ")", INTERPOLATED),
+    ("an allowed interpolation is written whole", r'orderDescription \?\? "")\))', r'orderDescription \?\? ""))',
+     INTERPOLATED),
+    ("a field starts a word or a capitalised part of an interpolation", r"(?:(?<![A-Za-z])|(?=[A-Z]))(?i:",
+     "(?i:", INTERPOLATED),
+    ("an interpolated field matches in any case", "(?i:cardholderName", "(?:cardholderName", INTERPOLATED),
+    ("the bearer is read in an interpolation", r"|\btoken[,)])'", r")'", INTERPOLATED),
+    ("an interpolated field names a field the log rule names", "|city|", "|", INTERPOLATED),
     ("the credential rule reads the reader's file only",
      r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
     ("a credential read starts at a word boundary", r"regex: '\braw\s*\[", r"regex: 'raw\s*\["),
@@ -399,26 +464,48 @@ def lint(config: str, case: Case) -> tuple[bool, str]:
 
 def run_cases(config: str) -> list[tuple[Case, bool, str]]:
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(lambda case: (case, *lint(config, case)), CASES))
+        results = list(pool.map(lambda case: (case, *lint(config, case)), CASES))
+    logged, interpolated = names_of(config, SENSITIVE), names_of(config, INTERPOLATED)
+    same = Case("the interpolation rule names the log rule's fields", "", rule=INTERPOLATED)
+    return results + [(same, bool(logged) and logged == interpolated, f"{SENSITIVE}: {logged}\n{INTERPOLATED}: "
+                                                                        f"{interpolated}")]
+
+
+def mutated(config: str, old: str, new: str, rule: str | None) -> str | None:
+    """Apply one mutation, within one rule when it names one.
+
+    - Parameter config: the text of .swiftlint.yml.
+    - Parameter old: the text the mutation replaces, which must occur once where it applies.
+    - Parameter new: its replacement.
+    - Parameter rule: the rule the mutation is confined to, or nil for the whole file.
+    - Returns: the mutated text, or nil when `old` does not occur exactly once.
+    """
+    start = config.find(f"\n  {rule}:\n") if rule else 0
+    end = config.find("\n\n", start + 1) if rule else len(config)
+    if start == -1 or end == -1 or config[start:end].count(old) != 1:
+        return None
+    return config[:start] + config[start:end].replace(old, new) + config[end:]
 
 
 def main() -> int:
     config = CONFIG.read_text(encoding="utf-8")
-    failed = [(case, output) for case, ok, output in run_cases(config) if not ok]
+    results = run_cases(config)
+    failed = [(case, output) for case, ok, output in results if not ok]
     for case, output in failed:
         print(f"FAIL {case.label}\n{output}")
     if failed:
         return 1
-    print(f"{len(CASES)} cases passed")
+    print(f"{len(results)} cases passed")
     if "--mutate" not in sys.argv[1:]:
         return 0
     survived = 0
-    for proof, old, new in MUTATIONS:
-        if config.count(old) != 1:
-            print(f"MUTATION NOT APPLIED {proof}: the rule no longer contains {old!r}")
+    for proof, old, new, *rule in MUTATIONS:
+        changed = mutated(config, old, new, rule[0] if rule else None)
+        if changed is None:
+            print(f"MUTATION NOT APPLIED {proof}: the rule no longer contains {old!r} once")
             survived += 1
             continue
-        if all(ok for _, ok, _ in run_cases(config.replace(old, new))):
+        if all(ok for _, ok, _ in run_cases(changed)):
             print(f"SURVIVED {proof}: no case noticed")
             survived += 1
     print(f"{len(MUTATIONS) - survived} of {len(MUTATIONS)} mutations caught")
