@@ -76,7 +76,8 @@ have none; they build as dependencies of the products and the test targets.
   is checked once, whole, as it is built: a digit run spans every character but an ASCII letter, and one holding 12
   digits in a row, or 12 in all without an ASCII letter directly on both sides, is written `[REDACTED]`. Conform a
   type to `PayabliLoggable` only when every value it can hold may be logged, and add it to `LOGGABLE_TYPES` in the
-  log symbol check and to `LoggableStorageTests`, which builds every value of each and walks what it stores.
+  log symbol check and to `LoggableStorageTests`, which builds every value of each and walks what it stores. A
+  loggable type keeps the mirror Swift gives it: the walk and the check both refuse one that is `CustomReflectable`.
   `UnifiedLogSink` is the one writer to the unified log. A Debug build writes
   each record in the clear and a release build writes it `.private`, which the check below reads from the
   Release objects' log formats.
@@ -100,9 +101,10 @@ have none; they build as dependencies of the products and the test targets.
   any file calls, or a vocabulary file defines, an interpolation of the message in any form (one that throws, is
   asynchronous or returns a value, or one in an extension of `StringInterpolationProtocol`) its `INTERPOLATIONS` does
   not list whole; when a file its `TYPE_RULES` does not name calls a member of a type a record shows (an error's
-  domain, a card network, a route), or calls a member it does not list (each of a response's members is listed
-  whole), or a file its `DECODER_RULES` does not name decodes a value
-  read from the service's answer or a type that stores one; when a type outside `LOGGABLE_TYPES` conforms; when a
+  domain, a card network, a route), or calls a member it does not list (each rule is matched whole, so a new
+  initializer is refused until it is listed), or a file its `DECODER_RULES` does not name decodes a value
+  read from the service's answer or a type that stores one; when a type outside `LOGGABLE_TYPES` conforms, or a type
+  in it conforms to `CustomReflectable`; when a
   vocabulary file defines a symbol its `VOCABULARY_DEFINITIONS` does not list whole that names an interpolation, the
   message, a route, a response code, a transaction id or a response, that takes or returns a value of an existential,
   opaque or generic type, or that is a static or global variable or writes one: those are the interpolations, the one
