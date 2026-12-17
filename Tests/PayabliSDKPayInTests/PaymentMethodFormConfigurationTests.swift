@@ -355,7 +355,7 @@ final class PaymentMethodFormConfigurationTests: XCTestCase {
         XCTAssertEqual(viewModel.limitCardholderName(String(repeating: "A", count: 61)).count, 60)
         XCTAssertEqual(viewModel.formatCardNumber(String(repeating: "4", count: 25)).digitsOnly.count, 19)
         XCTAssertEqual(viewModel.limitCardCvv("12345"), "1234")
-        XCTAssertEqual(viewModel.limitPostalCode("A1A 1A1-EXTRA").count, 12)
+        XCTAssertEqual(viewModel.limitPostalCode("12345-6789"), "12345")
         XCTAssertEqual(viewModel.limitAccountHolderName(String(repeating: "A", count: 61)).count, 60)
         XCTAssertEqual(viewModel.limitRoutingNumber("1234567890"), "123456789")
         XCTAssertEqual(viewModel.limitAccountNumber(String(repeating: "1", count: 20)).count, 17)
@@ -370,7 +370,7 @@ final class PaymentMethodFormConfigurationTests: XCTestCase {
         XCTAssertEqual(viewModel.cardCvv, "1234")
 
         viewModel.cardZip = "A1A 1A1-EXTRA"
-        XCTAssertEqual(viewModel.cardZip.count, 12)
+        XCTAssertEqual(viewModel.cardZip, "111")
 
         viewModel.accountHolder = String(repeating: "A", count: 61)
         XCTAssertEqual(viewModel.accountHolder.count, 60)
@@ -382,7 +382,7 @@ final class PaymentMethodFormConfigurationTests: XCTestCase {
         XCTAssertEqual(viewModel.accountNumber.count, 17)
 
         viewModel.billingZip = "1234567890123"
-        XCTAssertEqual(viewModel.billingZip.count, 12)
+        XCTAssertEqual(viewModel.billingZip, "12345")
     }
 
     @MainActor
