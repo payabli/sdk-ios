@@ -134,9 +134,10 @@ have none; they build as dependencies of the products and the test targets.
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
   Scripts/tests/log-lint-rules-test.py --mutate`), `sensitive_field_in_log` names the fields that must never be
-  logged, in any case, where a name starts a word or a capitalised part of one, and `sensitive_field_interpolated`
-  names any interpolation in `Sources/` of one of them, wherever the string goes, but the few its comment allows
-  whole. Anywhere in `Sources/`,
+  logged, in any case, where a name starts a word or a capitalised part of one, and a word ordinary in a message
+  (`token`, `account`, `number` and the others its second list holds) where it ends a name inside an interpolation,
+  and `sensitive_field_interpolated` names any interpolation in `Sources/` of one of them, wherever the string goes,
+  but the few its comment allows whole. Anywhere in `Sources/`,
   `log_interpolation_of_text` names an interpolation signature outside the vetted list, `log_description_stored` a
   stored `logDescription`, `log_description_binds_payload` a `logDescription` that binds a case's payload, in the
   logging files `log_literal_not_static` a `String` literal type, and in the reader adapter
