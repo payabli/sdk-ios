@@ -256,7 +256,7 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, name)
 
         hosted.type("0", into: .cardPostalCode, replacing: NSRange(location: 4, length: 0))
-        hosted.render { hosted.drawnSubmitIsEnabled == true }
+        hosted.render { hosted.drawnSubmitIsEnabled == true && hosted.drawnMessage(for: .cardPostalCode) == nil }
         XCTAssertNil(hosted.drawnMessage(for: .cardPostalCode), name)
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
     }
