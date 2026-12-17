@@ -43,7 +43,10 @@ The checks:
     local function, a forwarder or a default argument is read as the declaration it is in;
   * no other file calls a symbol a vocabulary file defines that names the message, unless it is a member of the
     message ALLOWED_MEMBERS lists, so a function or an extension of another type cannot make a record from text;
-  * the sink's text is the one this check was last changed against.
+  * the sink's text, and the message's, is the one this check was last changed against. The message's file alone can
+    reach the text a record stores, so a record it hands out in a type whose symbols never name the message (an enum
+    payload, a `Mirror`, a type-erased box, a closure inside a listed declaration) is read by whoever reviews the
+    change to it, not by the symbol rules.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
 about a misuse, such as a crash or a checked continuation never resumed, with a string the caller passed, a value or a
@@ -56,7 +59,8 @@ and refuses those lookups there), JSON a file DECODER_RULES lists builds itself 
 declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, a value a vocabulary file
 decodes from a decoder it builds itself, text a vocabulary file reads from the system (the environment, user
 defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that compiles another
-file as the sink or adds a target outside SOURCE_FOLDERS or in another language, and code compiled only for x86_64.
+file as the sink or the message or adds a target outside SOURCE_FOLDERS or in another language, code compiled only for
+x86_64, and what an edit to the message's file does: the pin says only that it changed.
 
 Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
 cannot pin; a `ResponseCode` or `TransactionId` decoded that way still holds only numbers and is written through its
@@ -79,6 +83,13 @@ from pathlib import Path
 
 SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
 SINK_SHA256 = "cb09e81763f361231c185a03aa79a9273f9216096bfb0b0a19ae1daf8b128d08"
+# The message's file alone can set a record's text, so a change to it is reviewed with this check, as the sink's is.
+MESSAGE_SOURCE = "Sources/PayabliSDKCore/Logging/PayabliLogMessage.swift"
+MESSAGE_SHA256 = "9b4a0cdcec70ea47c24fceca348c213178559018880d59f5274606e85d583b20"
+PINNED_SOURCES = (
+    (SINK_SOURCE, SINK_SHA256, "SINK_SHA256"),
+    (MESSAGE_SOURCE, MESSAGE_SHA256, "MESSAGE_SHA256"),
+)
 SINK = "PayabliSDKCore/UnifiedLogSink.o"
 VOCABULARY = {"PayabliSDKCore/PayabliLogMessage.o", "PayabliSDKCore/PayabliError.o",
               "PayabliSDKTapToPay/LoggableVocabularies.o"}
@@ -373,10 +384,14 @@ HELD = frozenset({
 # Every other symbol the vocabulary files define that `unlisted_definition` reads, with private discriminators
 # dropped: the values' and the message's own accessors, descriptions, comparisons, conformance witnesses and private
 # helpers, the errors' decoders and the initializers and witnesses that take or return an error, the decline's
-# initializers that take a decoded code, and the static constants: the errors' default reasons and the message's
-# card number length.
+# initializers that take a decoded code, the static constants (the errors' default reasons and the message's card
+# number length), and the closure an array's interpolation writes each value with.
 DEFINED = frozenset({
     "PayabliSDKCore.ErrorDomain.init(of: Swift.Error) -> PayabliSDKCore.ErrorDomain",
+    "implicit closure #1 (A) -> Swift.String in PayabliSDKCore.PayabliLogMessage.StringInterpolation."
+    "appendInterpolation<A where A: PayabliSDKCore.PayabliLoggable>([A]) -> ()",
+    "partial apply forwarder for implicit closure #1 (A) -> Swift.String in PayabliSDKCore.PayabliLogMessage."
+    "StringInterpolation.appendInterpolation<A where A: PayabliSDKCore.PayabliLoggable>([A]) -> ()",
     "PayabliSDKCore.PayabliDeclineError.carrying(httpStatus: Swift.Int?, rawCode: Swift.String?, loggedCode: "
     "PayabliSDKCore.ResponseCode?) -> PayabliSDKCore.PayabliDeclineError",
     "PayabliSDKCore.PayabliDeclineError.defaultReason.unsafeMutableAddressor : Swift.String",
@@ -794,7 +809,7 @@ def after_local_name(text: str) -> str | None:
     return None
 
 
-def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None]:
+def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None, list[tuple[str, Node]]]:
     """Return the declaration code inside another declaration is written in: a closure, a local function, a forwarder
     and a default argument's value are each read as the declaration that holds them. Anything they hand another file
     passes through that declaration's own signature, or through storage, which is read itself. A symbol of any other
@@ -802,10 +817,12 @@ def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None]:
 
     - Parameter demangled: a defined symbol, demangled.
     - Parameter tree: its `Global` node.
-    - Returns: the declaration's text and node. The node is nil for a forwarder that names no function.
+    - Returns: the declaration's text and node, and the own text and type of each closure and local function passed on
+      the way to it. The node is nil for a forwarder that names no function.
     """
     text = demangled
     node = tree.children[0] if tree.children else None
+    inside: list[tuple[str, Node]] = []
     while node is not None:
         if node.kind in INSIDE_KINDS - {"ExplicitClosure", "ImplicitClosure"}:
             prefix = INSIDE_PREFIX.match(text)
@@ -816,11 +833,12 @@ def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None]:
             rest = after_local_name(text)
             if rest is None:
                 break
+            inside.append((text[:len(text) - len(rest) - 4], Node(node.kind, node.text, node.children[1:])))
             text = rest
         else:
             break
         node = node.children[0] if node.children else None
-    return text, node
+    return text, node, inside
 
 
 def reaches(node: Node, kinds: frozenset[str]) -> bool:
@@ -862,20 +880,46 @@ def is_storage(node: Node) -> bool:
     return variable is not None and bool(variable.children) and variable.children[0].kind == "Module"
 
 
+def unlisted_closure(demangled: str, inside: list[tuple[str, Node]]) -> str | None:
+    """Return why a vocabulary file may not define a closure or a local function, read by its own type, when
+    VOCABULARY_DEFINITIONS does not list it whole: one whose own type names an interpolation or the message, or takes
+    or returns a value of an existential, opaque or generic type. A pinned type in its own type is read through the
+    declaration it is in, which is the only place it can hand that value. A closure is never storage: a static or
+    global variable it writes is defined, and read, as itself.
+
+    - Parameter demangled: the defined symbol, demangled.
+    - Parameter inside: what `enclosing` returned for each closure and local function in it.
+    - Returns: the reason, or nil when the symbol is listed or no closure in it is one of those.
+    """
+    for text, node in inside:
+        record = "appendInterpolation" in text or MESSAGE_NAME.search(text)
+        if not (record or hides_value(node)):
+            continue
+        if DISCRIMINATOR.sub(r"(\g<name> in _)", demangled) in VOCABULARY_DEFINITIONS:
+            return None
+        if record:
+            return "A closure's own type names a log record, which is made only by its literal and its interpolations"
+        return "A closure's own existential, opaque or generic type hides the type of a value it takes or returns"
+    return None
+
+
 def unlisted_definition(demangled: str, tree: Node) -> str | None:
     """Return why a vocabulary file may not define a symbol when VOCABULARY_DEFINITIONS does not list it: one naming
     an interpolation, the message, its interpolation type or a pinned type, or, written in the SDK, one taking or
     returning a value of an existential, opaque or generic type, or a static or global variable. Code inside a
-    declaration is read as that declaration.
+    declaration is read as that declaration, and a closure's or a local function's own type is read too.
 
     - Parameter demangled: the defined symbol, demangled.
     - Parameter tree: its `Global` node.
     - Returns: the reason, or nil when the symbol is listed, is none of them, or holds no code.
     """
-    demangled, node = enclosing(demangled, tree)
+    full = demangled
+    demangled, node, inside = enclosing(demangled, tree)
     if node is None or node.kind in NO_VALUE_KINDS:
         return None
     own = not FOREIGN.match(demangled)
+    if own and (reason := unlisted_closure(full, inside)):
+        return reason
     mention, hidden, shared = LISTED_MENTION.search(demangled), own and hides_value(node), own and is_storage(node)
     if not (mention or hidden or shared):
         return None
@@ -1122,12 +1166,13 @@ def main() -> int:
     root = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
     failed = False
 
-    sink_source = root / SINK_SOURCE
-    digest = hashlib.sha256(sink_source.read_bytes()).hexdigest() if sink_source.is_file() else "missing"
-    if digest != SINK_SHA256:
-        print(f"{SINK_SOURCE}: error: its text is not the one this check was last changed against. Review the "
-              f"change, then set SINK_SHA256 in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
-        failed = True
+    for relative, expected, constant in PINNED_SOURCES:
+        source = root / relative
+        digest = hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else "missing"
+        if digest != expected:
+            print(f"{relative}: error: its text is not the one this check was last changed against. Review the "
+                  f"change, then set {constant} in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
+            failed = True
     sources = [source for folder in SOURCE_FOLDERS for source in sorted((root / folder).rglob("*.swift"))]
     for problem in manifest_problems(root):
         print(problem, file=sys.stderr)
