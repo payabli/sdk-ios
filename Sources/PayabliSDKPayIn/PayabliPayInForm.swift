@@ -564,7 +564,7 @@ public struct PayabliPayInForm: View {
             text: text,
             sanitize: viewModel.limitPostalCode,
             errorMessage: message,
-            reservedErrorMessage: showsExternalLabel(for: field) ? PayabliPayInViewModel.postalCodeMessage : nil,
+            reservedErrorMessage: PayabliPayInViewModel.postalCodeMessage,
             accessibilityHint: PayabliPayInAccessibility.fieldMessageHint(message)
         )
     }
@@ -658,7 +658,7 @@ public struct PayabliPayInForm: View {
         return fieldRow(
             field,
             errorMessage: viewModel.cardNumberValidationMessage,
-            reservedErrorMessage: showsExternalLabel(for: field) ? "Invalid Card Number" : nil
+            reservedErrorMessage: "Invalid Card Number"
         ) {
             HStack(spacing: 10) {
                 if configuration.cardBrandIconPlacement == .leading {

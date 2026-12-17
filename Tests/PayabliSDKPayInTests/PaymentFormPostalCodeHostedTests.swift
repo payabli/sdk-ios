@@ -1,3 +1,4 @@
+import Darwin
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
 import SwiftUI
@@ -11,6 +12,12 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     override func setUp() {
         super.setUp()
         PayInKeyStore.process.forgetHeld()
+        HostedPostalForm.setAccessibility(enabled: true)
+    }
+
+    override func tearDown() {
+        HostedPostalForm.setAccessibility(enabled: false)
+        super.tearDown()
     }
 
     func testBothPostalCodeFieldsRaiseANumberPad() throws {
@@ -68,36 +75,67 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     }
 
     func testTheMessageIsAnnouncedOnceWhenItAppears() {
-        let hosted = host()
-        let field = PayabliPayInField.cardPostalCode
-        let expected = "Postal code: Enter 5 digits"
-
-        for (value, announced) in [("1", 1), ("12", 1), ("123", 1), ("12345", 1), ("1234", 2)] {
-            hosted.set(field, value)
-            hosted.settle()
-            XCTAssertEqual(hosted.announcements.filter { $0 == expected }.count, announced, value)
+        let expectations: [(PayabliPayInField, String)] = [
+            (.cardPostalCode, "Postal code: Enter 5 digits"),
+            (.billingPostalCode, "Billing postal code: Enter 5 digits")
+        ]
+        for (field, expected) in expectations {
+            let hosted = host()
+            for (value, announced) in [("1", 1), ("12", 1), ("123", 1), ("12345", 1), ("1234", 2)] {
+                hosted.set(field, value)
+                hosted.settle()
+                XCTAssertEqual(hosted.announcements.filter { $0 == expected }.count, announced, "\(field.rawValue) \(value)")
+            }
+            XCTAssertEqual(hosted.announcements.count, 2, "\(field.rawValue) \(hosted.announcements)")
         }
-        XCTAssertEqual(hosted.announcements.count, 2, "\(hosted.announcements)")
     }
 
-    /// Read from where the form lays out the field drawn next, so a row that grows moves it down.
-    func testAPostalCodeRowKeepsItsHeightWhileTheMessageComesAndGoes() throws {
+    /// Read from what the hosted form puts on screen, so a message the view model holds and the form does not draw
+    /// reads as absent.
+    func testTheFormDrawsTheMessageUnderAPostalCodeFieldOnlyWhileItHoldsSomethingOtherThanAZip() {
         let hosted = host()
+        for field in [PayabliPayInField.cardPostalCode, .billingPostalCode] {
+            for (value, drawn) in [("1234", true), ("12345", false), ("", false), ("1234", true), ("   ", false)] {
+                hosted.set(field, value)
+                hosted.render { (hosted.drawnMessage(for: field) == "Enter 5 digits") == drawn }
+                hosted.settle()
+                XCTAssertEqual(
+                    hosted.drawnMessage(for: field),
+                    drawn ? "Enter 5 digits" : nil,
+                    "\(field.rawValue) \(value.debugDescription)"
+                )
+            }
+        }
+    }
+
+    /// Read from where the form lays out the field drawn next, so a row that grows moves it down. Run with labels
+    /// outside the fields, inside them, and with the field's own label hidden, since each draws the row differently.
+    func testAFieldRowKeepsItsHeightWhileItsMessageComesAndGoesInEveryLabelLayout() throws {
         let below: [(PayabliPayInField, PayabliPayInField)] = [
-            (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
+            (.cardNumber, .cardSecurityCode), (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
         ]
         for (field, next) in below {
-            hosted.set(field, "")
-            hosted.settle()
-            let without = try XCTUnwrap(hosted.top(of: next), next.rawValue)
+            let layouts: [(String, PayabliPayInLabelLayout, Set<PayabliPayInField>)] = [
+                ("external labels", .external, []),
+                ("labels inside the fields", .placeholder, []),
+                ("its label hidden", .external, [field])
+            ]
+            for (layoutName, labelLayout, hiddenFieldLabels) in layouts {
+                let name = "\(field.rawValue) with \(layoutName)"
+                let hosted = host(labelLayout: labelLayout, hiddenFieldLabels: hiddenFieldLabels)
+                hosted.showMessage(false, in: field)
+                hosted.settle()
+                XCTAssertNil(hosted.drawnMessage(for: field), name)
+                let without = try XCTUnwrap(hosted.top(of: next), name)
 
-            hosted.set(field, "1234")
-            hosted.render { hosted.viewModel.postalCodeValidationMessage(for: field) != nil }
-            hosted.settle()
-            let with = try XCTUnwrap(hosted.top(of: next), next.rawValue)
+                hosted.showMessage(true, in: field)
+                hosted.render { hosted.drawnMessage(for: field) != nil }
+                hosted.settle()
+                XCTAssertNotNil(hosted.drawnMessage(for: field), "\(name) draws no message")
+                let with = try XCTUnwrap(hosted.top(of: next), name)
 
-            XCTAssertEqual(with, without, accuracy: 0.5, "\(field.rawValue) moves the rows below it")
-            hosted.set(field, "12345")
+                XCTAssertEqual(with, without, accuracy: 0.5, "\(name) moves the rows below it")
+            }
         }
     }
 
@@ -119,7 +157,10 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
 
     // MARK: - Support
 
-    private func host() -> HostedPostalForm {
+    private func host(
+        labelLayout: PayabliPayInLabelLayout = .external,
+        hiddenFieldLabels: Set<PayabliPayInField> = []
+    ) -> HostedPostalForm {
         let viewModel = PayabliPayInViewModel(
             component: PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: SendCountTransport()),
             operation: .capture(PayabliPayInRequestConfiguration(
@@ -127,7 +168,9 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
             )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode, .firstName]
+                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode, .firstName],
+                labelLayout: labelLayout,
+                hiddenFieldLabels: hiddenFieldLabels
             )
         )
         let hosted = HostedPostalForm(viewModel: viewModel)
@@ -136,9 +179,9 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     }
 }
 
-/// A card form showing both postal code fields, hosted in a scrolling window, with what it announces recorded.
+/// A payment form hosted top-aligned in a window, with what it announces recorded.
 @MainActor
-private final class HostedPostalForm {
+final class HostedPostalForm {
     let viewModel: PayabliPayInViewModel
     let form: PayabliPayInForm
     let host: UIHostingController<AnyView>
@@ -155,7 +198,11 @@ private final class HostedPostalForm {
         form.announce = { recorder.messages.append($0) }
         self.form = form
         // Top-aligned at its own height, as a host's scrolling screen draws it, so a row that grows moves what is below.
-        host = PayInUIKitHostingSupport.host(AnyView(ScrollView { form }))
+        // Not in a scroll view, whose content the accessibility tree leaves out in a hosted test.
+        host = PayInUIKitHostingSupport.host(AnyView(VStack(spacing: 0) {
+            form.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }))
     }
 
     func textField(_ field: PayabliPayInField) -> UITextField? {
@@ -193,6 +240,57 @@ private final class HostedPostalForm {
             host.view.layoutIfNeeded()
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
+    }
+
+    /// Puts a value in the field that makes it draw its message, or one that draws none.
+    func showMessage(_ shows: Bool, in field: PayabliPayInField) {
+        if field == .cardNumber {
+            // A sixteen-digit number that fails the check digit.
+            viewModel.cardNumber = shows ? String(repeating: "1", count: 15) + "2" : ""
+        } else {
+            set(field, shows ? "1234" : "")
+        }
+    }
+
+    /// Turns the app's accessibility on or off, as an assistive technology would, so SwiftUI builds the accessibility
+    /// elements `drawnMessage(for:)` reads.
+    ///
+    /// - Parameter enabled: whether accessibility is on.
+    static func setAccessibility(enabled: Bool) {
+        typealias SetEnabled = @convention(c) (Bool) -> Void
+        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+              let symbol = dlsym(library, "_AXSApplicationAccessibilitySetEnabled")
+        else {
+            XCTFail("the accessibility library is not available")
+            return
+        }
+        unsafeBitCast(symbol, to: SetEnabled.self)(enabled)
+    }
+
+    /// The message the form draws under a field, read from the hosted view's accessibility elements, which leave out
+    /// the hidden copy that holds the message's space.
+    func drawnMessage(for field: PayabliPayInField) -> String? {
+        let label = "\(PayabliPayInFormLabels().label(for: field)) error"
+        return Self.accessibilityElements(in: host.view)
+            .first { $0.accessibilityLabel == label }?
+            .accessibilityValue
+    }
+
+    private static func accessibilityElements(in root: NSObject, depth: Int = 0) -> [NSObject] {
+        guard depth < 40 else { return [] }
+        var children: [NSObject] = []
+        if let elements = root.accessibilityElements as? [NSObject] {
+            children = elements
+        } else {
+            let count = root.accessibilityElementCount()
+            if count != NSNotFound, count > 0 {
+                children = (0 ..< count).compactMap { root.accessibilityElement(at: $0) as? NSObject }
+            }
+        }
+        if let view = root as? UIView {
+            children += view.subviews
+        }
+        return children + children.flatMap { accessibilityElements(in: $0, depth: depth + 1) }
     }
 
     /// Where the form lays out a field's box, in the hosting view's coordinates.
