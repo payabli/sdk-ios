@@ -117,7 +117,7 @@ have none; they build as dependencies of the products and the test targets.
   function's own type is read for the message and for an existential, opaque or generic type; when SwiftPM's reading
   of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
   `ProcessInfo`, `Context` or `#if`; and when the sink's text, or `PayabliLogMessage.swift`'s, changes without the
-  check. The message's file is pinned because it alone can set the text a record stores, so a record it hands out in a
+  check, a target's `exclude` or `sources` leaves either file out, or `Sources/` holds a second file of either name. The message's file is pinned because it alone can set the text a record stores, so a record it hands out in a
   type whose symbols never name the message (an enum payload, a `Mirror`, a type-erased box, a closure inside a listed
   declaration) is read by whoever reviews the change to it, not by the symbol rules. Each Swift file is read
   line by line and again whole, without its comments. A Swift symbol from a module in `MODULES` is refused only
@@ -135,7 +135,7 @@ have none; they build as dependencies of the products and the test targets.
   `DECODER_RULES` names builds itself and then decodes, a type such a file declares around a pinned value and another
   file decodes unless `DECODER_RULES` lists it too, a value a vocabulary file decodes from a decoder it builds itself,
   text a vocabulary file reads from the system (the environment, user defaults, a file), compiler flags passed outside
-  the manifest, a manifest that compiles another file as the sink or the message or adds a target in another language,
+  the manifest, a manifest that adds a target in another language,
   code compiled only for x86_64, or what an edit to the message's file does: the pin says only that it changed.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or

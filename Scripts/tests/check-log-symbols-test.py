@@ -45,6 +45,10 @@ CLIMBS = "is compiled from Sources/../Unscanned, outside"
 SHIPPED_IN_TESTS = "is compiled from Tests/Production, outside"
 NO_PATH = "P names no path"
 TEST_NAMED = "PayabliSDKNewTests is named like a test bundle"
+LEFT_OUT = "which this check pins"
+# A manifest whose core target takes `extra` arguments after its path.
+CORE_TARGET = (MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "PayabliSDKCore", '
+               'path: "Sources/PayabliSDKCore"{extra})])\n')
 BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
@@ -1046,6 +1050,26 @@ TREE_CASES = [
     TreeCase("allows a target under the source folders", None, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
                     'path: "Sources/P")])\n'),
+    *(TreeCase(f"refuses a manifest whose core target {label}", LEFT_OUT, source_path="Package.swift",
+               source=CORE_TARGET.replace("{extra}", extra))
+      for label, extra in (
+          ("excludes the message's file", ', exclude: ["Logging/PayabliLogMessage.swift"]'),
+          ("excludes the sink's file", ', exclude: ["Logging/UnifiedLogSink.swift"]'),
+          ("excludes the folder holding the message", ', exclude: ["Logging/"]'),
+          ("excludes the whole target folder", ', exclude: ["."]'),
+          ("lists sources that leave out the message", ', sources: ["Logging/UnifiedLogSink.swift", "Other"]'),
+          ("lists sources that leave out the sink", ', sources: ["Logging/PayabliLogMessage.swift"]'),
+      )),
+    TreeCase("refuses a manifest whose core target at its default path excludes the message's file", LEFT_OUT,
+             source_path="Package.swift", source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target('
+             'name: "PayabliSDKCore", exclude: ["Logging/PayabliLogMessage.swift"])])\n'),
+    TreeCase("allows a manifest whose core target excludes other files and lists the logging folder", None,
+             source_path="Package.swift", source=CORE_TARGET.replace(
+                 "{extra}", ', exclude: ["README.md", "Logging/README.md"], sources: ["Logging", "Models"]')),
+    TreeCase("refuses a second file named as the message under Sources", "2 files named PayabliLogMessage.swift",
+             source_path="Sources/PayabliSDKCore/Other/PayabliLogMessage.swift", source="public struct Other {}\n"),
+    TreeCase("refuses a second file named as the sink under Sources", "2 files named UnifiedLogSink.swift",
+             source_path="Sources/PayabliSDKPayIn/UnifiedLogSink.swift", source="public struct Other {}\n"),
     TreeCase("refuses a manifest that reads its environment", BRANCHED, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let on = ProcessInfo.processInfo.environment["X"] != nil\n'
                     'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
@@ -1752,6 +1776,17 @@ MUTATIONS = [
     ("a string's slashes are not a comment", "        elif char == '\"':", "        elif False:"),
     ("a name in backticks is read", r"\.\s*`?(?:package|macro|plugin)`?\s*\(", r"\.\s*(?:package|macro|plugin)\s*\("),
     ("the manifest is read through SwiftPM", "    for problem in manifest_problems(root):", "    for problem in ():"),
+    ("each target's pinned files are read", "        problems += pinned_source_problems(name, target)",
+     "        problems += []"),
+    ("an exclude holding a pinned file is refused",
+     '        if any(holds(entry) for entry in target.get("exclude") or []):', "        if False:"),
+    ("a sources list leaving out a pinned file is refused",
+     '        if target.get("sources") is not None and not any(', "        if False and not any("),
+    ("a folder entry holds the files in it", ' or inside.startswith(entry + "/")', ""),
+    ("the target's own folder holds every file", 'entry in ("", ".") or ', ""),
+    ("a target without a path is read at its default", 'or f"Sources/{name}").strip', 'or "").strip'),
+    ("a second file of a pinned name is refused", "        if named != [root / relative] and named:",
+     "        if False:"),
     ("a dependency is refused", '                for _ in package.get("dependencies", [])]',
      "                for _ in ()]"),
     ("a target that is not source or tests is refused", 'if kind not in ("regular", "test"):', "if False:"),

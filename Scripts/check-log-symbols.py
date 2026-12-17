@@ -45,7 +45,8 @@ The checks:
     local function, a forwarder or a default argument is read as the declaration it is in;
   * no other file calls a symbol a vocabulary file defines that names the message, unless it is a member of the
     message ALLOWED_MEMBERS lists, so a function or an extension of another type cannot make a record from text;
-  * the sink's text, and the message's, is the one this check was last changed against. The message's file alone can
+  * the sink's text, and the message's, is the one this check was last changed against; no target's `exclude` or
+    `sources` leaves either file out, and `Sources/` holds no other file of either name. The message's file alone can
     reach the text a record stores, so a record it hands out in a type whose symbols never name the message (an enum
     payload, a `Mirror`, a type-erased box, a closure inside a listed declaration) is read by whoever reviews the
     change to it, not by the symbol rules.
@@ -60,8 +61,8 @@ for a type the file names (no code here does that today; a later change narrows 
 and refuses those lookups there), JSON a file DECODER_RULES lists builds itself and then decodes, a type such a file
 declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, a value a vocabulary file
 decodes from a decoder it builds itself, text a vocabulary file reads from the system (the environment, user
-defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that compiles another
-file as the sink or the message or adds a target outside SOURCE_FOLDERS or in another language, code compiled only for
+defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that adds a target
+outside SOURCE_FOLDERS or in another language, code compiled only for
 x86_64, and what an edit to the message's file does: the pin says only that it changed.
 
 Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
@@ -673,6 +674,34 @@ def manifest_problems(root: Path) -> list[str]:
                             f"{', '.join(folders) or 'any folder'}")
         if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
             problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
+        problems += pinned_source_problems(name, target)
+    return problems
+
+
+def pinned_source_problems(name: str, target: dict) -> list[str]:
+    """Return why a target does not compile a pinned file: an `exclude` entry that holds it, or a `sources` list
+    that does not.
+
+    - Parameter name: the target's name.
+    - Parameter target: the target as SwiftPM reads it.
+    - Returns: one error line per pinned file the target leaves out.
+    """
+    folder = (target.get("path") or f"Sources/{name}").strip("/")
+    problems = []
+    for relative, _, _ in PINNED_SOURCES:
+        if not relative.startswith(folder + "/"):
+            continue
+        inside = relative[len(folder) + 1:]
+
+        def holds(entry: str, inside: str = inside) -> bool:
+            entry = entry.strip("/")
+            return entry in ("", ".") or inside == entry or inside.startswith(entry + "/")
+
+        if any(holds(entry) for entry in target.get("exclude") or []):
+            problems.append(f"Package.swift: error: {name} excludes {relative}, which this check pins")
+        if target.get("sources") is not None and not any(holds(entry) for entry in target["sources"]):
+            problems.append(f"Package.swift: error: {name} lists sources that leave out {relative}, which this check "
+                            "pins")
     return problems
 
 
@@ -1208,6 +1237,12 @@ def main() -> int:
         if digest != expected:
             print(f"{relative}: error: its text is not the one this check was last changed against. Review the "
                   f"change, then set {constant} in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
+            failed = True
+    for relative, _, _ in PINNED_SOURCES:
+        named = sorted((root / "Sources").rglob(Path(relative).name))
+        if named != [root / relative] and named:
+            print(f"{relative}: error: Sources/ holds {len(named)} files named {Path(relative).name}, and this check "
+                  "pins one", file=sys.stderr)
             failed = True
     sources = [source for folder in SOURCE_FOLDERS for source in sorted((root / folder).rglob("*.swift"))]
     for problem in manifest_problems(root):
