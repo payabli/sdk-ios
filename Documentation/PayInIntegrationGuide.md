@@ -91,6 +91,9 @@ let stored = try await paymentFlow.storeMethod(PayabliPayInStoreRequest(
 
 Direct card/bank account calls are PCI-sensitive because the host app supplies the data.
 
+A card's `postalCode` is a US ZIP, exactly five digits. Anything else is refused before sending, with
+`VALIDATION_ERROR`.
+
 The SDK copies the card number, security code and bank account number into buffers it overwrites once each request is written. They can be set, and never read back from the value.
 
 ## 4. Store A Payment Method

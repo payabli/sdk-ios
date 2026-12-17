@@ -265,7 +265,7 @@ let storedBankAccount = try await paymentFlow.storeMethod(PayabliPayInStoreReque
 | `expiryYear` | Four digits, `2099` at the latest. An expiry before the current month is refused before sending, with `VALIDATION_ERROR`. |
 | `securityCode` | Required. Direct API only; PCI-sensitive. |
 | `holderName` | Required. |
-| `postalCode` | Postal code for card billing. Default label is `Postal code`. |
+| `postalCode` | Postal code for card billing. A US ZIP, exactly five digits. Anything else is refused before sending, with `VALIDATION_ERROR`. Default label is `Postal code`. |
 
 `PayabliPayInBankAccountData` fields:
 

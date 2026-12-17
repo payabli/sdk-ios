@@ -119,6 +119,8 @@ let result = try await payIn.capture(
 order.paymentTransId = result.transaction?.paymentTransId // store it; don't log it
 ```
 
+The postal code is a US ZIP, exactly five digits. Anything else is refused before sending, with `VALIDATION_ERROR`.
+
 In sandbox, use Payabli's [test cards](https://docs.payabli.com/guides/test-accounts-reference).
 
 ### Store a payment method and charge it later
