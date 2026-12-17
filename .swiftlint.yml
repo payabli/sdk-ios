@@ -147,14 +147,22 @@ custom_rules:
   # line is legitimate, so the lookahead lets that one through.
   #
   # A bare `token` holds the bearer in the transport. It and the other words in
-  # the second list (App Attest's `assertion`, `attestation` and `challenge`, the
-  # reader's `credentials`, and a bank's or a card's `account`, `number`, `holder`,
-  # `pan` and `routing`) are ordinary in a log message — this SDK writes "Access
-  # token refreshed" and "Attestation completed" — so each is matched only inside
-  # an interpolation, as a word or a capitalised part ending a name:
-  # `\(token, privacy: .private)`, `\(response.token)`, `\(token ?? "")` and
-  # `\(refreshToken)` are each the value reaching the log. `\(tokenProvider)`,
-  # `\(accountType)` and `\(panel)` stay unmatched: a letter follows the word.
+  # the second list (App Attest's `assertion`, `attestation` and `challenge`, a
+  # `credential`, `creds`, `jws`, `bearer` or `password`, and a bank's or a card's
+  # `account`, `number`, `holder`, `pan`, `routing`, `digit` and `cvc`) are
+  # ordinary in a log message ("Attestation stored", "refused the token"), so each
+  # is matched only inside an interpolation, read as the interpolated-field rule
+  # below reads one: from its `\(` or `\#(`, into one nested call and past a
+  # string key. A word matches where it starts the name, follows a lower-case
+  # letter as a capital, or follows an acronym (`URLToken`), and as a plural or
+  # before a capitalised part: `\(response.token)`, `\(refreshTokens)`,
+  # `\(tokenValue)` and `\(panLast4)` each match. `\(tokenProvider)`, `\(panel)`
+  # and `\(placeholder)` do not: a provider is not a token, and a lower-case
+  # letter follows or comes before the word. `\(accountType)`, `\(attemptNumber)`,
+  # `\(lineNumber)` and `\(PinnedTokenRefusal.x)` match too, a cost kept so a
+  # value's name is read whatever follows it. `key` is left out: every `key`
+  # interpolated in `Sources/` is a dictionary's or a coding key, and an
+  # idempotency key is held as `key` only where it is never interpolated.
   #
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
   # response, and `secret` any other, a client's included. `expiry`, `cardexp`,
@@ -170,12 +178,12 @@ custom_rules:
   # address, so an address after `ip` does not match.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\\([^)"]*(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?i:token|assertion|attestation|challenge|credentials|account|number|holder|pan|routing)(?![A-Za-z]))'
+    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\#*\((?:[^()\n]|\([^()\n]*\)|\()*?(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider)|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|bearer|password|cvc)s?(?![a-z]))'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
-  # Every interpolation in `Sources/` that names one of those fields or words,
-  # wherever the string goes: an error's text, a description or a request body
+  # Every interpolation in `Sources/` that names one of the fields or words listed
+  # here, wherever the string goes: an error's text, a description or a request body
   # reaches a log, a crash report or a host without passing a log call. The
   # interpolation is read from its `\(` (or a raw string's `\#(`) to its closing
   # `)`, through one level of nested parentheses, on one line, so a field after a
@@ -188,11 +196,16 @@ custom_rules:
   # character the form writes between month and year; and `orderDescription ?? ""`
   # in the request configuration's equality signature and `checkNumber ?? ""`, a
   # check's sequence number, in the payment details' one, each held in memory and
-  # never logged.
+  # never logged; `accountId ?? ""` and `accountHolderType?.rawValue ?? ""` in the
+  # same signatures; and `accountType.rawValue`, a bank account's checking or
+  # savings, in its description. A name rule reads names, not values: the JSON
+  # body builder's `"\(quoted(key)):\(encodedValue)"` and a signature's
+  # `customerData.payabliJSONSignature` carry a payer's values under names no rule
+  # lists, and are out of its reach.
   sensitive_field_interpolated:
     name: "Sensitive field interpolated"
     included: '/Sources/'
-    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? "")\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))(?i:token|assertion|attestation|challenge|credentials|account|number|holder|pan|routing)(?![A-Za-z]))'
+    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? ""|accountId \?\? ""|accountHolderType\?\.rawValue \?\? ""|accountType\.rawValue)\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider)|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|bearer|password|cvc)s?(?![a-z]))'
     message: "Do not interpolate a cardholder name, card value, account identifier, token or credential. The string can reach a log, a crash report or a host without a log call."
     severity: error
 
