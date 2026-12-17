@@ -435,13 +435,14 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
 }
 
 public struct PayabliPayInStoredMethod: Sendable, Equatable {
-    public let storedMethodId: String?
+    /// The identifier that charges this method later. A stored method always carries one.
+    public let storedMethodId: String
     public let method: PayabliPayInStoredMethodType
     public let methodReferenceId: String?
     public let customerId: Int64?
 
     public init(
-        storedMethodId: String?,
+        storedMethodId: String,
         method: PayabliPayInStoredMethodType,
         methodReferenceId: String?,
         customerId: Int64?

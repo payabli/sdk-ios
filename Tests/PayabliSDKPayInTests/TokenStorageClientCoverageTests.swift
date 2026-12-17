@@ -318,6 +318,59 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         let paymentMethod = try XCTUnwrap(body["paymentMethod"] as? [String: Any])
         XCTAssertEqual(paymentMethod["achCode"] as? String, "WEB")
     }
+
+    /// A stored method exists to be charged later, so a reported success that names no method is not one.
+    /// Each body carries `responseText`, so it reaches the approval check rather than failing to decode.
+    func testASuccessWithNoIdentifierIsUndecodableNotAStoredMethod() async throws {
+        let bodies = [
+            #"{"responseText":"Success","isSuccess":true}"#,
+            #"{"responseText":"Success","isSuccess":true,"responseData":{"resultCode":1}}"#,
+            #"{"responseText":"Success","isSuccess":true,"responseData":{"referenceId":null,"resultCode":1}}"#,
+            #"{"responseText":"Success","isSuccess":true,"responseData":{"referenceId":7,"resultCode":1}}"#,
+            #"{"responseText":"Success","responseData":{"resultCode":1}}"#,
+            #"{"responseText":"Success","responseData":{"referenceId":null,"resultCode":1}}"#
+        ]
+        for body in bodies {
+            let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: body))
+            do {
+                let stored = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+                XCTFail("\(body) was reported as stored: \(stored.method)")
+            } catch let error as PayabliPayInError.Undecodable {
+                XCTAssertEqual(error.type, .decodingError, body)
+                XCTAssertEqual(error.reason, "The response could not be read.", body)
+                XCTAssertEqual(error.httpStatus, 200, body)
+            } catch {
+                XCTFail("\(body): wrong error \(type(of: error))")
+            }
+        }
+    }
+
+    /// An explicit refusal wins over a result code of one, so nothing is reported stored against the service's word.
+    func testAnExplicitRefusalWinsOverAResultCodeOfOne() async throws {
+        let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: """
+        {"responseText":"Declined","isSuccess":false,"responseData":{"referenceId":"stored-1","resultCode":1}}
+        """))
+
+        do {
+            _ = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+            XCTFail("Expected a refusal")
+        } catch let error as PayabliPayInError.Refused {
+            XCTAssertEqual(error.type, .paymentDeclined)
+        } catch {
+            XCTFail("Wrong error: \(type(of: error))")
+        }
+    }
+}
+
+private func coverageCard() -> PayabliPayInMethodInput {
+    .card(PayabliPayInCardData(
+        cardNumber: "4111111111111111",
+        expiryMonth: 2,
+        expiryYear: 2028,
+        securityCode: "123",
+        holderName: "Jane Doe",
+        postalCode: "33139"
+    ))
 }
 
 private func coverageParseBody(_ request: PayabliRequest) throws -> [String: Any] {

@@ -15,7 +15,7 @@ import _Concurrency
 import _StringProcessing
 import _SwiftConcurrencyShims
 @_hasMissingDesignatedInitializers @objc(PayabliPayInStoredMethodObjC) final public class PayabliPayInStoredMethodObjC : ObjectiveC::NSObject {
-  @objc final public let storedMethodId: Swift::String?
+  @objc final public let storedMethodId: Swift::String
   @objc final public let method: Swift::String
   @objc final public let methodReferenceId: Swift::String?
   @objc final public let customerId: Foundation::NSNumber?
@@ -633,11 +633,11 @@ public struct PayabliPayInStoreOptions : Swift::Sendable {
   public init(achValidation: Swift::Bool? = nil, createAnonymous: Swift::Bool? = nil, forceCustomerCreation: Swift::Bool? = nil, temporary: Swift::Bool? = nil, customerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil, vendorData: PayabliSDKPayIn::PayabliPayInVendorData? = nil, fallbackAuth: Swift::Bool? = nil, fallbackAuthAmount: Swift::Int? = nil, methodDescription: Swift::String? = nil, source: Swift::String? = nil, subdomain: Swift::String? = nil, validation: PayabliSDKPayIn::PayabliPayInValidation = .default)
 }
 public struct PayabliPayInStoredMethod : Swift::Sendable, Swift::Equatable {
-  public let storedMethodId: Swift::String?
+  public let storedMethodId: Swift::String
   public let method: PayabliSDKPayIn::PayabliPayInStoredMethodType
   public let methodReferenceId: Swift::String?
   public let customerId: Swift::Int64?
-  public init(storedMethodId: Swift::String?, method: PayabliSDKPayIn::PayabliPayInStoredMethodType, methodReferenceId: Swift::String?, customerId: Swift::Int64?)
+  public init(storedMethodId: Swift::String, method: PayabliSDKPayIn::PayabliPayInStoredMethodType, methodReferenceId: Swift::String?, customerId: Swift::Int64?)
   public static func == (a: PayabliSDKPayIn::PayabliPayInStoredMethod, b: PayabliSDKPayIn::PayabliPayInStoredMethod) -> Swift::Bool
 }
 extension PayabliSDKPayIn::PayabliPayInMethodInput {

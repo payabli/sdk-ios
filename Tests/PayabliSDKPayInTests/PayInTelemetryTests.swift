@@ -174,6 +174,24 @@ final class PayInTelemetryTests: XCTestCase {
         XCTAssertEqual(event.properties["method"], "card")
     }
 
+    func testAStoreReportedWithoutAnIdentifierIsReportedAsAFailedDecode() async throws {
+        let flow = makeFlow(RecordingIdempotencyTransport(body: Self.storedWithoutIdentifier))
+
+        _ = await PayInFixture.failure {
+            _ = try await flow.storeMethod(PayabliPayInStoreRequest(
+                instrument: .card(Self.card),
+                options: PayabliPayInStoreOptions()
+            ))
+        }
+
+        let event = try await onlyEvent(of: flow)
+        XCTAssertEqual(event.event, "payin.storeMethod.completed")
+        XCTAssertEqual(event.properties["outcome"], "failed")
+        XCTAssertEqual(event.properties["code"], "DECODING_ERROR")
+        XCTAssertEqual(event.properties["error_number"], "1014")
+        XCTAssertFalse(event.properties.values.contains { $0.contains("method-ref-9") })
+    }
+
     // MARK: - Outcomes
 
     func testARefusalBeforeSendingCarriesNoDuration() async throws {
@@ -520,6 +538,10 @@ final class PayInTelemetryTests: XCTestCase {
     private static let stored = Data("""
     {"responseText":"Success","isSuccess":true,"responseData":{"referenceId":"stored-123","resultCode":1,\
     "resultText":"Approved","methodReferenceId":"stored-123"}}
+    """.utf8)
+
+    private static let storedWithoutIdentifier = Data("""
+    {"responseText":"Success","isSuccess":true,"responseData":{"resultCode":1,"methodReferenceId":"method-ref-9"}}
     """.utf8)
 
     private static let transactionRecord = Data("""
