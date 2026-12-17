@@ -22,8 +22,9 @@ The checks:
   * no Swift file under SOURCE_FOLDERS, and no package manifest, holds a name in SOURCE_RULES, even in a comment;
   * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription`, a member of
     `PayabliLogMessage` or of its interpolation type, or a declaration whose `where` clause makes a type the same as
-    one of them; and those files refer to nothing another SDK file defines but a type's or a protocol's descriptor
-    and the numbers in NUMBER_CALLS, so what they log is written in them;
+    one of them; and those files refer to nothing another SDK file defines, and the message's file to nothing another
+    vocabulary file defines either, but a type's or a protocol's descriptor and the numbers in NUMBER_CALLS, so what
+    they log is written in them and what the pinned message runs is in its pinned text;
   * every other file calls only the `PayabliLogMessage` members ALLOWED_MEMBERS lists whole: the ones a literal with
     interpolation compiles to, and `+`;
   * no file calls, and no vocabulary file defines, an interpolation of the message in any form (one that throws, is
@@ -92,7 +93,9 @@ PINNED_SOURCES = (
     (MESSAGE_SOURCE, MESSAGE_SHA256, "MESSAGE_SHA256"),
 )
 SINK = "PayabliSDKCore/UnifiedLogSink.o"
-VOCABULARY = {"PayabliSDKCore/PayabliLogMessage.o", "PayabliSDKCore/PayabliError.o",
+# The pinned message's object, which refers to nothing another SDK file defines, the other vocabulary files included.
+MESSAGE_OBJECT = "PayabliSDKCore/PayabliLogMessage.o"
+VOCABULARY = {MESSAGE_OBJECT, "PayabliSDKCore/PayabliError.o",
               "PayabliSDKTapToPay/LoggableVocabularies.o"}
 SHIPPED = {"PayabliCardReaderCore", "PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay", "PayabliSDKTelemetry"}
 # Each build the check needs. Release is built without optimization, so the objects hold the SDK's own calls rather
@@ -1108,11 +1111,12 @@ def requirement_names(node: Node) -> set[str]:
 
 def foreign_references(name: str, undefined: list[tuple[str, str]], owners: dict[str, set[str]],
                        context: Context) -> list[str]:
-    """Return what a vocabulary object refers to that another SDK file defines, past what its declarations need.
+    """Return what a vocabulary object refers to that another SDK file defines, past what its declarations need: for the
+    message's object, any other file, vocabulary files included; for the others, any file outside the vocabulary.
 
     - Parameter name: the vocabulary object, as `<target>/<file>.o`.
     - Parameter undefined: the symbols it refers to and does not define, raw and demangled.
-    - Parameter owners: for each symbol a shipped object outside the vocabulary defines, those objects.
+    - Parameter owners: for each symbol a shipped object defines, those objects.
     - Parameter context: the trees of the symbols the SDK defines.
     - Returns: one refusal for each symbol another file defines, unless it is a descriptor in DESCRIPTOR_KINDS or a
       function in NUMBER_CALLS. A call, a key path, a function value, a conformance and a global all name one.
@@ -1120,9 +1124,10 @@ def foreign_references(name: str, undefined: list[tuple[str, str]], owners: dict
     problems = []
     for raw, demangled in undefined:
         tree = context.trees.get(raw)
-        if raw in owners and demangled not in NUMBER_CALLS and \
+        others = owners.get(raw, set()) - ({name} if name == MESSAGE_OBJECT else VOCABULARY)
+        if others and demangled not in NUMBER_CALLS and \
                 not (tree and tree.children and tree.children[0].kind in DESCRIPTOR_KINDS):
-            problems.append(f"{name}: error: refers to {demangled}, which {', '.join(sorted(owners[raw]))} declares. "
+            problems.append(f"{name}: error: refers to {demangled}, which {', '.join(sorted(others))} declares. "
                             "Write what a log record holds in the vocabulary files")
     return problems
 
@@ -1276,7 +1281,7 @@ def main() -> int:
                       frozenset(raw for name, path in shipped if name in VOCABULARY for raw, _ in defined[path]))
     owners: dict[str, set[str]] = {}
     for name, path in shipped:
-        for raw, _ in defined[path] if name not in VOCABULARY else ():
+        for raw, _ in defined[path]:
             owners.setdefault(raw, set()).add(name)
     problems: set[str] = {f"{name}: error: sends to a superclass, and no selector was read from it"
                           for name, path in shipped if path in unread}

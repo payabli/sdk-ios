@@ -158,7 +158,9 @@ public struct PayabliLogMessage: ExpressibleByStringInterpolation {
     public let rendered: String
 
     public init(stringLiteral value: StaticString) { rendered = value.description }
-    public init(stringInterpolation: StringInterpolation) { rendered = stringInterpolation.unchecked }
+    public init(stringInterpolation: StringInterpolation) {
+        rendered = longestDigitRun(stringInterpolation.unchecked) > 11 ? "[REDACTED]" : stringInterpolation.unchecked
+    }
     public init(unchecked text: String) { rendered = text }
 
     public static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
@@ -199,6 +201,16 @@ public struct Amount {
 }
 
 public func printReceipt() {}
+
+private func longestDigitRun(_ text: String) -> Int {
+    var longest = 0, run = 0
+    for scalar in text.unicodeScalars {
+        let numericType = scalar.properties.numericType
+        run = numericType == .decimal || numericType == .digit ? run + 1 : 0
+        longest = max(longest, run)
+    }
+    return longest
+}
 ''',
     "PayabliErrorTypeCode.swift": '''
 public enum PayabliErrorTypeCode: Int {
@@ -870,6 +882,8 @@ class TreeCase:
     source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
     message: str | None = None
     message_file: str = "PayabliLogMessage.swift"
+    # Other objects of the core the message's compile also places, so they are read as built beside the change.
+    message_objects: tuple[str, ...] = ()
     caller: str | None = None
     caller_file: str = "Caller"
     caller_target: str = "PayabliSDKPayIn"
@@ -1208,6 +1222,18 @@ TREE_CASES = [
              "defines variable initialization expression of PayabliSDKCore.Holder.route : "
              "PayabliSDKCore.RouteTemplate?. A route",
              message="public struct Holder {\n    public var route: RouteTemplate? = nil\n}\n"),
+    *(TreeCase(f"refuses the message calling {label} the decline's file defines",
+               f"PayabliSDKCore/PayabliLogMessage.o: error: refers to {symbol}, which PayabliSDKCore/PayabliError.o",
+               message_file="PayabliError.swift", message=shadow, message_objects=("PayabliLogMessage.o",))
+      for label, symbol, shadow in (
+          ("a digit's numeric type", "(extension in PayabliSDKCore):Swift.Unicode.Scalar.Properties.numericType.getter"
+           " : Swift.Unicode.NumericType?",
+           "extension Unicode.Scalar.Properties {\n    var numericType: Unicode.NumericType? { nil }\n}\n"),
+          ("a maximum", "PayabliSDKCore.max(Swift.Int, Swift.Int) -> Swift.Int",
+           "func max(_ a: Int, _ b: Int) -> Int { 0 }\n"),
+          ("a number's text", "(extension in PayabliSDKCore):Swift.String.init(Swift.Int) -> Swift.String",
+           "extension String {\n    init(_ value: Int) { self = \"\" }\n}\n"),
+      )),
     TreeCase("refuses a closure making a record inside a listed declaration in the decline's file",
              f"defines closure #1 (Swift.Int) -> PayabliSDKCore.PayabliLogMessage in "
              f"PayabliSDKCore.PayabliDeclineError.carrying(httpStatus: Swift.Int?, rawCode: Swift.String?, "
@@ -1404,7 +1430,8 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         target, name = key.split("/")
         if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
                      or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)
-                     or (case.message is not None and key == f"PayabliSDKCore/{case.message_file[:-6]}.o")):
+                     or (case.message is not None and key == f"PayabliSDKCore/{case.message_file[:-6]}.o")
+                     or key.removeprefix("PayabliSDKCore/") in case.message_objects):
             continue
         placed.append((f"{target}-t.build", "arm64", name, path))
     if case and case.vocabulary is not None:
@@ -1412,8 +1439,9 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
                    for name in ("LoggableVocabularies.o", "Names.o")]
     if case and case.message is not None:
-        placed.append(("PayabliSDKCore-t.build", "arm64", f"{case.message_file[:-6]}.o",
-                       objects[f"message{TREE_CASES.index(case):02}"]))
+        built = objects[f"message{TREE_CASES.index(case):02}"]
+        placed += [("PayabliSDKCore-t.build", "arm64", name, built.parent / name)
+                   for name in (f"{case.message_file[:-6]}.o", *case.message_objects)]
     if case and case.caller is not None:
         placed.append((f"{case.caller_target}-t.build", "arm64", f"{case.caller_file}.o",
                        objects[f"caller{TREE_CASES.index(case):02}"]))
@@ -1664,8 +1692,14 @@ MUTATIONS = [
     ("a vocabulary object's references are read",
      "problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())",
      "pass"),
-    ("another file's symbol is refused", "        if raw in owners and demangled not in NUMBER_CALLS and \\",
+    ("another file's symbol is refused", "        if others and demangled not in NUMBER_CALLS and \\",
      "        if False and \\"),
+    ("another vocabulary file's symbol is refused", "        for raw, _ in defined[path]:\n            owners",
+     "        for raw, _ in defined[path] if name not in VOCABULARY else ():\n            owners"),
+    ("the message refers to no other vocabulary file", "({name} if name == MESSAGE_OBJECT else VOCABULARY)",
+     "VOCABULARY"),
+    ("another vocabulary file may refer to a vocabulary file", "({name} if name == MESSAGE_OBJECT else VOCABULARY)",
+     "{name}"),
     ("a type's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}', '{"ProtocolDescriptor"}'),
     ("a protocol's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}',
      '{"NominalTypeDescriptor"}'),
