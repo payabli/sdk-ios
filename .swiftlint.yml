@@ -202,9 +202,11 @@ custom_rules:
   # character the form writes between month and year; and `orderDescription ?? ""`
   # in the request configuration's equality signature and `checkNumber ?? ""`, a
   # check's sequence number, in the payment details' one, each held in memory and
-  # never logged; `accountId ?? ""` and `accountHolderType?.rawValue ?? ""` in the
-  # same signatures; and `accountType.rawValue`, a bank account's checking or
-  # savings, in its description. A name rule reads names, not values: the JSON
+  # never logged; `accountId ?? ""` and `accountHolderType?.rawValue ?? ""`, written
+  # in those signatures; and `accountType.rawValue`, a bank account's checking or
+  # savings, written in its description. The rule cannot see a file: each spelling is
+  # allowed wherever in `Sources/` it is written, so a new use of one passes it and
+  # is read in review. A name rule reads names, not values: the JSON
   # body builder's `"\(quoted(key)):\(encodedValue)"` and a signature's
   # `customerData.payabliJSONSignature` carry a payer's values under names no rule
   # lists, and are out of its reach.
