@@ -20,10 +20,10 @@ final class RecordingLogSink: LogSink, @unchecked Sendable {
     private let lock = NSLock()
     private var written: [Record] = []
 
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: String) {
+    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
         lock.lock()
         defer { lock.unlock() }
-        written.append(Record(level: level, category: category, message: message))
+        written.append(Record(level: level, category: category, message: message.rendered))
     }
 
     var records: [Record] {
@@ -195,15 +195,15 @@ final class HoldingLogSink: LogSink, @unchecked Sendable {
         self.entered = entered
     }
 
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: String) {
-        guard message == held else { return }
+    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
+        guard message.rendered == held else { return }
         lock.lock()
         seen += 1
         let isTheOne = seen == occurrence
         lock.unlock()
         guard isTheOne else { return }
 
-        entered.set(message)
+        entered.set(message.rendered)
         _ = release.wait(timeout: .now() + 5)
     }
 

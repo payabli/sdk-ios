@@ -55,7 +55,7 @@ final class SessionManager: ObservableObject {
     func settle(to target: PayabliTTPSessionState) {
         let from = sessionState
         if !write(to: target) {
-            logger.warning("refused a session state change from \(from.diagnosticName) to \(target.diagnosticName)")
+            logger.warning("refused a session state change from \(from) to \(target)")
         }
     }
 

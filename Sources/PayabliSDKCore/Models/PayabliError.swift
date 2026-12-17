@@ -105,6 +105,12 @@ public enum PayabliErrorType: String, Sendable, CaseIterable {
     case merchantCredentialsRefused = "MERCHANT_CREDENTIALS_REFUSED"
 }
 
+extension PayabliErrorType: PayabliLoggable {
+    package var logDescription: String {
+        rawValue
+    }
+}
+
 /// What a host does about a failure. Each ``PayabliErrorType`` belongs to one.
 public enum PayabliErrorCategory: String, Sendable, CaseIterable {
     /// The SDK could not obtain or use a credential, a token or this device's setup. A provider that

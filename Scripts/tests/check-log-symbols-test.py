@@ -1,0 +1,1257 @@
+#!/usr/bin/env python3
+"""Test Scripts/check-log-symbols.py against object files compiled from fixture sources.
+
+A small stand-in for each shipped target is compiled once, against the iOS simulator SDK and with the coverage
+instrumentation CI builds with, into the folders a Debug build leaves. Each case compiles one more file into that
+tree: a refused case must be refused with its reason, and an allowed case must draw no refusal at all. Beside the
+cases written out, one case per name the check refuses calls that name: a C name bound with `@_silgen_name`, and a Swift
+one through C naming a symbol the iOS SDK exports for it, which is checked to demangle to that name. A few cases
+need a tree of their own, such as one with no sink, and run separately. `--mutate` then breaks each guarantee
+listed in MUTATIONS, one at a time and in a copy of the check, and fails unless some case changes its verdict.
+
+    python3 Scripts/tests/check-log-symbols-test.py [--mutate]
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().parents[1] / "check-log-symbols.py"
+REPO = CHECK.parents[1]
+SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
+ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
+INTERMEDIATES = "Build/Intermediates.noindex/PayabliSDK.build"
+CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
+SWIFTC = ["xcrun", "--sdk", "iphonesimulator", "swiftc", "-target", "arm64-apple-ios18.0-simulator",
+          "-parse-as-library", "-profile-generate", "-profile-coverage-mapping", "-package-name", "PayabliSDK"]
+WRITES = "which writes to the log or the console"
+MANIFEST_HEAD = "// swift-tools-version: 5.9\nimport PackageDescription\n"
+DEPENDS = "depends on another package"
+PLUGIN_USE = "uses a build plugin"
+OTHER_TARGET = "declares the binary target B"
+UNSAFE = "passes unsafe compiler flags"
+UNREADABLE = "SwiftPM could not read it"
+ELSEWHERE = "is compiled from Other, outside"
+CLIMBS = "is compiled from Sources/../Unscanned, outside"
+SHIPPED_IN_TESTS = "is compiled from Tests/Production, outside"
+NO_PATH = "P names no path"
+TEST_NAMED = "PayabliSDKNewTests is named like a test bundle"
+BRANCHED = "so it can build something else"
+# How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
+# for it and sends that way already, so the flag goes only to a compiler that lists it.
+NO_STUBS = (("-Xfrontend", "-disable-objc-msgsend-selector-stubs")
+            if "-disable-objc-msgsend-selector-stubs" in subprocess.run(
+                ["xcrun", "swift-frontend", "-help-hidden"], capture_output=True, text=True, check=False,
+                timeout=60).stdout else ())
+UNIFIED = f"Only {SINK_SOURCE} uses it"
+UNLISTED = f"which {ALLOWED_FILE} does not list"
+MODULE = "Add a module to MODULES"
+BOUND = "which binds a symbol by name"
+BUILT = "which makes a literal-only type"
+FLAGGED = "which passes the compiler a flag"
+BORROWED = "Write what a log record holds in the vocabulary files"
+UNREAD_TREE = "has a line this check cannot read"
+OTHER_SOURCE = "which compiles source these checks do not read"
+INLINED = "which copies a function's body into another file's object"
+SHIMMED = "a runtime shims module"
+RUNTIME_FOUND = "which finds a type by its mangled name through a runtime function"
+FOUND_BY_NAME = "which finds a method or a type by its name"
+# Symbols the fixtures emit and the SDK build does not: the fixtures target iOS 18 and subclass UIView.
+FIXTURE_ALLOWED = ["_OBJC_CLASS_$_UIView", "_OBJC_METACLASS_$_UIView", "_objc_msgSend$initWithCoder:",
+                   "_swift_deallocPartialClassInstance", "_swift_getTypeByMangledNameInContext2",
+                   "_swift_getTypeByMangledNameInContextInMetadataState2"]
+VOCABULARY = "What a log record may hold is declared"
+MEMBER = "Build a PayabliLogMessage from a literal"
+LOOKS_UP = "which finds a function or a class by its name"
+
+CORE = {
+    "PayabliLogMessage.swift": '''
+package protocol PayabliLoggable {
+    var logDescription: String { get }
+}
+
+public struct PayabliLogMessage: ExpressibleByStringInterpolation {
+    public typealias StringLiteralType = StaticString
+    public let rendered: String
+
+    public init(stringLiteral value: StaticString) { rendered = value.description }
+    public init(stringInterpolation: StringInterpolation) { rendered = stringInterpolation.text }
+    public init(unchecked text: String) { rendered = text }
+
+    public static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
+        PayabliLogMessage(unchecked: lhs.rendered + rhs.rendered)
+    }
+
+    public struct StringInterpolation: StringInterpolationProtocol {
+        var text = ""
+        public init(literalCapacity: Int, interpolationCount: Int) {}
+        public mutating func appendLiteral(_ literal: StaticString) { text += literal.description }
+        public mutating func appendInterpolation(_ value: Int) { text += String(value) }
+        package mutating func appendInterpolation(_ value: some PayabliLoggable) { text += value.logDescription }
+    }
+}
+
+public struct Amount {
+    public init() {}
+    public var logDescription: String { "1" }
+}
+
+public func printReceipt() {}
+''',
+    "PayabliErrorTypeCode.swift": '''
+public enum PayabliErrorTypeCode: Int {
+    case failed = 1001
+}
+''',
+    "PayabliError.swift": '''
+public enum PayabliError: Error, PayabliLoggable {
+    case failed
+    public var logDescription: String { "failed" }
+}
+
+public extension PayabliError {
+    var number: Int { PayabliErrorTypeCode.failed.rawValue }
+}
+''',
+    "UnifiedLogSink.swift": '''
+import os
+
+public struct UnifiedLogSink {
+    public init() {}
+    public func write(_ message: PayabliLogMessage) {
+        #if DEBUG
+        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .public)")
+        #else
+        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .private)")
+        #endif
+    }
+}
+''',
+    "PayabliLogger.swift": '''
+public func logCount(_ count: Int) {
+    UnifiedLogSink().write("count \\(count) \\(PayabliError.failed)")
+}
+''',
+}
+BASE = {
+    "PayabliSDKTapToPay": {
+        "LoggableVocabularies.swift": '''
+import PayabliSDKCore
+
+public struct Reading: PayabliLoggable {
+    public init() {}
+    public var logDescription: String { "reading" }
+}
+''',
+        "Charge.swift": '''
+import PayabliSDKCore
+
+public func charged(_ count: Int) {
+    UnifiedLogSink().write("charged \\(count)")
+}
+''',
+    },
+    "PayabliSDKPayIn": {
+        "Form.swift": '''
+import Foundation
+import PayabliSDKCore
+
+public func submitted(_ count: Int) {
+    let message: PayabliLogMessage = "form \\(count)"
+    UnifiedLogSink().write(message + "sent")
+}
+''',
+    },
+    "PayabliSDKTelemetry": {"Version.swift": "public let version = 1\n"},
+    "PayabliCardReaderCore": {"Reader.swift": "import Foundation\n\npublic func read() -> Int { 1 }\n"},
+}
+# Another Tap to Pay file whose declarations a vocabulary file may reach.
+NAMES = '''
+public protocol Marked {}
+
+public enum Phase: String, CaseIterable {
+    case idle, waiting
+
+    public var name: String {
+        switch self {
+        case .idle: "idle"
+        case .waiting: "waiting"
+        }
+    }
+}
+
+public enum Namer {
+    public static func name(of phase: Phase) -> String { phase.name }
+}
+'''
+# Stand-ins for the sink, each in a tree of its own.
+QUIET_SINK = "public struct UnifiedLogSink { public init() {} }\n"
+CLEAR_SINK = ('import os\n\npublic func write(_ text: String) {\n'
+              '    Logger().info("\\(text, privacy: .private) then \\(text, privacy: .public)")\n}\n')
+FORMATLESS_SINK = "import os\n\npublic func enabled() -> Bool {\n    OSLog.default.isEnabled(type: .info)\n}\n"
+NSLOG_SINK = 'import Foundation\nimport os\n\npublic func write() {\n    Logger().info("x")\n    NSLog("x")\n}\n'
+
+
+@dataclass
+class Case:
+    label: str
+    source: str
+    refused: str | None
+    target: str = "PayabliSDKPayIn"
+    folder: str | None = None
+    file: str | None = None
+    arch: str = "arm64"
+    language: str = "swift"
+    configurations: tuple[str, ...] = CONFIGURATIONS
+
+
+def refused(label: str, source: str, reason: str = WRITES, **where: str) -> Case:
+    return Case(label, source, reason, **where)
+
+
+def allowed(label: str, source: str, **where: str) -> Case:
+    return Case(label, source, None, **where)
+
+
+CORE_IMPORT = "import PayabliSDKCore\n\n"
+SUBSTRING_CONFORMANCE = (CORE_IMPORT + "extension Substring: PayabliLoggable {\n"
+                         "    public var logDescription: String { String(self) }\n}\n")
+CASES = [
+    refused("refuses print", 'public func f() { print("x") }\n'),
+    refused("refuses debugPrint", 'public func f() { debugPrint("x") }\n'),
+    refused("refuses dump", "public func f() { dump(1) }\n"),
+    refused("refuses print into a stream", 'public func f() { var text = ""; print("x", to: &text) }\n'),
+    refused("refuses print taken as a value", "public func f() { let write = print; _ = write }\n"),
+    refused("refuses NSLog", 'import Foundation\n\npublic func f() { NSLog("x") }\n'),
+    refused("refuses NSLogv", 'import Foundation\n\npublic func f() { NSLogv("x", getVaList([])) }\n'),
+    refused("refuses NSLogv bound by its symbol name",
+            '@_silgen_name("NSLogv") func rawLog(_ format: UnsafeRawPointer?, _ arguments: CVaListPointer)\n'
+            "public func f() { rawLog(nil, getVaList([])) }\n"),
+    refused("refuses an asl function bound by its symbol name",
+            '@_silgen_name("asl_log") func rawASL(_ client: OpaquePointer?)\npublic func f() { rawASL(nil) }\n'),
+    refused("refuses syscall bound by its symbol name",
+            '@_silgen_name("syscall") func rawSyscall(_ number: Int32) -> Int32\n'
+            "public func f() { _ = rawSyscall(4) }\n"),
+    refused("refuses a Swift runtime report bound by its symbol name",
+            '@_silgen_name("swift_reportError") func rawReport(_ flags: UInt32, _ text: UnsafePointer<CChar>)\n'
+            'public func f() { rawReport(0, "x") }\n'),
+    refused("refuses the unified log bound by its symbol name",
+            '@_silgen_name("_os_log_impl") func rawOSLog()\npublic func f() { rawOSLog() }\n', UNIFIED),
+    refused("refuses vsyslog", 'import Darwin\n\npublic func f() { vsyslog(3, "x", getVaList([])) }\n'),
+    refused("refuses a write to stderr", 'import Darwin\n\npublic func f() { fputs("x", stderr) }\n'),
+    refused("refuses a write to stdout", 'import Darwin\n\npublic func f() { fputs("x", stdout) }\n'),
+    refused("refuses putchar_unlocked", "import Darwin\n\npublic func f() { _ = putchar_unlocked(65) }\n"),
+    refused("refuses puts", 'import Darwin\n\npublic func f() { puts("x") }\n'),
+    refused("refuses vprintf", 'import Darwin\n\npublic func f() { vprintf("x", getVaList([])) }\n'),
+    refused("refuses write to a descriptor", "import Darwin\n\npublic func f() { _ = write(2, nil, 0) }\n"),
+    refused("refuses perror", 'import Darwin\n\npublic func f() { perror("x") }\n'),
+    refused("refuses CFShow", "import CoreFoundation\n\npublic func f() { CFShow(nil) }\n"),
+    refused("refuses a standard stream's file handle",
+            "import Foundation\n\npublic func f() { FileHandle.standardError.write(Data()) }\n"),
+    refused("refuses dlsym", 'import Darwin\n\npublic func f() { _ = dlsym(nil, "NSLog") }\n', LOOKS_UP),
+    refused("refuses dlopen", "import Darwin\n\npublic func f() { _ = dlopen(nil, 0) }\n", LOOKS_UP),
+    refused("refuses a selector built from a string",
+            'import Foundation\n\npublic func f() { _ = NSSelectorFromString("x") }\n', LOOKS_UP),
+    refused("refuses performSelector",
+            'import Foundation\n\npublic func f() { _ = NSObject().perform(Selector(("description"))) }\n'),
+    refused("refuses MetricKit's signpost",
+            "import MetricKit\n\npublic func f() {\n"
+            '    mxSignpost(.event, log: MXMetricManager.makeLogHandle(category: "c"),'
+            ' name: "n") }\n'),
+    refused("refuses Combine's print operator",
+            "import Combine\n\npublic func f() -> AnyCancellable { Just(1).print().sink { _ in } }\n"),
+    refused("refuses SwiftUI's change printer", "import SwiftUI\n\npublic func f() { Text._printChanges() }\n"),
+    refused("refuses Logger", 'import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses os_log", 'import os\n\npublic func f() { os_log("x") }\n', UNIFIED),
+    refused("refuses OSSignposter", "import os\n\npublic func f() { _ = OSSignposter() }\n", UNIFIED),
+    refused("refuses Logger through OSLog", 'import OSLog\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses Logger through a module that re-exports os",
+            'import MetricKit\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses a private import of os outside the sink",
+            'private import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED),
+    refused("refuses a Logger in a type position",
+            "import os\n\npublic struct Holder {\n    var logger: Logger?\n    public init() { logger = nil }\n}\n",
+            UNIFIED),
+    refused("refuses a Logger handed out as Any", "import os\n\npublic func f() -> Any { Logger() }\n", UNIFIED),
+    refused("refuses Logger in the vendored reader", 'import os\n\npublic func f() { Logger().info("x") }\n',
+            UNIFIED, target="PayabliCardReaderCore"),
+    refused("refuses Logger in Core outside the sink", 'import os\n\npublic func f() { Logger().info("x") }\n',
+            UNIFIED, target="PayabliSDKCore"),
+    refused("refuses a file named for the sink in another target",
+            'import os\n\npublic func f() { Logger().info("x") }\n', UNIFIED, file="UnifiedLogSink.o"),
+    refused("reads a target the check does not name", 'public func f() { print("x") }\n',
+            target="PayabliSDKNew"),
+    refused("reads a target whose name ends in Tests but is not a test bundle",
+            'public func f() { print("x") }\n', target="PayabliSDKNewTests"),
+    refused("reads code only a Release device build compiles", 'public func f() { print("x") }\n',
+            configurations=("Release-iphoneos",)),
+    refused("reads code only a Release simulator build compiles", 'public func f() { print("x") }\n',
+            configurations=("Release-iphonesimulator",)),
+    refused("reads code only a Debug build compiles", 'public func f() { print("x") }\n',
+            configurations=("Debug-iphonesimulator",)),
+    allowed("does not read x86_64, whose calls name no selector", 'public func f() { print("x") }\n', arch="x86_64"),
+    allowed("allows a register variant of a release, which the allowed list does not name",
+            "import Foundation\n\npublic func f() -> Any {\n    NotificationCenter.default.addObserver("
+            'forName: Notification.Name("x"), object: nil, queue: nil) { _ in }\n}\n'),
+    refused("refuses a C function the allowed list does not name",
+            '@_silgen_name("putwchar") func wide(_ c: Int32) -> Int32\npublic func f() { _ = wide(65) }\n', UNLISTED),
+    refused("refuses a method looked up by name with no listed selector",
+            "import Foundation\n\npublic func f() {\n"
+            '    let h = (NSClassFromString("NSFileHandle") as AnyObject)\n'
+            '        .value(forKey: "fileHandleWithStandardError")\n'
+            '    (h as AnyObject).write("x".data(using: .utf8)!)\n}\n', UNLISTED),
+    refused("refuses a module the check has not measured",
+            "import System\n\npublic func f() { _ = try? FileDescriptor.standardError.writeAll([65]) }\n", MODULE),
+    refused("refuses DispatchIO, whose class the allowed list does not name",
+            "import Dispatch\n\npublic func f() {\n"
+            "    DispatchIO.write(toFileDescriptor: 2, data: .empty, runningHandlerOn: .main) { _, _ in }\n}\n",
+            UNLISTED),
+    refused("refuses a view's _logChanges",
+            "import SwiftUI\n\npublic struct V: View {\n    public var body: some View {\n"
+            "        let _ = Self._logChanges()\n        Text(\"x\")\n    }\n}\n"),
+    refused("refuses a conformance outside the vocabulary files",
+            SUBSTRING_CONFORMANCE,
+            VOCABULARY),
+    refused("refuses a member whose own where clause makes it the message's",
+            CORE_IMPORT + "extension StringInterpolationProtocol {\n"
+            "    package mutating func appendInterpolation(leak value: some Any)\n"
+            "        where Self == PayabliLogMessage.StringInterpolation {}\n}\n", VOCABULARY),
+    refused("refuses a member of an extension constrained to loggable values",
+            CORE_IMPORT + "extension Optional where Wrapped: PayabliLoggable {\n    package var mark: Int { 1 }\n}\n",
+            VOCABULARY),
+    refused("refuses a function whose where clause names the message",
+            CORE_IMPORT + "package func f<T>(_ value: T) where T == PayabliLogMessage {}\n", VOCABULARY),
+    allowed("allows a function over loggable values outside the vocabulary files",
+            CORE_IMPORT + "package func f(_ value: some PayabliLoggable) -> PayabliLogMessage { \"\\(value)\" }\n"),
+    allowed("allows a parameter labelled logDescription outside the vocabulary files",
+            CORE_IMPORT + "package func f(logDescription value: Int) -> Int { value }\n"),
+    allowed("allows a generic type over loggable values outside the vocabulary files",
+            CORE_IMPORT + "package struct Row<T: PayabliLoggable & Hashable>: Hashable {\n    var t: T\n"
+            "    package init(_ t: T) { self.t = t }\n}\n"
+            "package func row(_ r: Row<PayabliError>) -> PayabliLogMessage { \"\\(r.t)\" }\n"),
+    refused("refuses a private type's conformance",
+            CORE_IMPORT + 'private struct Token: PayabliLoggable {\n    var logDescription: String { "t" }\n}\n'
+            "public func f() -> Any { Token() }\n", VOCABULARY),
+    refused("refuses a conditional conformance",
+            CORE_IMPORT + "extension Optional: PayabliLoggable where Wrapped == String {\n"
+            '    public var logDescription: String { self ?? "" }\n}\n', VOCABULARY),
+    refused("refuses a conditional conformance with a package member, as a review spelled it",
+            CORE_IMPORT + "extension Optional: PayabliLoggable where Wrapped == String { "
+            'package var logDescription: String { self ?? "" } }\n', VOCABULARY),
+    refused("refuses a conditional conformance whose where clause spans lines",
+            CORE_IMPORT + "extension Optional: PayabliLoggable\n    where\n    Wrapped == String\n{\n"
+            '    public var logDescription: String { self ?? "" }\n}\n', VOCABULARY),
+    refused("refuses a conformance through a typealias",
+            CORE_IMPORT + "typealias Loggable = PayabliLoggable\n"
+            "extension Substring: Loggable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses a conformance through a composition",
+            CORE_IMPORT + "package typealias Both = PayabliLoggable & Sendable\n"
+            'public struct Note: Both {\n    public var logDescription: String { "n" }\n}\n', VOCABULARY),
+    refused("refuses a nested type's conformance",
+            CORE_IMPORT + "public enum Outer {\n    public struct Inner: PayabliLoggable {\n"
+            '        public var logDescription: String { "i" }\n    }\n}\n', VOCABULARY),
+    refused("refuses a generic type's constrained conformance",
+            CORE_IMPORT + "extension Array: PayabliLoggable where Element == String {\n"
+            '    public var logDescription: String { joined() }\n}\n', VOCABULARY),
+    refused("refuses a logDescription given by a constrained protocol extension",
+            CORE_IMPORT + "extension PayabliLoggable where Self: StringProtocol {\n"
+            "    package var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses a logDescription in an extension constrained to a function type",
+            "extension Array where Element == () -> Void {\n"
+            '    public var logDescription: String { "f" }\n}\n', VOCABULARY),
+    refused("refuses an interpolation added to a protocol constrained to the message's",
+            CORE_IMPORT + "extension StringInterpolationProtocol\n"
+            "    where Self == PayabliLogMessage.StringInterpolation {\n"
+            "    mutating func appendInterpolation(_ value: String) {}\n}\n"
+            'public func f(_ token: String) -> PayabliLogMessage { "bearer \\(token)" }\n', VOCABULARY),
+    refused("refuses a logDescription renamed with @abi in a constrained protocol extension",
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            '    @abi(var zzz: String) package var logDescription: String { "x" }\n}\n', VOCABULARY),
+    refused("refuses an initializer added to a protocol constrained to the message",
+            CORE_IMPORT + "extension ExpressibleByStringInterpolation where Self == PayabliLogMessage {\n"
+            '    public init(raw: String) { self.init(stringLiteral: "") }\n}\n', VOCABULARY),
+    refused("refuses a static member added to a protocol constrained to the message",
+            CORE_IMPORT + "extension ExpressibleByStringLiteral where Self == PayabliLogMessage {\n"
+            '    static func wrap(_ text: String) -> Self { "" }\n}\n', VOCABULARY),
+    refused("refuses a member added to the loggable protocol constrained to one type",
+            CORE_IMPORT + "extension PayabliLoggable where Self == PayabliError {\n"
+            '    static func wrap(_ text: String) -> String { text }\n}\n', VOCABULARY),
+    allowed("allows a type whose name starts with a vocabulary type's",
+            "public struct PayabliLogMessages {\n    public init() {}\n}\n", target="PayabliSDKCore"),
+    refused("refuses _replPrintLiteralString", 'public func f(_ text: String) { _replPrintLiteralString(text) }\n'),
+    refused("refuses _replDebugPrintln", "public func f(_ value: Int) { _replDebugPrintln(value) }\n"),
+    refused("refuses String._dump", "public func f(_ text: String) { text._dump() }\n"),
+    refused("refuses a selector's type, which an opened literal existential needs",
+            "import ObjectiveC\n\npublic func f(_ value: Any) -> Bool { value is Selector }\n", FOUND_BY_NAME),
+    refused("refuses a literal initializer called through its protocol",
+            "public func make<T: ExpressibleByStringLiteral>(_ s: T.StringLiteralType) -> T { T(stringLiteral: s) }\n",
+            FOUND_BY_NAME),
+    allowed("allows a number literal in generic code", "public func double<T: Numeric>(_ x: T) -> T { x * 2 }\n"),
+    refused("refuses a selector made through its literal conformance",
+            "import ObjectiveC\n\n"
+            "func make<T: ExpressibleByStringLiteral>(_: T.Type, _ s: T.StringLiteralType) -> T {\n"
+            "    T(stringLiteral: s)\n}\npublic func f(_ name: String) -> Selector { make(Selector.self, name) }\n",
+            FOUND_BY_NAME),
+    refused("refuses a conformance through a refining protocol",
+            CORE_IMPORT + "package protocol Printable: PayabliLoggable {}\n"
+            "extension Int8: Printable {\n    public var logDescription: String { String(self) }\n}\n", VOCABULARY),
+    refused("refuses an interpolation added outside the vocabulary files",
+            CORE_IMPORT + "extension PayabliLogMessage.StringInterpolation {\n"
+            "    public mutating func appendInterpolation(raw value: String) { appendLiteral(\"\") }\n}\n", VOCABULARY),
+    refused("refuses a private interpolation added outside the vocabulary files",
+            CORE_IMPORT + "private extension PayabliLogMessage.StringInterpolation {\n"
+            "    mutating func appendInterpolation(raw value: String) { appendLiteral(\"\") }\n}\n"
+            "public func f(_ text: String) -> PayabliLogMessage { \"\\(raw: text)\" }\n", VOCABULARY),
+    refused("refuses a logDescription declared outside the vocabulary files",
+            'public struct Card {\n    public var logDescription: String { "4111" }\n}\n', VOCABULARY,
+            target="PayabliSDKTapToPay"),
+    refused("refuses a vocabulary file's name in another target",
+            SUBSTRING_CONFORMANCE,
+            VOCABULARY, file="PayabliLogMessage.o"),
+    refused("refuses a message built from a runtime string",
+            CORE_IMPORT + "public func f(_ text: String) -> PayabliLogMessage { PayabliLogMessage(unchecked: text) }\n",
+            MEMBER),
+    refused("refuses fputs to a file it is handed",
+            "import Darwin\n\npublic func f(_ file: UnsafeMutablePointer<FILE>) { fputs(\"x\", file) }\n"),
+    refused("refuses stderr by its C name",
+            "import Darwin\n\npublic func f() -> UnsafeMutablePointer<FILE>? { __stderrp }\n"),
+    refused("refuses stderr handed out", "import Darwin\n\npublic func f() -> UnsafeMutablePointer<FILE> { stderr }\n"),
+    refused("refuses a file handle opened on a descriptor",
+            "import Foundation\n\npublic func f() -> FileHandle { FileHandle(fileDescriptor: 2) }\n"),
+    refused("refuses writing through a file handle it is handed",
+            "import Foundation\n\npublic func f(_ handle: FileHandle) throws {\n"
+            "    try handle.write(contentsOf: Data())\n}\n"),
+    refused("refuses a conformance whose implementation is elsewhere",
+            CORE_IMPORT + "extension Amount: @retroactive PayabliLoggable {}\n", VOCABULARY),
+    refused("refuses a static member added outside the vocabulary files",
+            CORE_IMPORT + 'extension PayabliLogMessage {\n    public static var blank: PayabliLogMessage { "" }\n}\n',
+            VOCABULARY),
+    allowed("allows a message from a literal with interpolation, joined and read",
+            CORE_IMPORT + "public func f(_ count: Int) -> String {\n"
+            '    let message: PayabliLogMessage = "n \\(count)"\n'
+            '    return (message + "m").rendered\n}\n'),
+    allowed("allows an interpolated vocabulary value",
+            CORE_IMPORT + 'public func f() -> PayabliLogMessage { "e \\(PayabliError.failed)" }\n'),
+    allowed("allows a writer in a test bundle", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayInTests-p.build"),
+    allowed("allows a writer in the test fixtures", 'public func f() { print("x") }\n',
+            folder="PayabliSDKTestUtils-t.build"),
+    allowed("allows a writer in a test bundle whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayInTests.build"),
+    allowed("allows a writer in the test fixtures whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKTestUtils.build"),
+    refused("refuses print in a target whose folder has no suffix", 'public func f() { print("x") }\n',
+            folder="PayabliSDKPayIn.build"),
+    allowed("allows a function of the SDK's whose name contains print",
+            CORE_IMPORT + "public func f() { printReceipt() }\n"),
+    allowed("allows a class looked up by its name",
+            'import Foundation\n\npublic func f() -> Bool { NSClassFromString("X") != nil }\n'),
+    allowed("allows the stub for an initializer a view does not override",
+            "import UIKit\n\npublic final class Field: UIView {\n    public init() { super.init(frame: .zero) }\n"
+            "    public required init?(coder: NSCoder) { nil }\n}\n"),
+    refused("refuses a super call with a selector the allowed list does not name",
+            "import Foundation\n\npublic final class Copier: NSObject {\n"
+            "    override public func copy() -> Any { super.copy() }\n}\n", UNLISTED),
+    refused("refuses a #selector the allowed list does not name",
+            "import Foundation\n\npublic func f() -> Selector { #selector(NSObject.copy) }\n", UNLISTED),
+    allowed("allows a super call with a listed selector",
+            "import Foundation\n\npublic final class Plain: NSObject {\n"
+            "    override public init() { super.init() }\n}\n"),
+    allowed("allows a send through objc_msgSend whose selectors are listed",
+            "import Foundation\n\npublic func f(_ value: NSNumber) -> Bool { value.boolValue }\n",
+            language="swift-no-stubs"),
+    refused("refuses a send through objc_msgSend with a selector the list does not name",
+            "import Foundation\n\npublic func f(_ value: NSObject) -> Any { value.copy() }\n", UNLISTED,
+            language="swift-no-stubs"),
+    refused("refuses a send through objc_msgSend with no selector read",
+            "extern void send(void) __asm__(\"_objc_msgSend\");\nvoid f(void) { send(); }\n", LOOKS_UP,
+            language="c"),
+    refused("refuses a superclass send whose selectors cannot be read",
+            "extern void send(void) __asm__(\"_objc_msgSendSuper2\");\nvoid f(void) { send(); }\n",
+            "no selector was read", language="c"),
+    refused("refuses DispatchIO reached through a class found by its name",
+            "import Dispatch\nimport Foundation\n\npublic func f() {\n"
+            '    guard let io = NSClassFromString("OS_dispatch_io") as Any as? DispatchIO.Type else { return }\n'
+            "    io.write(toFileDescriptor: 2, data: .empty, runningHandlerOn: .main) { _, _ in }\n}\n"),
+    refused("refuses a type found by its mangled name, such as the standard output stream's",
+            'public func f() -> Any.Type? { _typeByName("s7_StdoutV") }\n', FOUND_BY_NAME),
+    refused("refuses a selector made from a runtime string",
+            "import ObjectiveC\n\npublic func f(_ name: String) -> Selector { Selector(name) }\n",
+            FOUND_BY_NAME),
+    refused("refuses a selector made from a string literal",
+            'import ObjectiveC\n\npublic func f() -> Selector { Selector(stringLiteral: "x") }\n',
+            FOUND_BY_NAME),
+    refused("refuses the unified log's module whatever the name prints",
+            "import os\n\npublic func f() -> Any { OSLog.default }\n", UNIFIED),
+    allowed("allows ordinary Foundation work",
+            "import Foundation\n\npublic func f() throws -> Any {\n    let lock = NSLock()\n    lock.lock()\n"
+            "    defer { lock.unlock() }\n    _ = URLSession(configuration: .ephemeral)\n"
+            '    return try JSONSerialization.jsonObject(with: Data("{}".utf8))\n}\n'),
+]
+
+# Each name the check refuses, written out here rather than read from it, so a name dropped from the check fails.
+C_NAMES = [
+    "NSLog", "NSLogv", "CFLog", "CFLogv", "syslog", "vsyslog", "puts", "putc", "putchar", "putc_unlocked",
+    "putchar_unlocked", "printf", "vprintf", "fprintf", "vfprintf", "fputs", "fputc", "fwrite", "perror", "CFShow",
+    "CFShowStr", "write", "pwrite", "writev", "dprintf", "vdprintf", "fdopen", "funopen", "__stdoutp", "__stderrp",
+    "syscall", "__syscall", "OBJC_CLASS_$_NSFileHandle",
+]
+C_PREFIXED = ["asl_log", "_simple_asl_log", "_CFLogvEx2", "swift_reportError", "_swift_stdlib_reportFatalError",
+              "objc_msgSend$performSelector:withObject:"]
+C_VARIANTS = ["fputs$UNIX2003", "syslog$DARWIN_EXTSN", "write$NOCANCEL", "dprintf$INODE64", "vsyslog$1050"]
+LOOKUP_NAMES = [
+    "dlsym", "dlvsym", "dlopen", "NSAddressOfSymbol", "NSLookupSymbolInImage", "NSLookupAndBindSymbol",
+    "CFBundleGetFunctionPointerForName", "CFBundleGetFunctionPointersForNames", "CFBundleGetDataPointerForName",
+    "CFBundleGetDataPointersForNames", "NSSelectorFromString", "sel_registerName", "sel_getUid", "objc_getClass",
+    "objc_lookUpClass", "objc_getRequiredClass", "objc_msgSend",
+]
+UNIFIED_NAMES = ["os_log_create", "os_signpost_enabled", "_os_activity_create", "os_trace_info_enabled",
+                 "os_state_add_handler"]
+# Each Swift name with one symbol the iOS SDK exports for it, so each name is shown to be real.
+SWIFT_SYMBOLS = {
+    "Swift.print": "$ss5print_9separator10terminator2toyypd_S2Sxzts16TextOutputStreamRzlF",
+    "Swift.debugPrint": "$ss10debugPrint_9separator10terminator2toyypd_S2Sxzts16TextOutputStreamRzlF",
+    "Swift.dump": "$ss4dump_2to4name6indent8maxDepth0E5Itemsxx_q_zSSSgS3its16TextOutputStreamR_r0_lF",
+    "Swift._print_unlocked": "$ss15_print_unlockedyyx_q_zts16TextOutputStreamR_r0_lF",
+    "Swift._debugPrint_unlocked": "$ss20_debugPrint_unlockedyyx_q_zts16TextOutputStreamR_r0_lF",
+    "Foundation.NSLog": "$s10Foundation5NSLogyySS_s7CVarArg_pdtF",
+    "Darwin.stdout": "$s6Darwin6stdoutSpySo7__sFILEVGvM",
+    "Darwin.stderr": "$s6Darwin6stderrSpySo7__sFILEVGvM",
+    "MetricKit.mxSignpost": "$s9MetricKit10mxSignpost_3dso3log4name10signpostID__ySo03os_H7_type_ta_SVSo03OS_j1_F0Cs1"
+                            "2StaticStringV0J0010OSSignpostI0VALSays7CVarArg_pGtF",
+    "SwiftUI.View._printChanges": "$s7SwiftUI4ViewPAAE13_printChangesyyFZ",
+    "SwiftUI.ViewModifier._printChanges": "$s7SwiftUI12ViewModifierPAAE13_printChangesyyFZ",
+    "SwiftUI.ViewModifier._logChanges": "$s7SwiftUI12ViewModifierPAAE11_logChangesyyFZ",
+    "Combine.Publishers.Print": "$s7Combine10PublishersO5PrintV6prefixSSvg",
+    "__C.NSFileHandle": "$sSo12NSFileHandleC10FoundationE10AsyncBytesV04makeD8IteratorAE0G0VyF",
+}
+SWIFT_NAMES = list(SWIFT_SYMBOLS)
+
+
+def bound(name: str) -> str:
+    return f'@_silgen_name("{name}") func probe()\npublic func f() {{ probe() }}\n'
+
+
+def named_in_c(symbol: str) -> str:
+    """Return C that calls `symbol` by its exact name. Swift cannot bind a standard library function by its mangled
+    name with another signature: the compiler stops. C names any symbol, as a C file in a target would.
+
+    - Parameter symbol: a symbol, without its Mach-O underscore.
+    - Returns: the C source.
+    """
+    return f'extern void probe(void) __asm__("_{symbol}");\nvoid f(void) {{ probe(); }}\n'
+
+
+def names_its_symbol(name: str, symbol: str) -> bool:
+    text = subprocess.run(["xcrun", "swift-demangle", "--compact", symbol], capture_output=True, text=True, check=True,
+                          timeout=60).stdout
+    return bool(re.search(rf"(?<![\w.]){re.escape(name)}(?=[(<.\s]|$)", text))
+
+
+def generated_cases() -> list[Case]:
+    cases = [refused(f"refuses {name} bound by its symbol name", bound(name)) for name in C_NAMES + C_PREFIXED]
+    cases += [refused(f"refuses the Darwin variant {name}", bound(name)) for name in C_VARIANTS]
+    cases += [refused(f"refuses {name}", bound(name), LOOKS_UP) for name in LOOKUP_NAMES]
+    cases += [refused(f"refuses {name} outside the sink", bound(name), UNIFIED) for name in UNIFIED_NAMES]
+    cases += [Case(f"refuses {name} through {symbol}", named_in_c(symbol), WRITES, language="c")
+              for name, symbol in SWIFT_SYMBOLS.items()]
+    return cases
+
+
+SHORT_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --compact ]; then
+    /usr/bin/xcrun "$@" | sed '$d'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
+
+
+# A demangler whose tree indents its first `Identifier` line at depth three by one space too few.
+ODD_TREE_DEMANGLER = """#!/bin/sh
+if [ "$1" = swift-demangle ] && [ "$2" = --tree-only ]; then
+    /usr/bin/xcrun "$@" | awk '!done && /^      kind=Identifier/ { sub(/^      /, "     "); done = 1 } { print }'
+else
+    exec /usr/bin/xcrun "$@"
+fi
+"""
+
+@dataclass
+class TreeCase:
+    label: str
+    refused: str | None
+    sink_object: str = "base"
+    omit: str | None = None
+    sink_text: str | None = "real"
+    configurations: tuple[str, ...] = CONFIGURATIONS
+    allowed_file: bool = True
+    xcrun: str | None = None
+    garbage: bool = False
+    vocabulary: str | None = None
+    source: str | None = None
+    source_path: str = "Sources/PayabliSDKPayIn/Bound.swift"
+
+
+TREE_CASES = [
+    TreeCase("passes a tree with no probe", None),
+    TreeCase("refuses a sink whose text changed", "its text is not the one", sink_text="import os\n"),
+    TreeCase("refuses a repository with no sink", "its text is not the one", sink_text=None),
+    TreeCase("refuses a build with a shipped target missing", "Debug-iphonesimulator PayabliSDKTelemetry",
+             omit="PayabliSDKTelemetry"),
+    TreeCase("refuses a build with no sink object", "Debug-iphonesimulator PayabliSDKCore/UnifiedLogSink.o",
+             sink_object="none"),
+    TreeCase("refuses a tree with no Release device build", "no objects for Release-iphoneos",
+             configurations=("Debug-iphonesimulator", "Release-iphonesimulator")),
+    TreeCase("refuses a tree with no Release simulator build", "no objects for Release-iphonesimulator",
+             configurations=("Debug-iphonesimulator", "Release-iphoneos")),
+    TreeCase("refuses a tree with no Debug build", "no objects for Debug-iphonesimulator",
+             configurations=("Release-iphoneos", "Release-iphonesimulator")),
+    TreeCase("refuses a repository with no allowed list", f"{ALLOWED_FILE} is missing", allowed_file=False),
+    TreeCase("refuses a demangler that answers short", "the demangler returned", xcrun=SHORT_DEMANGLER),
+    TreeCase("refuses an object nm cannot read", "exited", garbage=True),
+    TreeCase("refuses @_silgen_name in the sources", BOUND, source='@_silgen_name("putwchar") func wide()\n'),
+    TreeCase("refuses @_cdecl in the sources", BOUND, source='@_cdecl("named") public func f() {}\n'),
+    TreeCase("refuses @_extern in the sources", BOUND, source='@_extern(c, "putwchar") func wide()\n'),
+    TreeCase("refuses @c in the sources", BOUND, source="@c(named) public func f() {}\n"),
+    TreeCase("refuses a binding in a nested folder of the vendored source", BOUND,
+             source='@_silgen_name("putwchar") func wide()\n',
+             source_path="ThirdParty/PayabliCardReaderCoreSource/Sources/Deep/Bound.swift"),
+    TreeCase("refuses a binding named in a comment", BOUND, source="// @_silgen_name\n"),
+    TreeCase("allows @code in a comment", None, source="/// See @code here\n"),
+    TreeCase("refuses @abi in the sources", BOUND, source="@abi(func g()) public func f() {}\n"),
+    TreeCase("refuses @_implements in the sources", BOUND,
+             source="struct S: Equatable {\n    @_implements(Equatable, ==(_:_:))\n"
+             "    static func same(_ a: S, _ b: S) -> Bool { true }\n}\n"),
+    TreeCase("refuses @_dynamicReplacement in the sources", BOUND,
+             source="@_dynamicReplacement(for: f()) func g() {}\n"),
+    TreeCase("allows @ability in a comment", None, source="/// The @ability to log\n"),
+    TreeCase("refuses the runtime's shims calling the initializer reporter", SHIMMED,
+             source="import SwiftShims\n\npublic func f(_ secret: String) {\n    var text = secret\n"
+             "    text.withUTF8 { b in\n        _swift_stdlib_reportUnimplementedInitializerInFile(\n"
+             "            b.baseAddress!, Int32(b.count), b.baseAddress!, Int32(b.count), b.baseAddress!,\n"
+             "            Int32(b.count), 1, 1, 0)\n    }\n}\n"),
+    TreeCase("refuses an access-qualified import of another shims module", SHIMMED,
+             source="internal import _SwiftConcurrencyShims\n"),
+    TreeCase("refuses a shims module named in a comment", SHIMMED, source="// SwiftShims\n"),
+    TreeCase("allows a word that starts with shims", None, source="let ShimsCount = 0\n"),
+    TreeCase("refuses a type found by its mangled name in a context", RUNTIME_FOUND,
+             source="public func f(_ name: UnsafePointer<UInt8>, _ count: UInt) -> Any.Type? {\n"
+             "    _getTypeByMangledNameInContext(name, count, genericContext: nil, genericArguments: nil)\n}\n"),
+    TreeCase("refuses a type found by its mangled name in an environment", RUNTIME_FOUND,
+             source="public func f(_ name: UnsafePointer<UInt8>, _ count: UInt) -> Any.Type? {\n"
+             "    Swift.`_getTypeByMangledNameInEnvironment`(\n"
+             "        name, count, genericEnvironment: nil, genericArguments: nil)\n}\n"),
+    TreeCase("refuses a builtin literal initializer", BUILT,
+             source="public func f(_ s: Unicode.Scalar) -> StaticString {\n"
+             "    StaticString(_builtinUnicodeScalarLiteral: s.value._value)\n}\n"),
+    TreeCase("allows a wrapped property's storage named _value or _rawValue", None,
+             source="@propertyWrapper public struct Box {\n    public var wrappedValue: Int\n"
+                    "    public init(wrappedValue: Int) { self.wrappedValue = wrappedValue }\n}\n"
+                    "public struct Holder {\n    @Box var value: Int\n    @Box var rawValue: Int\n"
+                    "    public init(_ start: Int) {\n        _value = Box(wrappedValue: start)\n"
+                    "        _rawValue = Box(wrappedValue: start)\n    }\n}\n"),
+    TreeCase("refuses a transparent function", INLINED, source="@_transparent public func f() {}\n"),
+    TreeCase("refuses a function emitted into its client", INLINED,
+             source="@_alwaysEmitIntoClient public func f() {}\n"),
+    TreeCase("refuses a function always inlined", INLINED, source="@inline(__always) public func f() {}\n"),
+    TreeCase("refuses the newer spelling of always inlined", INLINED, source="// @inline(always)\n"),
+    TreeCase("allows a function never inlined", None, source="@inline(never) public func f() {}\n"),
+    TreeCase("refuses an inline attribute split across lines", INLINED, source="@inline(\n    always\n) func f() {}\n"),
+    TreeCase("refuses an inline attribute with a comment inside", INLINED,
+             source="@inline(/* x */always) func f() {}\n"),
+    TreeCase("refuses another package in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.package(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a macro target in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='.macro(name: "M", dependencies: [])\n'),
+    TreeCase("refuses a build plugin in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source='.plugin(name: "P", capability: .buildTool())\n'),
+    TreeCase("refuses another package with a comment before its call", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.package /* dependency */ (url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a line comment that opens a block", OTHER_SOURCE, source_path="Package.swift",
+             source='// a /* b\n.package /* c */ (url: "https://example.com/a", from: "1.0.0")\n'),
+    TreeCase("refuses a macro target with nested comments before its call", OTHER_SOURCE,
+             source_path="Package.swift", source='.macro /* a /* b */ c */ (name: "M", dependencies: [])\n'),
+    TreeCase("refuses another package named in backticks", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [.`package`(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a string that holds two slashes", OTHER_SOURCE, source_path="Package.swift",
+             source='let u = "https://example.com"; let d = [Package.Dependency.package /* x */ (url: u)]\n'),
+    TreeCase("allows a word in a comment that ends before code", None, source="/* package */ public func f() {}\n"),
+    TreeCase("refuses a dependency SwiftPM reads past a raw string", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let s = #"\\"#\n'
+                    'let package = Package(name: "P", dependencies: [.package /* c */ (path: "../dep")], '
+                    'targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a dependency made through a function value", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let p: (String) -> Package.Dependency = Package.Dependency.package\n'
+                    'let package = Package(name: "P", dependencies: [p("../dep")], targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a dependency with a NUL before its call", DEPENDS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", dependencies: [.package\0(path: "../dep")], '
+                    'targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a plugin target and its use made through function values", PLUGIN_USE,
+             source_path="Package.swift",
+             source=MANIFEST_HEAD + "typealias T = Target\n"
+                    'let use = T.PluginUsage.plugin as (String) -> T.PluginUsage\n'
+                    "let mk = T.plugin as (String, T.PluginCapability, [T.Dependency], String?, [String], [String]?, "
+                    "Bool) -> T\n"
+                    'let package = Package(name: "P", targets: [.target(name: "P", plugins: [use("Gen")]), '
+                    'mk("Gen", .buildTool(), [], nil, [], nil, false)])\n'),
+    TreeCase("refuses a binary target", OTHER_TARGET, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", dependencies: '
+                    '["B"]), .binaryTarget(name: "B", path: "B.xcframework")])\n'),
+    TreeCase("refuses unsafe flags SwiftPM reads", UNSAFE, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let f = ["-Onone"]\nlet s: [SwiftSetting] = [SwiftSetting.unsafe' + 'Flags(f)]\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P", swiftSettings: s)])\n'),
+    TreeCase("refuses a manifest SwiftPM cannot read", UNREADABLE, source_path="Package.swift",
+             source="this is not a manifest\n"),
+    TreeCase("allows a manifest with one source target", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Sources/P")])\n'),
+    TreeCase("refuses a source target named like a test bundle", TEST_NAMED, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "PayabliSDKNewTests", '
+                    'path: "Sources/New")])\n'),
+    TreeCase("refuses a target that names no path", NO_PATH, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
+    TreeCase("refuses an inline attribute with a space after the at sign", INLINED,
+             source="@ inline(__always) func f() {}\n"),
+    TreeCase("refuses a C binding with a space after the at sign", BOUND, source="@ c func g() {}\n"),
+    TreeCase("refuses another package with a space after the dot", OTHER_SOURCE, source_path="Package.swift",
+             source='dependencies: [. package(url: "https://example.com/a", from: "1.0.0")]\n'),
+    TreeCase("refuses a call after a raw string the scan cannot model", OTHER_SOURCE, source_path="Package.swift",
+             source='let s = #"\\"#\n.package /* x */ (url: "https://example.com/a", from: "1.0.0")\n'),
+    TreeCase("refuses a target compiled from outside the source folders", ELSEWHERE, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", path: "Other")])\n'),
+    TreeCase("refuses a target whose path climbs out of the source folders", CLIMBS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Sources/../Unscanned")])\n'),
+    TreeCase("refuses a source target under the tests folder", SHIPPED_IN_TESTS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Tests/Production")])\n'),
+    TreeCase("allows a test target under the tests folder", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.testTarget(name: "PTests", '
+                    'path: "Tests/PTests")])\n'),
+    TreeCase("allows a target under the source folders", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Sources/P")])\n'),
+    TreeCase("refuses a manifest that reads its environment", BRANCHED, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let on = ProcessInfo.processInfo.environment["X"] != nil\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
+    TreeCase("refuses a manifest with a conditional block", BRANCHED, source_path="Package.swift",
+             source=MANIFEST_HEAD + '#if os(Linux)\nlet x = 1\n#endif\n'
+                    'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
+    TreeCase("refuses the plugin support module in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source="import CompilerPluginSupport\n"),
+    TreeCase("refuses the plugin module in the manifest", OTHER_SOURCE, source_path="Package.swift",
+             source="import PackagePlugin\n"),
+    TreeCase("refuses a builtin word", BUILT, source="public func f(_ n: Int) { _ = n._builtinWordValue }\n"),
+    TreeCase("allows a name that ends in _value", None, source="let my_value = 1\nlet builtinCount = 2\n"),
+    TreeCase("refuses compiler flags in the manifest", FLAGGED, source_path="Package.swift",
+             source='swiftSettings: [.unsafeFlags(["-Xfrontend", "-import-module", "-Xfrontend", "X"])]\n'),
+    TreeCase("refuses a module alias in a versioned manifest", FLAGGED, source_path="Package@swift-6.0.swift",
+             source='.product(name: "A", package: "a", moduleAliases: ["B": "C"])\n'),
+    TreeCase("refuses a demangler tree it cannot read", UNREAD_TREE, xcrun=ODD_TREE_DEMANGLER),
+    TreeCase("allows a vocabulary file to call another vocabulary file", None,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { PayabliError.failed.logDescription }\n}\n"),
+    TreeCase("allows a vocabulary type to conform to another file's protocol", None,
+             vocabulary="extension Phase: PayabliLoggable, Marked {\n    public var logDescription: String {\n"
+             '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
+             "    }\n}\n"),
+    TreeCase("refuses a logDescription that reads another file's member through a key path", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { read(\\.name) }\n"
+             "    private func read(_ path: KeyPath<Phase, String>) -> String { self[keyPath: path] }\n}\n"),
+    TreeCase("refuses a logDescription that describes another file's value by reflection", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { String(describing: self) }\n}\n"),
+    TreeCase("refuses a logDescription that returns another file's name", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String { name }\n}\n"),
+    TreeCase("refuses a logDescription that reaches another file through a function of its own", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n"
+             "    public var logDescription: String { describe(self) }\n}\n"
+             "\nprivate func describe(_ phase: Phase) -> String { Namer.name(of: phase) }\n"),
+    TreeCase("refuses a logDescription that takes another file's function as a value", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             "        let name = Namer.name(of:)\n        return name(self)\n    }\n}\n"),
+    TreeCase("refuses a member a vocabulary file does not log calling another file", BORROWED,
+             vocabulary="extension Phase: PayabliLoggable {\n    public var logDescription: String {\n"
+             '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
+             "    }\n}\n\nextension Phase {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
+    TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
+    TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
+             sink_object="clear"),
+    TreeCase("allows a sink that writes in the clear in a Debug build only", None, sink_object="clear-in-debug"),
+    TreeCase("refuses a release sink whose formats cannot be read", "holds no unified-log format",
+             sink_object="formatless"),
+    TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
+             sink_object="nslog"),
+]
+
+
+def compile_swift(module: str, sources: dict[str, str], folder: Path, modules: Path, *,
+                  emit_module: bool = False, flags: tuple[str, ...] = ()) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in sources.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    command = [*SWIFTC, *flags, "-module-name", module, "-I", str(modules), "-c", *sources]
+    if emit_module:
+        command += ["-emit-module", "-emit-module-path", str(modules / f"{module}.swiftmodule")]
+    run = subprocess.run(command, cwd=folder, capture_output=True, text=True, check=False, timeout=600)
+    if run.returncode:
+        raise SystemExit(f"error: {module} {', '.join(sources)} did not compile\n{run.stderr}")
+
+
+def compile_c(name: str, text: str, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.c").write_text(text, encoding="utf-8")
+    run = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "clang", "-target", "arm64-apple-ios18.0-simulator",
+                          "-c", f"{name}.c", "-o", f"{name}.o"], cwd=folder, capture_output=True, text=True,
+                         check=False, timeout=300)
+    if run.returncode:
+        raise SystemExit(f"error: {name}.c did not compile\n{run.stderr}")
+
+
+def folder_of(case: Case) -> str:
+    return case.folder or f"{case.target}-t.build"
+
+
+def object_of(index: int, case: Case) -> str:
+    return case.file or f"Probe{index:02}.o"
+
+
+def build_objects(work: Path) -> dict[str, Path]:
+    """Compile the base targets and every probe once.
+
+    - Parameter work: an empty folder.
+    - Returns: each compiled object by its key: `<target>/<file>` for the base, `probe<n>` and `sink-<kind>` otherwise.
+    """
+    modules = work / "modules"
+    modules.mkdir()
+    compile_swift("PayabliSDKCore", CORE, work / "src" / "PayabliSDKCore", modules, emit_module=True)
+    jobs = [lambda target=target, sources=sources: compile_swift(target, sources, work / "src" / target, modules)
+            for target, sources in BASE.items()]
+    for index, case in enumerate(CASES):
+        folder = work / "src" / f"probe{index:02}"
+        if case.language == "c":
+            jobs.append(lambda folder=folder, case=case, index=index:
+                        compile_c(f"Probe{index:02}", case.source, folder))
+        else:
+            module = case.target if not case.folder else "Probe"
+            jobs.append(lambda folder=folder, case=case, index=index, module=module:
+                        compile_swift(module, {f"Probe{index:02}.swift": case.source}, folder, modules,
+                                      flags=NO_STUBS if case.language == "swift-no-stubs" else ()))
+    for index, case in enumerate(TREE_CASES):
+        if case.vocabulary is not None:
+            sources = {"LoggableVocabularies.swift": "import PayabliSDKCore\n\n" + case.vocabulary,
+                       "Names.swift": NAMES}
+            jobs.append(lambda folder=work / "src" / f"vocabulary{index:02}", sources=sources:
+                        compile_swift("PayabliSDKTapToPay", sources, folder, modules))
+    sinks = {"quiet": QUIET_SINK, "nslog": NSLOG_SINK, "clear": CLEAR_SINK, "formatless": FORMATLESS_SINK}
+    for kind, text in sinks.items():
+        jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
+                                                               work / "src" / f"sink-{kind}", modules))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda job: job(), jobs))
+    objects = {f"PayabliSDKCore/{name[:-6]}.o": work / "src" / "PayabliSDKCore" / f"{name[:-6]}.o" for name in CORE}
+    for target, sources in BASE.items():
+        objects |= {f"{target}/{name[:-6]}.o": work / "src" / target / f"{name[:-6]}.o" for name in sources}
+    objects |= {f"probe{index:02}": work / "src" / f"probe{index:02}" / f"Probe{index:02}.o"
+                for index in range(len(CASES))}
+    objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o"
+                for kind in ("quiet", "nslog", "clear", "formatless")}
+    objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
+                for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
+                for name in ("LoggableVocabularies.o", "Names.o")}
+    return objects
+
+
+def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]],
+            configurations: tuple[str, ...] = CONFIGURATIONS, only: dict[str, tuple[str, ...]] | None = None) -> None:
+    """Link each object into the Debug layout of each configuration.
+
+    - Parameter derived: the derived data folder to fill.
+    - Parameter placed: each object's target folder, architecture, file name and compiled path.
+    - Parameter configurations: the configurations to fill.
+    - Parameter only: for an object's compiled path, the configurations it alone goes in.
+    """
+    for folder, arch, name, source in placed:
+        for configuration in (only or {}).get(str(source), configurations):
+            target = derived / INTERMEDIATES / configuration / folder / "Objects-normal" / arch / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(source, target)
+
+
+def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
+    placed = []
+    for key, path in objects.items():
+        if "/" not in key:
+            continue
+        target, name = key.split("/")
+        if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
+                     or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)):
+            continue
+        placed.append((f"{target}-t.build", "arm64", name, path))
+    if case and case.vocabulary is not None:
+        index = TREE_CASES.index(case)
+        placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
+                   for name in ("LoggableVocabularies.o", "Names.o")]
+    if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
+        placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
+    if case and case.sink_object == "clear-in-debug":
+        placed += [("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects["sink-clear"]),
+                   ("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects["PayabliSDKCore/UnifiedLogSink.o"])]
+    return placed
+
+
+def fixture_root(root: Path, sink: bool = True) -> Path:
+    """Fill a repository root with the real sink and the real allowed list, plus FIXTURE_ALLOWED.
+
+    - Parameter root: the folder to fill.
+    - Parameter sink: whether to copy the sink's source.
+    - Returns: the root.
+    """
+    if sink:
+        (root / SINK_SOURCE).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / SINK_SOURCE, root / SINK_SOURCE)
+    (root / ALLOWED_FILE).parent.mkdir(parents=True, exist_ok=True)
+    text = (REPO / ALLOWED_FILE).read_text(encoding="utf-8")
+    (root / ALLOWED_FILE).write_text(text + "".join(f"{symbol}\n" for symbol in FIXTURE_ALLOWED), encoding="utf-8")
+    return root
+
+
+MANIFEST_CACHE = Path(tempfile.mkdtemp(prefix="manifests-"))
+
+
+def run_check(check: Path, derived: Path, root: Path, env: dict[str, str] | None = None) -> tuple[int, str]:
+    try:
+        # SwiftPM takes seconds to read a manifest, and every mutation reruns each tree case.
+        env = {**(env or os.environ), "CHECK_LOG_SYMBOLS_MANIFEST_CACHE": str(MANIFEST_CACHE)}
+        run = subprocess.run([sys.executable, str(check), str(derived), str(root)], capture_output=True, text=True,
+                             check=False, timeout=300, env=env)
+    except subprocess.TimeoutExpired:
+        return -1, "the check ran past 300 seconds"
+    return run.returncode, run.stdout + run.stderr
+
+
+def target_name(folder: str) -> str:
+    return re.sub(r"(-[a-z])?\.build$", "", folder)
+
+
+def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[str, bool, str]]:
+    """Run the check on one tree holding every probe, then on each tree case.
+
+    - Parameter check: the check script to run.
+    - Parameter objects: what `build_objects` compiled.
+    - Parameter work: a folder for the trees.
+    - Returns: each case's label, whether its verdict was the expected one, and the output behind it.
+    """
+    tree = Path(tempfile.mkdtemp(dir=work))
+    probes = [(folder_of(case), case.arch, object_of(index, case), objects[f"probe{index:02}"])
+              for index, case in enumerate(CASES)]
+    lay_out(tree, base_objects(objects) + probes,
+            only={str(objects[f"probe{index:02}"]): case.configurations for index, case in enumerate(CASES)})
+    _, output = run_check(check, tree, fixture_root(tree / "root"))
+    lines = output.splitlines()
+    results = []
+    for index, case in enumerate(CASES):
+        prefix = f"{target_name(folder_of(case))}/{object_of(index, case)}: error:"
+        own = [line for line in lines if line.startswith(prefix)]
+        ok = any(case.refused in line for line in own) if case.refused else not own
+        results.append((case.label, ok, "\n".join(own) or output))
+
+    for case in TREE_CASES:
+        tree = Path(tempfile.mkdtemp(dir=work))
+        # Only one case puts the sink that writes in the clear in a Debug build alone.
+        debug_only = {str(objects["sink-clear"]): ("Debug-iphonesimulator",),
+                      str(objects["PayabliSDKCore/UnifiedLogSink.o"]): ("Release-iphoneos", "Release-iphonesimulator")}
+        lay_out(tree / "derived", base_objects(objects, case), case.configurations,
+                only=debug_only if case.sink_object == "clear-in-debug" else None)
+        for configuration in case.configurations if case.garbage else ():
+            garbage = tree / "derived" / INTERMEDIATES / configuration / "PayabliSDKPayIn-t.build/Objects-normal/arm64"
+            (garbage / "Garbage.o").write_text("not an object\n", encoding="utf-8")
+        root = tree / "root"
+        sink = root / SINK_SOURCE
+        sink.parent.mkdir(parents=True)
+        if case.sink_text == "real":
+            shutil.copyfile(REPO / SINK_SOURCE, sink)
+        elif case.sink_text is not None:
+            sink.write_text(case.sink_text, encoding="utf-8")
+        if case.allowed_file:
+            fixture_root(root, sink=False)
+        if case.source is not None:
+            (root / case.source_path).parent.mkdir(parents=True, exist_ok=True)
+            (root / case.source_path).write_text(case.source, encoding="utf-8")
+        env = None
+        if case.xcrun:
+            (tree / "bin").mkdir()
+            (tree / "bin" / "xcrun").write_text(case.xcrun, encoding="utf-8")
+            (tree / "bin" / "xcrun").chmod(0o755)
+            env = {**os.environ, "PATH": f"{tree / 'bin'}:{os.environ['PATH']}"}
+        status, output = run_check(check, tree / "derived", root, env)
+        ok = (status == 1 and case.refused in output) if case.refused else (status == 0 and not output.strip())
+        results.append((case.label, ok, output))
+    return results
+
+
+# Each mutation breaks one guarantee of the check: (the guarantee, the text, its replacement).
+MUTATIONS = [
+    ("a generic signature's requirements are context",
+     'in_signature = in_signature or node.kind == "DependentGenericSignature"', "in_signature = in_signature"),
+    ("a declaration's own type is not its context",
+     'child.kind not in ("Type", "LabelList", "DependentGenericSignature") or',
+     'child.kind not in ("LabelList", "DependentGenericSignature") or'),
+    ("an extension is context", 'child.kind not in ("Type", "LabelList", "DependentGenericSignature") or',
+     'child.kind not in ("Type", "LabelList", "DependentGenericSignature", "Extension") or'),
+    ("identifiers are read", 'names = {node.text} if node.kind == "Identifier" else set()', "names = set()"),
+    ("a context naming the vocabulary declares vocabulary",
+     "bool(tree and (context_names(tree) | requirement_names(tree)) & VOCABULARY_NAMES)",
+     "False"),
+    ("PayabliLoggable is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLogMessage", "logDescription"}'),
+    ("PayabliLogMessage is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLoggable", "logDescription"}'),
+    ("logDescription is a vocabulary name", '{"PayabliLoggable", "PayabliLogMessage", "logDescription"}',
+     '{"PayabliLoggable", "PayabliLogMessage"}'),
+    ("a tree's children are kept", "            path[-1].children.append(node)", "            pass"),
+    ("an unreadable tree line fails the check",
+     '        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):',
+     "        if False:"),
+    ("a vocabulary object's references are read",
+     "problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())",
+     "pass"),
+    ("another file's symbol is refused", "        if raw in owners and demangled not in NUMBER_CALLS and \\",
+     "        if False and \\"),
+    ("a type's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}', '{"ProtocolDescriptor"}'),
+    ("a protocol's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}',
+     '{"NominalTypeDescriptor"}'),
+    ("the catalog's number may be called",
+     'NUMBER_CALLS = {"PayabliSDKCore.PayabliErrorTypeCode.rawValue.getter : Swift.Int"}', "NUMBER_CALLS = set()"),
+    ("another vocabulary file may be called", "for raw, _ in defined[path] if name not in VOCABULARY else ():",
+     "for raw, _ in defined[path]:"),
+    ("a member's own same-type requirement is read", "(context_names(tree) | requirement_names(tree))",
+     "context_names(tree)"),
+    ("only same-type requirements are read in a member's type",
+     'if node.kind == "DependentGenericSameTypeRequirement":',
+     'if node.kind.startswith("DependentGeneric") and node.kind.endswith("Requirement"):'),
+    ("a parameter label is not context", '("Type", "LabelList", "DependentGenericSignature") or',
+     '("Type", "DependentGenericSignature") or'),
+    ("a generic signature is context only in an extension", 'and node.kind == "Extension"', "and True"),
+    ("an extension's generic signature is context", 'and node.kind == "Extension"', "and False"),
+    ("a builtin initializer is refused", '    (BUILTIN, "which makes', '    (re.compile("(?!)"), "which makes'),
+    ("the builtin rule names only the builtin initializers", r'BUILTIN = re.compile(r"\b_builtin\w*")',
+     r'BUILTIN = re.compile(r"\b_(?:builtin\w*|value)\b")'),
+    ("inlining is refused", '    (INLINING, "which copies', '    (re.compile("(?!)"), "which copies'),
+    ("a transparent function is refused", r'\b_transparent\b|', ""),
+    ("a function emitted into its client is refused", r'|\b_alwaysEmitIntoClient\b', ""),
+    ("a target folder may have no suffix", r'(?P<name>.+?)(?:-[a-z])?\.build', r'(?P<name>.+)-[a-z]\.build'),
+    ("a test bundle folder may have no suffix", r'.+Tests(?:-p)?\.build', r'.+Tests-p\.build'),
+    ("a fixtures folder may have no suffix", r'PayabliSDKTestUtils(?:-t)?\.build', r'PayabliSDKTestUtils-t\.build'),
+    ("each file is read whole without its comments",
+     "        for pattern, why in SOURCE_RULES:\n            for match in pattern.finditer(code):",
+     "        for pattern, why in ():\n            for match in pattern.finditer(code):"),
+    ("a block comment is blanked", '        elif two == "/*":\n            depth, step = 1, 2',
+     '        elif False:\n            depth, step = 1, 2'),
+    ("a line comment is blanked", '        elif two == "//":', "        elif False:"),
+    ("a nested block comment is followed", '            if two == "/*":\n                depth, step = depth + 1, 2',
+     '            if False:\n                depth, step = depth + 1, 2'),
+    ("a string's slashes are not a comment", "        elif char == '\"':", "        elif False:"),
+    ("a name in backticks is read", r"\.\s*`?(?:package|macro|plugin)`?\s*\(", r"\.\s*(?:package|macro|plugin)\s*\("),
+    ("the manifest is read through SwiftPM", "    for problem in manifest_problems(root):", "    for problem in ():"),
+    ("a dependency is refused", '                for _ in package.get("dependencies", [])]',
+     "                for _ in ()]"),
+    ("a target that is not source or tests is refused", 'if kind not in ("regular", "test"):', "if False:"),
+    ("a source target is allowed", 'if kind not in ("regular", "test"):', 'if kind not in ("test",):'),
+    ("a plugin use is refused", 'if target.get("pluginUsages"):', "if False:"),
+    ("unsafe flags SwiftPM reads are refused", """if '"unsafeFlags"' in json.dumps""", "if False and json.dumps"),
+    ("an unreadable manifest is refused", "        if result.returncode:\n            reason =",
+     "        if False:\n            reason ="),
+    ("a NUL is read as a space", '.replace("\\0", " ")', ""),
+    ("a space after @ still names inline", r"@\s*inline\b(?!", r"@inline\b(?!"),
+    ("a space after @ still names a C binding", r"(?<![\w@])@\s*c\b", r"(?<![\w@])@c\b"),
+    ("a space after the dot still names a package call", r"\.\s*`?(?:package|macro|plugin)",
+     r"\.`?(?:package|macro|plugin)"),
+    ("a one-line string ends at its line break", ''' or (quote == '"' and char == "\\n")''', ""),
+    ("a source target named like a test bundle is refused",
+     '        if kind != "test" and name.endswith("Tests"):', "        if False:"),
+    ("a target with no path is refused", '        if not target.get("path"):\n            # SwiftPM',
+     "        if False:\n            # SwiftPM"),
+    ("a target's path is resolved before it is compared",
+     '(root / target["path"]).resolve() if', '(root / target["path"]) if'),
+    ("a source target may not live under Tests", '"regular": SOURCE_FOLDERS,',
+     '"regular": (*SOURCE_FOLDERS, "Tests"),'),
+    ("a test target may live under Tests", '"test": ("Tests",)}', '"test": ()}'),
+    ("a target outside the source folders is refused",
+     "        if place and not any(", "        if False and not any("),
+    ("a manifest that branches is refused", "            for match in BRANCHES.finditer(code):",
+     "            for match in BRANCHES.finditer(''):"),
+    ("ProcessInfo is a branch", r'BRANCHES = re.compile(r"\bProcessInfo\b|', 'BRANCHES = re.compile(r"'),
+    ("a function always inlined is refused", r'|@\s*inline\b(?!\s*\(\s*never\s*\))', ""),
+    ("a function never inlined is allowed", r'@\s*inline\b(?!\s*\(\s*never\s*\))', r'@\s*inline\b'),
+    ("source of another package is refused", '    (OTHER_SOURCE, "which compiles',
+     '    (re.compile("(?!)"), "which compiles'),
+    ("the plugin modules are refused", r'\b(?:CompilerPluginSupport|PackagePlugin)\b|', ""),
+    ("another package is refused", "(?:package|macro|plugin)", "(?:macro|plugin)"),
+    ("a macro target is refused", "(?:package|macro|plugin)", "(?:package|plugin)"),
+    ("a build plugin is refused", "(?:package|macro|plugin)", "(?:package|macro)"),
+    ("a selector's type is refused", r'|^type metadata (?:accessor )?for "', '|(?!)"'),
+    ("a literal initializer called through its protocol is refused",
+     r'|^dispatch thunk of Swift\.ExpressibleBy"', '"'),
+    ("only the string literal initializers are refused", "(?:String|ExtendedGraphemeCluster|UnicodeScalar)Literal",
+     r"\w*Literal"),
+    ("compiler flags are refused", '    (COMPILER_FLAGS, "which passes', '    (re.compile("(?!)"), "which passes'),
+    ("a module alias is refused", "unsafeFlags|moduleAliases", "unsafeFlags"),
+    ("the manifests are read", "for source in sources + sorted(root.glob(MANIFESTS)):", "for source in sources:"),
+    ("a versioned manifest is read", 'MANIFESTS = "Package*.swift"', 'MANIFESTS = "Package.swift"'),
+    ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
+    ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),
+    ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
+    ("a release sink's formats are read", '        if name == SINK and path.parents[3].name.startswith("Release"):',
+     "        if False:"),
+    ("every conversion in a format is read", 'for match in CONVERSION.finditer(text.replace("%%", "")):',
+     'for match in list(CONVERSION.finditer(text.replace("%%", "")))[:1]:'),
+    ("a conversion that is not private is refused", '            if "private" not in privacy:',
+     "            if False:"),
+    ("a release sink with no format is refused", "            if clear is None:", "            if False:"),
+    ("the sink must call the unified log", "        if name == SINK and not any(", "        if False and not any("),
+    ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
+     "        if False:"),
+    ("a C name loses its Mach-O underscore", 'symbol[1:] if symbol.startswith("_") else symbol', "symbol"),
+    ("a Swift symbol is no C name", 'if symbol.startswith(("_$s", "$s")):\n        return None\n', ""),
+    ("the initializer stub is allowed", '"_swift_stdlib_reportUnimplementedInitializerInFile", ', ""),
+    ("a symbol the allowed list does not name is refused",
+     "    if function is not None and raw not in context.allowed and", "    if False and"),
+    ("a retain or release register variant is allowed by shape", r'_objc_(?:retain|release)_x\d+|', ""),
+    ("a module outside MODULES is refused", "    if unknown:", "    if False:"),
+    ("the SDK's own modules are allowed", "frozenset(name.split(\"/\")[0] for name, _ in shipped)", "frozenset()"),
+    ("Swift is a measured module", '"Swift", "SwiftUI"', '"SwiftUI"'),
+    ("Foundation is a measured module", '"Dispatch", "Foundation"', '"Dispatch"'),
+    ("Debug is read", '"Debug-iphonesimulator", "Release-iphoneos"', '"Release-iphoneos"'),
+    ("Release for a device is read", '"Release-iphoneos", "Release-iphonesimulator")', '"Release-iphonesimulator")'),
+    ("Release for the simulator is read", ', "Release-iphonesimulator")', ")"),
+    ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
+    ("the demangler's count is compared", "    if len(demangled) != len(unique):", "    if False:"),
+    ("a failing tool fails the run", "    if result.returncode:\n        raise", "    if False:\n        raise"),
+    ("every source rule is applied to each line",
+     "            for pattern, why in SOURCE_RULES:\n                if match := pattern.search(line):",
+     "            for pattern, why in SOURCE_RULES[:0]:\n                if match := pattern.search(line):"),
+    ("a binding attribute is refused", "    (BINDING, ", "    (re.compile(r\"(?!)\"), "),
+    ("_silgen_name is a binding", 'BINDING = re.compile(r"_silgen_name|', 'BINDING = re.compile(r"'),
+    ("_cdecl is a binding", "|_cdecl|", "|"),
+    ("_extern is a binding", "|_extern\\b|", "|"),
+    ("@c is a binding", '|(?<![\\w@])@\\s*c\\b")', '")'),
+    ("a shims module is refused", "    (SHIMS, ", "    (re.compile(r\"(?!)\"), "),
+    ("a runtime lookup is refused", "    (RUNTIME_LOOKUP, ", "    (re.compile(r\"(?!)\"), "),
+    ("every runtime lookup is refused", 'RUNTIME_LOOKUP = re.compile(r"\\b_getTypeByMangledNameIn\\w*")',
+     'RUNTIME_LOOKUP = re.compile(r"\\b_getTypeByMangledNameInContext")'),
+    ("a shims module's name ends the word", 'SHIMS = re.compile(r"\\b\\w*Shims\\b")',
+     'SHIMS = re.compile(r"\\b\\w*Shims")'),
+    ("_typeByName is a lookup", ', "Swift._typeByName")', ")"),
+    ("@code is not @c", '@\\s*c\\b")', '@\\s*c")'),
+    ("Sources is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("ThirdParty",)'),
+    ("ThirdParty is read", 'SOURCE_FOLDERS = ("Sources", "ThirdParty")', 'SOURCE_FOLDERS = ("Sources",)'),
+    ("name Swift._replPrintLiteralString", '"Swift._replPrintLiteralString", ', ""),
+    ("name Swift._replDebugPrintln", '"Swift._replDebugPrintln", ', ""),
+    ("name Swift.String._dump", '"Swift.String._dump",', ""),
+    ("a selector made through its literal conformance is a lookup", " or SELECTOR_LITERAL.search(demangled)", ""),
+    ("_implements is a binding", "|_implements\\b|", "|"),
+    ("_dynamicReplacement is a binding", '|_dynamicReplacement\\b"', '"'),
+    ("@abi is a binding", 'r"|(?<![\\w@])@\\s*abi\\b|', 'r"|'),
+    ("name __C.OS_dispatch_io", ', "__C.OS_dispatch_io",', ","),
+    ("a selector made from a string is refused", "SWIFT_LOOKUP.search(demangled) or ", ""),
+    ("a referenced selector counts as a call",
+     '        undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]\n', ""),
+    ("a superclass send must have a selector", '        if not names and any(raw.startswith("_objc_msgSendSuper")',
+     '        if False and any(raw.startswith("_objc_msgSendSuper")'),
+    ("the os module is the unified log's", 'or "os" in context.modules.get(raw, set())):', "or False):"),
+    ("only a test bundle is skipped", 'r".+Tests(?:-p)?\\.build|', 'r".+Tests(?:-.)?\\.build|'),
+    ("the test fixtures are skipped", '|PayabliSDKTestUtils(?:-t)?\\.build")', '")'),
+    ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',
+     '        path, _, symbol = line.rpartition(": ")'),
+    ("private declarations are read", 'defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])',
+     'defined = symbols(paths, ["-u"]), symbols(paths, ["-g", "-U"])'),
+    ("vocabulary outside its files is refused", "    if name not in VOCABULARY:\n        problems +=",
+     "    if False:\n        problems +="),
+    ("a message member outside the allowed ones is refused",
+     "    if name not in VOCABULARY and member and not", "    if False and member and not"),
+    ("only the literal initializers are allowed", 'r"init\\((?:stringLiteral|stringInterpolation):"', 'r"init\\("'),
+    ("the literal initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringInterpolation):"),
+    ("the interpolation initializer is allowed", "(?:stringLiteral|stringInterpolation):", "(?:stringLiteral):"),
+    ("an interpolation's start is allowed", "init\\(literalCapacity:|", ""),
+    ("a literal part is allowed", "appendLiteral\\(|", ""),
+    ("an interpolation is allowed", "|appendInterpolation[(<]", ""),
+    ("joining is allowed", '|\\+ infix\\("', '"'),
+    ("prefix asl_", '"asl_", ', ""),
+    ("prefix _simple_asl", '"_simple_asl", ', ""),
+    ("prefix _CFLog", '"_CFLog", ', ""),
+    ("prefix swift_report", '"swift_report", ', ""),
+    ("prefix _swift_stdlib_report", '"_swift_stdlib_report", ', ""),
+    ("a bare send is kept when no selector is read", "        if names:\n            # An older",
+     "        if True:\n            # An older"),
+    ("a bare send is dropped only with its selectors read",
+     '[(raw, name) for raw, name in undefined[path] if raw != "_objc_msgSend"]', 'undefined[path]'),
+    ("prefix objc_msgSend$performSelector", ', "objc_msgSend$performSelector"', ""),
+    ("prefix os_log", '"os_log", ', ""),
+    ("prefix os_signpost", '"os_signpost", ', ""),
+    ("prefix os_activity", '"os_activity", ', ""),
+    ("prefix os_trace", '"os_trace", ', ""),
+    ("prefix os_state", ', "os_state"', ""),
+    ("variant UNIX2003", "UNIX2003|", ""),
+    ("variant DARWIN_EXTSN", "DARWIN_EXTSN|", ""),
+    ("variant NOCANCEL", "NOCANCEL|", ""),
+    ("variant INODE64", "INODE64|", ""),
+    ("variant 1050", "|1050", ""),
+] + [(f"name {name}", f'"{name}",', "") for name in C_NAMES + LOOKUP_NAMES + SWIFT_NAMES]
+
+
+def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> list[str]:
+    source = CHECK.read_text(encoding="utf-8")
+
+    def one(mutation: tuple[str, str, str]) -> str | None:
+        guarantee, text, replacement = mutation
+        if source.count(text) != 1:
+            return f"{guarantee}: its text occurs {source.count(text)} times in the check"
+        folder = Path(tempfile.mkdtemp(dir=work))
+        check = folder / CHECK.name
+        check.write_text(source.replace(text, replacement), encoding="utf-8")
+        results = run_cases(check, objects, folder)
+        if all(ok == baseline[label] for label, ok, _ in results):
+            return f"{guarantee}: no case noticed"
+        return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return [problem for problem in pool.map(one, MUTATIONS) if problem]
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        CASES.extend(generated_cases())
+        objects = build_objects(work)
+        results = run_cases(CHECK, objects, work)
+        results += [(f"{symbol} demangles to {name}", names_its_symbol(name, symbol), symbol)
+                    for name, symbol in SWIFT_SYMBOLS.items()]
+        failed = [(label, output) for label, ok, output in results if not ok]
+        for label, ok, _ in results:
+            print(f"{'ok  ' if ok else 'FAIL'} {label}")
+        for label, output in failed:
+            print(f"\n--- {label}\n{output}")
+        if failed:
+            print(f"\n{len(failed)} of {len(results)} cases failed")
+            return 1
+        print(f"\n{len(results)} cases passed")
+        if "--mutate" in sys.argv:
+            problems = mutate(objects, work, {label: ok for label, ok, _ in results})
+            for problem in problems:
+                print(f"SURVIVED {problem}")
+            print(f"{len(MUTATIONS) - len(problems)} of {len(MUTATIONS)} mutations caught")
+            return 1 if problems else 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

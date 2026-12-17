@@ -5,7 +5,7 @@ import XCTest
 
 // MARK: - A failed read's close the processor has no record of
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     /// A close refused with a no-record code lands by that code, the read and the key, and never by the refusal's
     /// wording. A refusal carrying the wording and no code lands as any other refused close.

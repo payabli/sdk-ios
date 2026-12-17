@@ -7,5 +7,5 @@
 /// There is no `isLoggable`: nothing gates a record on a level, and a member no caller reads is one
 /// every conformer has to guess at.
 protocol LogSink: Sendable {
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: String)
+    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage)
 }

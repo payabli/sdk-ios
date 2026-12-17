@@ -63,7 +63,7 @@ struct AuthenticatedTransport: PayabliTransport {
 
         logger.info(
             "credential rejected: attempting recovery"
-                + " (\(request.method.rawValue) \(firstAttempt.statusCode))"
+                + " (\(request.method) \(firstAttempt.statusCode))"
         )
 
         // The token the chain stamped, not one read earlier: a rotation between the two reads would make them
@@ -88,13 +88,13 @@ struct AuthenticatedTransport: PayabliTransport {
         guard mayReplay(request, rejectedBy: firstAttempt) else {
             logger.warning(
                 "replay declined: the method is not idempotent and the status was not 401"
-                    + " (\(request.method.rawValue) \(firstAttempt.statusCode))"
+                    + " (\(request.method) \(firstAttempt.statusCode))"
             )
             return firstAttempt
         }
 
         // Re-entering the transport re-runs the chain, which reads the refreshed token.
-        logger.debug("replaying \(request.method.rawValue) under the current credential")
+        logger.debug("replaying \(request.method) under the current credential")
         let replayed = SentToken()
         let secondAttempt = try await SentToken.$current.withValue(replayed) {
             try await base.perform(request)
@@ -105,7 +105,7 @@ struct AuthenticatedTransport: PayabliTransport {
         {
             logger.warning(
                 "recovery exhausted: the replay was refused too"
-                    + " (\(request.method.rawValue) \(secondAttempt.statusCode))"
+                    + " (\(request.method) \(secondAttempt.statusCode))"
             )
             throw await finishingTheSession(refusedOn: replayed, answeredWith: secondAttempt)
         }
@@ -140,7 +140,7 @@ struct AuthenticatedTransport: PayabliTransport {
         if request.isCredentialPinned {
             logger.warning(
                 "recovery declined: the route pins the credential it was sent"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             if let sent = stamped.value {
                 await auth.recordPinnedRefusal(of: sent)
@@ -152,7 +152,7 @@ struct AuthenticatedTransport: PayabliTransport {
         if request.sendsOnHeldCredentialOnly {
             logger.warning(
                 "recovery declined: the route sends on the held credential only"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             return true
         }
@@ -160,7 +160,7 @@ struct AuthenticatedTransport: PayabliTransport {
         if request.isOpenOutcome(rejection) {
             logger.warning(
                 "recovery declined: the answer leaves the outcome open"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             return true
         }
@@ -168,7 +168,7 @@ struct AuthenticatedTransport: PayabliTransport {
         if request.isCallerRefusal(rejection) {
             logger.warning(
                 "recovery declined: the route refused this caller rather than its credential"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             return true
         }

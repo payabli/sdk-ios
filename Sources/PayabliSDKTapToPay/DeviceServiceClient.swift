@@ -2,7 +2,7 @@ import Foundation
 import PayabliSDKCore
 
 /// A card-present device route, named as its telemetry event names it.
-enum DeviceRoute: String, Sendable {
+enum DeviceRoute: String, Sendable, CaseIterable {
     case challenge
     case register
     case attest
@@ -150,11 +150,11 @@ final class DeviceServiceClient: Sendable {
     /// - Returns: the raw response.
     func get(_ route: DeviceRoute, _ request: PayabliRequest) async throws -> PayabliResponse {
         // The headers carry the App Attest assertion, key id and device id.
-        logger.info("[\(route.rawValue)] → GET \(route.template)")
+        logger.info("[\(route)] → GET \(safe: route.template)")
         let response = try await transport.perform(request)
         RouteAnswer.current?.response = response
         // A configuration body carries the card reader's credentials. The log gets its shape.
-        logger.info("[\(route.rawValue)] ← [\(response.statusCode)] bytes=\(response.body.count)")
+        logger.info("[\(route)] ← [\(response.statusCode)] bytes=\(response.body.count)")
         return response
     }
 
@@ -193,7 +193,7 @@ final class DeviceServiceClient: Sendable {
         // These bodies and headers are authentication material: `/activate`
         // carries the activation code, the others carry the App Attest key,
         // attestation and assertion. Endpoint and size only.
-        logger.info("[\(route.rawValue)] → POST \(route.template) bytes=\(request.body?.count ?? 0)")
+        logger.info("[\(route)] → POST \(safe: route.template) bytes=\(request.body?.count ?? 0)")
 
         let response: PayabliResponse
         do {
@@ -203,11 +203,11 @@ final class DeviceServiceClient: Sendable {
             // `AuthenticatedTransport` answers a spent token as a typed error, so
             // this catch is not only URLSession failures and not only Foundation's
             // words.
-            logger.error("[\(route.rawValue)] transport error: \(ErrorSummary.of(error))")
+            logger.error("[\(route)] transport error: \(ErrorSummary.of(error))")
             throw error
         }
 
-        logger.info("[\(route.rawValue)] ← [\(response.statusCode)] bytes=\(response.body.count)")
+        logger.info("[\(route)] ← [\(response.statusCode)] bytes=\(response.body.count)")
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -215,7 +215,7 @@ final class DeviceServiceClient: Sendable {
            code == response.statusCode,
            let unregistered = AppRegistrationRefusals.hostError(status: response.statusCode, reason: reason)
         {
-            logger.error("[\(route.rawValue)] refused: the app is not registered on the paypoint")
+            logger.error("[\(route)] refused: the app is not registered on the paypoint")
             throw unregistered
         }
         // At the statuses a refusal is sent with, an envelope naming a code is the route's refusal, read by its words only
@@ -225,21 +225,21 @@ final class DeviceServiceClient: Sendable {
            let (code, reason) = PayabliEnvelope.declineOutcome(from: response.body, decoder: decoder),
            let code, [400, 401, 403, 404].contains(response.statusCode)
         {
-            logger.error("[\(route.rawValue)] refused (code=\(code))")
+            logger.error("[\(route)] refused (code=\(code))")
             if code == response.statusCode, let decline = makeDeclineError(code, reason) {
                 throw DeviceRefusalStatus.carrying(response.statusCode, on: decline)
             }
             throw DeviceRouteRefusal.of(code: response.statusCode, reason: reason, httpStatus: response.statusCode)
         }
         if isCredentialPinned, response.statusCode == 401 {
-            logger.error("[\(route.rawValue)] the token was refused")
+            logger.error("[\(route)] the token was refused")
             throw PinnedTokenRefusal()
         }
 
         do {
             try mapPayabliHTTPError(response: response)
         } catch {
-            logger.error("[\(route.rawValue)] HTTP error: \(ErrorSummary.of(error))")
+            logger.error("[\(route)] HTTP error: \(ErrorSummary.of(error))")
             throw error
         }
 
@@ -247,7 +247,7 @@ final class DeviceServiceClient: Sendable {
             // The reason is the service's `resultText`, which can quote what was
             // sent. The code says which decline this was, and a classifier that
             // knows the words answers with its own failure.
-            logger.error("[\(route.rawValue)] declined (code=\(code.map(String.init) ?? "nil"))")
+            logger.error("[\(route)] declined (code=\(code))")
             if let decline = makeDeclineError(code, reason) {
                 throw DeviceRefusalStatus.carrying(response.statusCode, on: decline)
             }

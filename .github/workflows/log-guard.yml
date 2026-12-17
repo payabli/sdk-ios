@@ -1,0 +1,53 @@
+name: Log guard rule breaks
+
+# `Scripts/check-log-symbols.py` decides whether any SDK code can write to the log or the console. CI's SDK job
+# runs it on every pull request, with its tests. This workflow adds the slow half of those tests: each rule of the
+# check is broken in turn, and a case must go red for every break. It compiles its own fixtures, so it needs no
+# SDK build, and on a hosted runner it takes longer than the SDK job's step allows.
+#
+# Path-filtered, so a pull request that does not touch the check pays nothing for it. That also means it must not
+# be made a required check: a required check that never runs blocks a merge rather than passing it.
+
+on:
+  pull_request:
+    paths:
+      - 'Scripts/check-log-symbols.py'
+      - 'Scripts/log-symbols-allowed.txt'
+      - 'Scripts/tests/check-log-symbols-test.py'
+      - '.github/workflows/log-guard.yml'
+  push:
+    branches: [main, 'release/**', 'hotfix/**']
+    paths:
+      - 'Scripts/check-log-symbols.py'
+      - 'Scripts/log-symbols-allowed.txt'
+      - 'Scripts/tests/check-log-symbols-test.py'
+      - '.github/workflows/log-guard.yml'
+
+concurrency:
+  group: log-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Every step under pipefail, so a failing command piped into another fails its step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rule-breaks:
+    name: Log guard rule breaks
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/ios-toolchain
+
+      - name: Break each rule
+        run: python3 Scripts/tests/check-log-symbols-test.py --mutate

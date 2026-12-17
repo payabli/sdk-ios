@@ -1,6 +1,6 @@
 import Foundation
 
-package enum HTTPMethod: String, Sendable {
+package enum HTTPMethod: String, Sendable, CaseIterable {
     case get = "GET"
     case post = "POST"
     case patch = "PATCH"
