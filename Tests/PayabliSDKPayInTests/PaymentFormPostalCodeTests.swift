@@ -131,8 +131,12 @@ final class PaymentFormPostalCodeTests: XCTestCase {
     // MARK: - Every cell, and the edit that moves each blocked one on
 
     /// Each cell also runs with the host's own billing postal code, which is sent as given and is never checked: it
-    /// neither fills a required billing field nor stands in for the field's own value.
+    /// neither fills a required billing field nor stands in for the field's own value. A blocked cell is read from the
+    /// hosted form: the message drawn under each postal code field, the drawn submit button, and an edit typed into
+    /// the drawn field that turns that button on.
     func testEveryPostalCodeCellSubmitsOnlyWithZipsAndEachBlockedCellHasAnEditThatMovesItOn() async throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
+        try checkServiceMarkedZipEditedToFourDigits()
         for method in [PayabliPayInMethodType.card, .bankAccount] {
             for cardZip in ["", "1234", "12345"] {
                 for billing in BillingCell.allCases {
@@ -188,6 +192,19 @@ final class PaymentFormPostalCodeTests: XCTestCase {
             return
         }
         defer { hosted.close() }
+        // Read before the refused submit below, which marks the field it names.
+        let drawnMessages: [(PayabliPayInField, String?)] = [
+            (.cardPostalCode, method == .card ? Self.message(for: cardZip) : nil),
+            (.billingPostalCode, billing.isShown ? Self.message(for: billing.value) : nil)
+        ]
+        hosted.render {
+            drawnMessages.allSatisfy { hosted.drawnMessage(for: $0.0) == $0.1 } && hosted.drawnSubmitIsEnabled == false
+        }
+        for (field, message) in drawnMessages {
+            XCTAssertEqual(hosted.drawnMessage(for: field), message, "\(name) under \(field.rawValue)")
+        }
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, "\(name) draws submit enabled, or none")
+
         do {
             _ = try await viewModel.submit()
             XCTFail("\(name) was submitted")
@@ -195,21 +212,46 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         let count = await transport.count
         XCTAssertEqual(count, 0, name)
 
-        hosted.settle()
         let unblocking = (cardBlocks ? [PayabliPayInField.cardPostalCode] : []) + (billingBlocks ? [.billingPostalCode] : [])
         for field in unblocking {
             let textField = hosted.textField(field)
             XCTAssertNotNil(textField, "\(name) draws no \(field.rawValue) field")
             XCTAssertTrue(textField?.isEnabled ?? false, "\(name) draws \(field.rawValue) disabled")
+            hosted.type("12345", into: field)
         }
+        hosted.render { hosted.drawnSubmitIsEnabled == true }
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
+    }
 
-        if cardBlocks {
-            viewModel.cardZip = "12345"
-        }
-        if billingBlocks {
-            viewModel.billingZip = "12345"
-        }
-        XCTAssertTrue(viewModel.canSubmit, "\(name) has no edit that moves it on")
+    /// A postal code the service marked, edited by the payer to four digits, draws "Enter 5 digits" and keeps submit
+    /// off; a fifth digit typed clears both.
+    private func checkServiceMarkedZipEditedToFourDigits() throws {
+        let name = "service-marked ZIP edited to 4 digits"
+        let viewModel = form(on: SendCountTransport())
+        let hosted = HostedPostalForm(viewModel: viewModel)
+        defer { hosted.close() }
+        hosted.render { hosted.textField(.cardPostalCode) != nil }
+        fillCard(viewModel)
+        viewModel.cardZip = "33139"
+        viewModel.rejectedFields = [.cardPostalCode]
+        hosted.render { hosted.textField(.cardPostalCode)?.text?.count == 5 && hosted.drawnSubmitIsEnabled == false }
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, name)
+
+        XCTAssertTrue(hosted.type("", into: .cardPostalCode, replacing: NSRange(location: 4, length: 1)), name)
+        hosted.render { hosted.drawnMessage(for: .cardPostalCode) == "Enter 5 digits" }
+        XCTAssertEqual(viewModel.cardZip, "3313", name)
+        XCTAssertEqual(hosted.drawnMessage(for: .cardPostalCode), "Enter 5 digits", name)
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, name)
+
+        hosted.type("0", into: .cardPostalCode, replacing: NSRange(location: 4, length: 0))
+        hosted.render { hosted.drawnSubmitIsEnabled == true }
+        XCTAssertNil(hosted.drawnMessage(for: .cardPostalCode), name)
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
+    }
+
+    /// The message a shown postal code field draws for a value.
+    private static func message(for value: String) -> String? {
+        value.isEmpty || value == "12345" ? nil : "Enter 5 digits"
     }
 
     // MARK: - The submit button's hint

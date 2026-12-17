@@ -269,6 +269,33 @@ final class HostedPostalForm {
         setEnabled(true)
     }
 
+    /// The submit button the form draws, read from the hosted view's accessibility elements.
+    var drawnSubmitButton: NSObject? {
+        Self.accessibilityElements(in: host.view).first {
+            $0.accessibilityTraits.contains(.button) && $0.accessibilityLabel == form.submitButtonText
+        }
+    }
+
+    /// Whether the drawn submit button takes a tap, or nil when none is drawn.
+    var drawnSubmitIsEnabled: Bool? {
+        drawnSubmitButton.map { !$0.accessibilityTraits.contains(.notEnabled) }
+    }
+
+    /// Types into the drawn field as a payer would: the field's delegate takes the change, then the field reports it.
+    ///
+    /// - Parameter typed: the text typed.
+    /// - Parameter field: the field typed into.
+    /// - Parameter range: the drawn text it replaces; nil replaces all of it.
+    /// - Returns: whether the field is drawn.
+    @discardableResult
+    func type(_ typed: String, into field: PayabliPayInField, replacing range: NSRange? = nil) -> Bool {
+        guard let textField = textField(field) else { return false }
+        let all = NSRange(location: 0, length: (textField.text ?? "").utf16.count)
+        _ = textField.delegate?.textField?(textField, shouldChangeCharactersIn: range ?? all, replacementString: typed)
+        textField.sendActions(for: .editingChanged)
+        return true
+    }
+
     /// Takes the hosting window off screen and lets it go, for a test that hosts many forms in turn.
     func close() {
         PayInUIKitHostingSupport.release(host)
