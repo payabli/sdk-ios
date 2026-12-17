@@ -225,7 +225,7 @@ INTERPOLATIONS = frozenset({
 })
 LISTED_INTERPOLATIONS = frozenset(f"{MESSAGE}StringInterpolation.{signature}" for signature in INTERPOLATIONS)
 # A symbol naming an interpolation and either of these is one of the message's, whether declared on its interpolation
-# type or in an extension of the protocol constrained to it.
+# type or in an extension of the protocol, constrained to it or not: an unconstrained one is every interpolation's.
 MESSAGE_INTERPOLATION = re.compile(r"(?<![\w.])(?:PayabliSDKCore\.PayabliLogMessage"
                                    r"|Swift\.StringInterpolationProtocol)\b")
 # The members of the message every other file may call: the ones a literal with interpolation compiles to, and `+`.
