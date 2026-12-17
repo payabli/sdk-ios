@@ -52,7 +52,7 @@ extension PayabliResponse: CustomStringConvertible, CustomReflectable {
         "PayabliResponse(status: \(statusCode), bodyBytes: \(body.count))"
     }
 
-    /// What `dump` and a debugger show: the status and the body's size, as the description does.
+    /// What `dump` and `po` show: the status and the body's size, as the description does.
     package var customMirror: Mirror {
         Mirror(self, children: ["status": statusCode, "bodyBytes": body.count], displayStyle: .struct)
     }

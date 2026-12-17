@@ -615,7 +615,7 @@ extension FiservCardReader.Credentials: CustomStringConvertible, CustomReflectab
         "Credentials(environment: \(environment.rawValue))"
     }
 
-    /// What `dump` and a debugger show: the environment only.
+    /// What `dump` and `po` show: the environment only.
     var customMirror: Mirror {
         Mirror(self, children: ["environment": environment.rawValue], displayStyle: .struct)
     }
