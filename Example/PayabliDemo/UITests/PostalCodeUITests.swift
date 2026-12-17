@@ -1,6 +1,6 @@
 import XCTest
 
-/// The card postal code on the S-Capture tab's form: four digits show "Enter 5 digits" and keep the submit button
+/// The postal code boxes on the S-Capture tab's form: four digits show "Enter 5 digits" and keep the submit button
 /// disabled, and a fifth takes the message away and enables it. Nothing is submitted, so no token server is needed.
 final class PostalCodeUITests: XCTestCase {
     private let app = XCUIApplication()
@@ -8,30 +8,54 @@ final class PostalCodeUITests: XCTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         continueAfterFailure = false
-        app.launchArguments = ["-PayabliEnvironment", "sandbox", "-showsSimpleCapture", "YES"]
+    }
+
+    func testFourDigitsShowTheMessageAndKeepSubmitDisabledUntilTheFifth() {
+        launch(showingBillingPostalCode: false)
+        fillEverythingButThePostalCode()
+
+        checkFourThenFiveDigits(in: "cardPostalCode")
+    }
+
+    func testABillingPostalCodeOfFourDigitsShowsTheMessageAndKeepsSubmitDisabledUntilTheFifth() {
+        launch(showingBillingPostalCode: true)
+        fillEverythingButThePostalCode()
+        let cardPostalCode = app.textFields["payabli.payIn.field.cardPostalCode"]
+        XCTAssertTrue(cardPostalCode.waitForExistence(timeout: 10), "the form has no postal code box")
+        cardPostalCode.tap()
+        cardPostalCode.typeText("12345")
+
+        checkFourThenFiveDigits(in: "billingPostalCode")
+    }
+
+    private func launch(showingBillingPostalCode: Bool) {
+        app.launchArguments = [
+            "-PayabliEnvironment", "sandbox",
+            "-showsSimpleCapture", "YES",
+            "-showsBillingPostalCode", showingBillingPostalCode ? "YES" : "NO"
+        ]
         app.launch()
         let tab = app.tabBars.buttons["S-Capture"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10), "the S-Capture tab is not shown")
         tab.tap()
     }
 
-    func testFourDigitsShowTheMessageAndKeepSubmitDisabledUntilTheFifth() {
-        fillEverythingButThePostalCode()
-        let postalCode = app.textFields["payabli.payIn.field.cardPostalCode"]
-        XCTAssertTrue(postalCode.waitForExistence(timeout: 10), "the form has no postal code box")
+    private func checkFourThenFiveDigits(in field: String) {
+        let postalCode = app.textFields["payabli.payIn.field.\(field)"]
+        XCTAssertTrue(postalCode.waitForExistence(timeout: 10), "the form has no \(field) box")
         postalCode.tap()
         postalCode.typeText("1234")
 
         let message = app.staticTexts["Enter 5 digits"]
-        XCTAssertTrue(message.waitForExistence(timeout: 5), "four digits show no message")
+        XCTAssertTrue(message.waitForExistence(timeout: 5), "four digits in \(field) show no message")
         let submit = app.buttons["Pay"]
         XCTAssertTrue(submit.waitForExistence(timeout: 5), "no Pay button")
-        XCTAssertFalse(submit.isEnabled, "four digits leave the submit button enabled")
+        XCTAssertFalse(submit.isEnabled, "four digits in \(field) leave the submit button enabled")
 
         postalCode.typeText("5")
 
-        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "five digits leave the message shown")
-        XCTAssertTrue(submit.isEnabled, "five digits leave the submit button disabled")
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5), "five digits in \(field) leave the message shown")
+        XCTAssertTrue(submit.isEnabled, "five digits in \(field) leave the submit button disabled")
     }
 
     private func fillEverythingButThePostalCode() {

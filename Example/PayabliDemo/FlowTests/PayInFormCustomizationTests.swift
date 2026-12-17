@@ -21,6 +21,7 @@ final class PayInFormCustomizationTests: XCTestCase {
         XCTAssertFalse(preset.usesCustomWording)
         XCTAssertFalse(preset.customerSectionFirst)
         XCTAssertFalse(preset.requiresCustomerNumber)
+        XCTAssertFalse(preset.showsBillingPostalCode)
         XCTAssertFalse(preset.dashesExpiry)
         XCTAssertEqual(preset.cardBrandIconPlacement, sdkDefault.cardBrandIconPlacement)
         XCTAssertEqual(preset.failureMessagePlacement, sdkDefault.failureMessagePlacement)
@@ -55,6 +56,15 @@ final class PayInFormCustomizationTests: XCTestCase {
         let style = customization.style
         XCTAssertEqual(style.accentColor, PayabliPayInFormStyle.default.accentColor)
         XCTAssertEqual(style.input.backgroundColor, PayabliPayInFormStyle.default.input.backgroundColor)
+    }
+
+    func testTheBillingPostalCodeSettingDrawsItAfterTheCardsOwn() {
+        var customization = PayInFormCustomization()
+        customization.showsBillingPostalCode = true
+
+        let fields = customization.configuration(for: .capture).cardSections.flatMap(\.fields)
+
+        XCTAssertEqual(fields.firstIndex(of: .billingPostalCode), fields.firstIndex(of: .cardPostalCode).map { $0 + 1 })
     }
 
     func testTheBrandPreset() {
