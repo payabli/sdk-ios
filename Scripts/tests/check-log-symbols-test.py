@@ -124,7 +124,11 @@ import os
 public struct UnifiedLogSink {
     public init() {}
     public func write(_ message: PayabliLogMessage) {
+        #if DEBUG
         Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .public)")
+        #else
+        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .private)")
+        #endif
     }
 }
 ''',
@@ -187,6 +191,9 @@ public enum Namer {
 '''
 # Stand-ins for the sink, each in a tree of its own.
 QUIET_SINK = "public struct UnifiedLogSink { public init() {} }\n"
+CLEAR_SINK = ('import os\n\npublic func write(_ text: String) {\n'
+              '    Logger().info("\\(text, privacy: .private) then \\(text, privacy: .public)")\n}\n')
+FORMATLESS_SINK = "import os\n\npublic func enabled() -> Bool {\n    OSLog.default.isEnabled(type: .info)\n}\n"
 NSLOG_SINK = 'import Foundation\nimport os\n\npublic func write() {\n    Logger().info("x")\n    NSLog("x")\n}\n'
 
 
@@ -761,6 +768,11 @@ TREE_CASES = [
              '        switch self {\n        case .idle: "idle"\n        case .waiting: "waiting"\n        }\n'
              "    }\n}\n\nextension Phase {\n    var length: Int { Namer.name(of: self).count }\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
+    TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
+             sink_object="clear"),
+    TreeCase("allows a sink that writes in the clear in a Debug build only", None, sink_object="clear-in-debug"),
+    TreeCase("refuses a release sink whose formats cannot be read", "holds no unified-log format",
+             sink_object="formatless"),
     TreeCase("refuses a sink that calls NSLog", "PayabliSDKCore/UnifiedLogSink.o: error: calls Foundation.NSLog",
              sink_object="nslog"),
 ]
@@ -824,7 +836,8 @@ def build_objects(work: Path) -> dict[str, Path]:
                        "Names.swift": NAMES}
             jobs.append(lambda folder=work / "src" / f"vocabulary{index:02}", sources=sources:
                         compile_swift("PayabliSDKTapToPay", sources, folder, modules))
-    for kind, text in (("quiet", QUIET_SINK), ("nslog", NSLOG_SINK)):
+    sinks = {"quiet": QUIET_SINK, "nslog": NSLOG_SINK, "clear": CLEAR_SINK, "formatless": FORMATLESS_SINK}
+    for kind, text in sinks.items():
         jobs.append(lambda kind=kind, text=text: compile_swift("PayabliSDKCore", {"UnifiedLogSink.swift": text},
                                                                work / "src" / f"sink-{kind}", modules))
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -834,7 +847,8 @@ def build_objects(work: Path) -> dict[str, Path]:
         objects |= {f"{target}/{name[:-6]}.o": work / "src" / target / f"{name[:-6]}.o" for name in sources}
     objects |= {f"probe{index:02}": work / "src" / f"probe{index:02}" / f"Probe{index:02}.o"
                 for index in range(len(CASES))}
-    objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o" for kind in ("quiet", "nslog")}
+    objects |= {f"sink-{kind}": work / "src" / f"sink-{kind}" / "UnifiedLogSink.o"
+                for kind in ("quiet", "nslog", "clear", "formatless")}
     objects |= {f"vocabulary{index:02}-{name}": work / "src" / f"vocabulary{index:02}" / name
                 for index, case in enumerate(TREE_CASES) if case.vocabulary is not None
                 for name in ("LoggableVocabularies.o", "Names.o")}
@@ -871,8 +885,11 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         index = TREE_CASES.index(case)
         placed += [("PayabliSDKTapToPay-t.build", "arm64", name, objects[f"vocabulary{index:02}-{name}"])
                    for name in ("LoggableVocabularies.o", "Names.o")]
-    if case and case.sink_object in ("quiet", "nslog"):
+    if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
+    if case and case.sink_object == "clear-in-debug":
+        placed += [("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects["sink-clear"]),
+                   ("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects["PayabliSDKCore/UnifiedLogSink.o"])]
     return placed
 
 
@@ -934,7 +951,11 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
 
     for case in TREE_CASES:
         tree = Path(tempfile.mkdtemp(dir=work))
-        lay_out(tree / "derived", base_objects(objects, case), case.configurations)
+        # Only one case puts the sink that writes in the clear in a Debug build alone.
+        debug_only = {str(objects["sink-clear"]): ("Debug-iphonesimulator",),
+                      str(objects["PayabliSDKCore/UnifiedLogSink.o"]): ("Release-iphoneos", "Release-iphonesimulator")}
+        lay_out(tree / "derived", base_objects(objects, case), case.configurations,
+                only=debug_only if case.sink_object == "clear-in-debug" else None)
         for configuration in case.configurations if case.garbage else ():
             garbage = tree / "derived" / INTERMEDIATES / configuration / "PayabliSDKPayIn-t.build/Objects-normal/arm64"
             (garbage / "Garbage.o").write_text("not an object\n", encoding="utf-8")
@@ -1067,6 +1088,13 @@ MUTATIONS = [
     ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
     ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),
     ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
+    ("a release sink's formats are read", '        if name == SINK and path.parents[3].name.startswith("Release"):',
+     "        if False:"),
+    ("every conversion in a format is read", 'for match in CONVERSION.finditer(text.replace("%%", "")):',
+     'for match in list(CONVERSION.finditer(text.replace("%%", "")))[:1]:'),
+    ("a conversion that is not private is refused", '            if "private" not in privacy:',
+     "            if False:"),
+    ("a release sink with no format is refused", "            if clear is None:", "            if False:"),
     ("the sink must call the unified log", "        if name == SINK and not any(", "        if False and not any("),
     ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
      "        if False:"),

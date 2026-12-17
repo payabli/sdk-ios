@@ -71,7 +71,9 @@ have none; they build as dependencies of the products and the test targets.
   strings passed as `safe:` (a constant the SDK declares) or `identifier:` (a value from the service, written
   only when it has an identifier's shape). Its literal parts are `StaticString`s, so a runtime `String` enters
   only through those two labels, where a reviewer sees it. Conform a type to `PayabliLoggable` only when every
-  value it can hold may be logged. `UnifiedLogSink` is the one writer to the unified log.
+  value it can hold may be logged. `UnifiedLogSink` is the one writer to the unified log. A Debug build writes
+  each record in the clear and a release build writes it `.private`, which the check below reads from the
+  Release objects' log formats.
   `Scripts/check-log-symbols.py` reads the arm64 object files of three builds: the Debug simulator build the
   tests use, and Release builds for a device and the simulator made without optimization, so code only one of
   them compiles is read too. It fails when a file other than the sink calls the unified log or `os`; when any

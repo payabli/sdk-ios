@@ -54,7 +54,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
-SINK_SHA256 = "248e22f477bc56abd9406dc7de4d76ed615f4311b332e87a5b949f336b262abd"
+SINK_SHA256 = "cb09e81763f361231c185a03aa79a9273f9216096bfb0b0a19ae1daf8b128d08"
 SINK = "PayabliSDKCore/UnifiedLogSink.o"
 VOCABULARY = {"PayabliSDKCore/PayabliLogMessage.o", "PayabliSDKCore/PayabliError.o",
               "PayabliSDKTapToPay/LoggableVocabularies.o"}
@@ -77,6 +77,8 @@ TEST_ONLY = re.compile(r".+Tests(?:-p)?\.build|PayabliSDKTestUtils(?:-t)?\.build
 
 # The unified log's C functions, by prefix, and its Swift module. Only the sink calls them.
 UNIFIED_LOG_PREFIXES = ("os_log", "os_signpost", "os_activity", "os_trace", "os_state")
+# A conversion in a unified-log format, with its privacy in braces when it has one. `%%` is a literal percent sign.
+CONVERSION = re.compile(r"%(?:\{(?P<privacy>[^}]*)\})?[-+ #0-9.*'lhqLztj]*[A-Za-z@]")
 # C names, without the leading underscore Mach-O adds. A C function answers to `@_silgen_name` whether or not any
 # module declares it, so these are refused in every object, the sink's included.
 C_WRITERS = {
@@ -289,6 +291,30 @@ def manifest_problems(root: Path) -> list[str]:
         if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
             problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
     return problems
+
+
+def clear_formats(path: Path) -> list[str] | None:
+    """Read the unified-log formats a compiled object holds, and name each one that does not mark every value private.
+
+    The compiler folds a `Logger` call's message, privacy included, into a format in the object's `__oslogstring`
+    section, so this reads what the build writes rather than the source.
+
+    - Parameter path: the object.
+    - Returns: each format with a conversion whose privacy is not `private`, or nil when the object holds no format.
+    """
+    printed = run(["xcrun", "otool", "-v", "-s", "__TEXT", "__oslogstring", str(path)])
+    formats = [line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else ""
+               for line in printed.splitlines()[2:] if re.match(r"[0-9a-f]+\s", line)]
+    if not formats:
+        return None
+    clear = []
+    for text in formats:
+        for match in CONVERSION.finditer(text.replace("%%", "")):
+            privacy = {part.strip() for part in (match["privacy"] or "").split(",")}
+            if "private" not in privacy:
+                clear.append(text)
+                break
+    return clear
 
 
 def without_comments(text: str) -> str:
@@ -658,6 +684,13 @@ def main() -> int:
         if name == SINK and not any(raw.lstrip("_").startswith(UNIFIED_LOG_PREFIXES) for raw, _ in undefined[path]):
             problems.add(f"{SINK}: error: calls no unified-log function in {path.parents[3].name}, so the symbols "
                          "read here are not the ones a build writes")
+        if name == SINK and path.parents[3].name.startswith("Release"):
+            clear = clear_formats(path)
+            problems |= {f"{SINK}: error: writes {text!r} in {path.parents[3].name}, which a release build must "
+                         "write private" for text in clear or ()}
+            if clear is None:
+                problems.add(f"{SINK}: error: holds no unified-log format in {path.parents[3].name}, so what it "
+                             "writes was not read")
         problems |= {f"{name}: error: {problem}" for problem in object_problems(name, undefined[path], defined[path],
                                                                                 context)}
         problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())
