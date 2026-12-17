@@ -142,7 +142,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
     static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
         "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(identifier: currency) " +
-            "merchantTxId=\(identifier: request.merchantTransactionId)"
+            "merchantTxId=\(transactionId: request.merchantTransactionId)"
     }
 
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.

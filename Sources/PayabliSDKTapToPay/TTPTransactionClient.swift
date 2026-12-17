@@ -101,7 +101,7 @@ package final class TTPTransactionClient: Sendable {
         logger
             .info(
                 "[initiate] ← isApproved=\(envelope.isApproved) code=\(identifier: envelope.code) " +
-                    "paymentTransId=\(identifier: envelope.data?.paymentTransId)"
+                    "paymentTransId=\(transactionId: envelope.data?.paymentTransId)"
             )
 
         guard envelope.isApproved else {

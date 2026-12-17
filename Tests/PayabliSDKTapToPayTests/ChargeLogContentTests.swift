@@ -13,7 +13,8 @@ final class ChargeLogContentTests: XCTestCase {
     private static let invoiceNumber = "SENTINEL-INVOICE-QJVK"
     private static let merchantOrderId = "SENTINEL-ORDERID-QPLM"
     private static let firstName = "SENTINEL-NAME-QRTY"
-    private static let paymentTransId = "TXN-LOG-CONTENT"
+    /// A real id's form whose hex part holds a 16-digit run, as about 1 charge in 29 does.
+    private static let paymentTransId = "123-4111111111111111aaaaaaaaaaaaaaaa"
 
     override func tearDown() {
         StubURLProtocol.handler = nil
@@ -46,7 +47,7 @@ final class ChargeLogContentTests: XCTestCase {
 
         let line = FiservCardReader.chargeLine(for: request, currency: "USD").rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=TXN-LOG-CONTENT")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=123-4111111111111111aaaaaaaaaaaaaaaa")
         for value in [Self.merchantOrderId, Self.invoiceNumber] {
             XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
         }
