@@ -171,10 +171,10 @@ TARGET_FOLDERS = {"regular": SOURCE_FOLDERS, "test": ("Tests",)}
 # SwiftPM reads a manifest once, on one machine; a manifest that branches on where it runs can build something else
 # elsewhere.
 BRANCHES = re.compile(r"\bProcessInfo\b|\bContext\s*\.|#\s*if\b|\bgetenv\b")
-# Every symbol that is not Swift's, measured from the builds above. A register variant of a retain or release, and a
-# module's autolink marker, differ by compiler and are allowed by shape.
+# Every symbol that is not Swift's, measured from the builds above. A register variant of an Objective-C or a Swift
+# retain or release, and a module's autolink marker, differ by compiler and are allowed by shape.
 ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
-ALLOWED_SHAPE = re.compile(r"_objc_(?:retain|release)_x\d+|__swift_FORCE_LOAD_\$_\w+")
+ALLOWED_SHAPE = re.compile(r"_objc_(?:retain|release)_x\d+|_swift_(?:retain|release)_x\d+|__swift_FORCE_LOAD_\$_\w+")
 # The modules the SDK's Swift symbols come from, measured, besides its own targets. `os` is the sink's alone, which
 # the unified-log rule decides.
 MODULES = {
