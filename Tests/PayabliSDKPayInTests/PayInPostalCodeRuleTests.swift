@@ -29,8 +29,8 @@ final class PayInPostalCodeRuleTests: XCTestCase {
     func testAnythingButFiveAsciiDigitsIsRefusedAtTheCardsPostalCode() {
         let refused = [
             "1234", "123456", "123456789", "12345-6789", "12-45", "1234-", "12 45", "12\t45", "123\n45",
-            "+1234", "-1234", "12.34", "1234a", "K1A0B", "１２３４５", "٠١٢٣٤", "1234" + "5\u{0301}",
-            "1234" + "5\u{FE0F}\u{20E3}"
+            "+1234", "-1234", "12.34", "1234a", "K1A0B", "ABCDE", "AAAAAAAAAAAAA", "１２３４５", "٠١٢٣٤",
+            "1234" + "5\u{0301}", "1234" + "5\u{FE0F}\u{20E3}"
         ]
         for postalCode in refused {
             XCTAssertThrowsError(try Self.card(postalCode: postalCode).validate(.default), postalCode.debugDescription) { error in
@@ -38,6 +38,8 @@ final class PayInPostalCodeRuleTests: XCTestCase {
                 XCTAssertEqual(refusal?.field, "paymentMethod.cardzip", postalCode.debugDescription)
                 XCTAssertEqual(refusal?.reason, "Card Postal Code must be 5 digits.", postalCode.debugDescription)
                 XCTAssertEqual(refusal?.type, .validation, postalCode.debugDescription)
+                XCTAssertEqual(refusal?.code, 1016, postalCode.debugDescription)
+                XCTAssertEqual(refusal?.type.rawValue, "VALIDATION_ERROR", postalCode.debugDescription)
             }
         }
     }
@@ -103,6 +105,64 @@ final class PayInPostalCodeRuleTests: XCTestCase {
         XCTAssertEqual(count, 0, "a refused postal code reached the transport")
     }
 
+    // MARK: - The Objective-C requests
+
+    func testAnObjectiveCCardPaymentWithAZipPlusFourIsRefusedUnsent() async {
+        let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
+        let bridge = PayabliPayInObjC(component: PayInFixture.makeFlow(transport: transport, key: "k1"))
+        let request = PayabliPayInRequestObjC.card(
+            cardNumber: "4111111111111111",
+            expiryMonth: 2,
+            expiryYear: 2037,
+            securityCode: "123",
+            holderName: "Jane Doe",
+            postalCode: "12345-6789",
+            saveIfSuccess: false,
+            totalAmount: 10
+        )
+
+        let error: NSError? = await withCheckedContinuation { continuation in
+            bridge.capture(request) { _, error in continuation.resume(returning: error) }
+        }
+
+        Self.assertRefusedAtTheCardZip(error)
+        XCTAssertEqual(transport.count, 0, "a refused postal code reached the transport")
+    }
+
+    func testAnObjectiveCCardStoreWithAZipPlusFourIsRefusedUnsent() async {
+        let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
+        let bridge = PayabliPayInObjC(component: PayInFixture.makeFlow(transport: transport, key: "k1"))
+        let request = PayabliPayInStoreRequestObjC.card(
+            cardNumber: "4111111111111111",
+            expiryMonth: 2,
+            expiryYear: 2037,
+            securityCode: "123",
+            holderName: "Jane Doe",
+            postalCode: "12345-6789"
+        )
+
+        let error: NSError? = await withCheckedContinuation { continuation in
+            bridge.storeMethod(request) { _, error in continuation.resume(returning: error) }
+        }
+
+        Self.assertRefusedAtTheCardZip(error)
+        XCTAssertEqual(transport.count, 0, "a refused postal code reached the transport")
+    }
+
+    // MARK: - The host's own billing postal code
+
+    func testCaptureSendsTheHostsBillingZipAsGiven() async throws {
+        let sent = RawCountTransport()
+        _ = try await flow(sent).capture(Self.payment(postalCode: "12345", hostBillingZip: "host-33139"))
+        try await Self.assertSentOnce(sent, cardzip: "12345", billingZip: "host-33139")
+    }
+
+    func testAuthorizeSendsTheHostsBillingZipAsGiven() async throws {
+        let sent = RawCountTransport()
+        _ = try await flow(sent).authorize(Self.payment(postalCode: "12345", hostBillingZip: "host-33139"))
+        try await Self.assertSentOnce(sent, cardzip: "12345", billingZip: "host-33139")
+    }
+
     // MARK: - Support
 
     private func flow(_ transport: RawCountTransport) -> PayabliPayIn {
@@ -120,16 +180,20 @@ final class PayInPostalCodeRuleTests: XCTestCase {
         )
     }
 
-    private static func payment(postalCode: String) -> PayabliPayInRequest {
+    private static func payment(postalCode: String, hostBillingZip: String? = nil) -> PayabliPayInRequest {
         PayabliPayInRequest(
             paymentMethod: .card(PayabliPayInPaymentMethod.Card(data: card(postalCode: postalCode))),
-            options: PayabliPayInRequestConfiguration(paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10))
+            options: PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10),
+                customerData: hostBillingZip.map { PayabliPayInCustomerData(billingZip: $0) }
+            )
         )
     }
 
     private static func assertSentOnce(
         _ transport: RawCountTransport,
         cardzip: String,
+        billingZip: String? = nil,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async throws {
@@ -142,6 +206,20 @@ final class PayInPostalCodeRuleTests: XCTestCase {
         )
         let paymentMethod = try XCTUnwrap(body["paymentMethod"] as? [String: Any], file: file, line: line)
         XCTAssertEqual(paymentMethod["cardzip"] as? String, cardzip, file: file, line: line)
+        if let billingZip {
+            let customer = try XCTUnwrap(body["customerData"] as? [String: Any], file: file, line: line)
+            XCTAssertEqual(customer["billingZip"] as? String, billingZip, file: file, line: line)
+        }
+    }
+
+    private static func assertRefusedAtTheCardZip(
+        _ error: NSError?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(error?.code, PayabliErrorType.validation.number, file: file, line: line)
+        XCTAssertEqual(error?.userInfo["field"] as? String, "paymentMethod.cardzip", file: file, line: line)
+        XCTAssertEqual(error?.localizedDescription, "Card Postal Code must be 5 digits.", file: file, line: line)
     }
 
     private static func assertRefused(
