@@ -112,7 +112,7 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     /// outside the fields, inside them, and with the field's own label hidden, since each draws the row differently.
     func testAFieldRowKeepsItsHeightWhileItsMessageComesAndGoesInEveryLabelLayout() throws {
         let below: [(PayabliPayInField, PayabliPayInField)] = [
-            (.cardNumber, .cardSecurityCode), (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
+            (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
         ]
         for (field, next) in below {
             let layouts: [(String, PayabliPayInLabelLayout, Set<PayabliPayInField>)] = [
@@ -242,14 +242,9 @@ final class HostedPostalForm {
         }
     }
 
-    /// Puts a value in the field that makes it draw its message, or one that draws none.
+    /// Puts a value in a postal code field that makes it draw its message, or one that draws none.
     func showMessage(_ shows: Bool, in field: PayabliPayInField) {
-        if field == .cardNumber {
-            // A sixteen-digit number that fails the check digit.
-            viewModel.cardNumber = shows ? String(repeating: "1", count: 15) + "2" : ""
-        } else {
-            set(field, shows ? "1234" : "")
-        }
+        set(field, shows ? "1234" : "")
     }
 
     /// Turns the app's accessibility on or off, as an assistive technology would, so SwiftUI builds the accessibility

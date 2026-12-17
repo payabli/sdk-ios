@@ -658,7 +658,7 @@ public struct PayabliPayInForm: View {
         return fieldRow(
             field,
             errorMessage: viewModel.cardNumberValidationMessage,
-            reservedErrorMessage: "Invalid Card Number"
+            reservedErrorMessage: showsExternalLabel(for: field) ? "Invalid Card Number" : nil
         ) {
             HStack(spacing: 10) {
                 if configuration.cardBrandIconPlacement == .leading {
