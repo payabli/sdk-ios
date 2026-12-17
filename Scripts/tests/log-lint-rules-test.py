@@ -127,15 +127,24 @@ NEW_NAMES = ("securityCode", "fullName", "city", "address", "country", "billingS
 # Names a field starts with, added after the interpolation rule.
 FIELD_NAMES = ("sensitiveDigits", "cardcvv", "expiry", "cardexp", "methodReferenceId", "customerVaultId", "secret",
                "hardwareId", "cardzip", "postalCode")
-# Whole words, read inside an interpolation only.
-WORDS = ("token", "assertion", "attestation", "challenge", "credentials", "account", "number", "holder", "pan",
-         "routing")
+# Whole words, read inside an interpolation only, each also as a plural and before a capitalised part.
+WORDS = ("token", "assertion", "attestation", "challenge", "credential", "creds", "account", "number", "holder", "pan",
+         "routing", "digit", "jws", "bearer", "password", "cvc")
 # Spellings each rule must report, one per probe.
 PROBES = ("refreshToken", 'token ?? ""', "token!", "token.value", "token.prefix(8)", "token, privacy: .private",
           "expiry", "wireExpiry", "submittedExpiry", "wire.cardexp", "wire.cardcvv", "wire.cardzip", "postalCode",
           "billingPostalCode", "assertion", "attestation", "clientSecret", "pan", "routing", "holder", "challenge",
           "credentials", "account", "number")
-WORD_START = "(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z]))"
+WORD_START = "(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))"
+# A word's plural, a word before a capitalised part, an acronym before a word, and the costs those carry.
+SUFFIXES = ("tokens", "refreshTokens", "tokenValue", "attestationObject", "assertionData", "assertions", "panLast4",
+            "panDigits", "accountLast4", "JWTToken", "DPoPToken", "rawJWSAssertion", "URLToken", "credentials",
+            "digits", "attemptNumber", "lineNumber", "PinnedTokenRefusal.x", "accountType")
+# Each interpolation an earlier scan stopped short of: a nested call, a subscript with a string key, a raw string.
+SCANNED = ('"\\(String(describing: x).token)"', '"\\(dict["a"].token)"', '#"v=\\#(token)"#',
+           '"\\(String(describing: token))"')
+# Names holding a word that does not start it, or start a capitalised part of it.
+INNER = ("panel", "numbered", "tokenizer", "spanned", "placeholder", "timespan", "lifespan", "JAPAN")
 READER = "Sources/PayabliSDKTapToPay/Adapters/FiservCardReader.swift"
 LOGGING = "Sources/PayabliSDKCore/Logging/Probe.swift"
 TESTS = "Tests/PayabliSDKCoreTests/Probe.swift"
@@ -244,7 +253,9 @@ CASES += [
     *(Case(f"refuses {label}", text, rule=SENSITIVE) for label, text in (
         *((name, f'logger.info("v=\\({name})")\n') for name in NEW_NAMES + FIELD_NAMES + WORDS),
         *((f"the probe {probe}", f'logger.info("v=\\({probe})")\n') for probe in PROBES),
-        ("a word ending a longer name", 'logger.info("v=\\(response.paymentToken) \\(checkNumber)")\n'),
+        *((f"the spelling {name}", f'logger.info("v=\\({name})")\n') for name in SUFFIXES),
+        *((f"the interpolation {text}", f"logger.info({text})\n") for text in SCANNED),
+        ("a word ending a longer name", 'logger.info("v=\\(checkNumber)")\n'),
         ("a field in any case", 'logger.info("v=\\(CVV) \\(Email)")\n'),
         ("a field ending a longer name", 'logger.info("v=\\(customer.billingEmail)")\n'),
         ("a field starting a longer name", 'logger.info("v=\\(emails)")\n'),
@@ -270,8 +281,8 @@ CASES += [
     *(Case(f"allows {label}", text, rule=SENSITIVE, refused=False) for label, text in (
         ("a token word in the text", 'logger.info("Access token refreshed")\n'),
         ("a word in the text", 'logger.info("Attestation stored: no assertion, credentials, challenge or number")\n'),
-        ("a word starting a longer name", 'logger.info("v=\\(panel) \\(numbered) \\(accountType)")\n'),
-        ("a word inside a longer name", 'logger.info("v=\\(PinnedTokenRefusal.x) \\(spanned)")\n'),
+        *((f"the name {name}", f'logger.info("v=\\({name})")\n') for name in INNER),
+        ("a word in the text after an interpolation", 'logger.info("v=\\(count) token refreshed")\n'),
         ("the token provider", 'logger.info("v=\\(accessTokenProvider) \\(tokenProvider)")\n'),
         ("a reader state", 'logger.info("state=\\(ReaderTransactionState(parsing: x))")\n'),
         ("a field in the statement after the call", 'logger.info("attested")\nreturn Result(keyId: keyId)\n'),
@@ -299,14 +310,20 @@ CASES += [
         ("a field in a second interpolation", 'let text = "\\(count) \\(email)"\n'),
         *((f"the field {name}", f'let text = "\\({name})"\n') for name in FIELD_NAMES + WORDS),
         *((f"the probe {probe}", f'let text = "\\({probe})"\n') for probe in PROBES),
+        *((f"the spelling {name}", f'let text = "\\({name})"\n') for name in SUFFIXES),
+        *((f"the interpolation {text}", f"let text = {text}\n") for text in SCANNED),
         ("a word ending a longer name", 'let text = "\\(checkNumber)"\n'),
+        ("an allowed account name used otherwise", 'let text = "\\(accountType.rawValue.count) \\(accountId!)"\n'),
         ("a check number used otherwise", 'let text = "\\(checkNumber ?? "x")"\n'),
     )),
     *(Case(f"allows {label}", text, rule=INTERPOLATED, refused=False) for label, text in (
         ("a field named in the text after an interpolation", 'let text = "\\(count) emails sent"\n'),
         ("the token provider", 'let text = "\\(tokenProvider)"\n'),
-        ("a word starting a longer name", 'let text = "\\(panel) \\(numbered) \\(accountType.rawValue)"\n'),
-        ("a word inside a longer name", 'let text = "\\(PinnedTokenRefusal.x) \\(spanned)"\n'),
+        *((f"the name {name}", f'let text = "\\({name})"\n') for name in INNER),
+        ("the bank account's type in its description", 'let text = "type=\\(accountType.rawValue)"\n'),
+        ("the account's holder type in the configuration's signature",
+         'let text = "achHolderType:\\(accountHolderType?.rawValue ?? "")"\n'),
+        ("the account id in the configuration's signature", 'let text = "accountId:\\(accountId ?? "")"\n'),
         ("the check number in the payment details' signature", 'let text = "checkNumber:\\(checkNumber ?? "")"\n'),
         ("an IP address", 'let text = "\\(ipAddress)"\n'),
         ("a word holding a field after a lower-case letter", 'let text = "\\(capacity) \\(microphone)"\n'),
@@ -333,7 +350,7 @@ def names_of(config: str, rule: str) -> str:
     start = config.find(f"\n  {rule}:\n")
     block = config[start:config.find("\n\n", start + 1)] if start != -1 else ""
     begin, end = block.find("(?i:cardholderName"), block.find("|shippingState")
-    words = block.find(f"{WORD_START}(?i:token"), block.find("|routing)")
+    words = block.find(f"{WORD_START}(?i:token"), block.find("|cvc)")
     return f"{block[begin:end]} {block[words[0]:words[1]]}" if -1 not in (begin, end, *words) else ""
 
 # (what it proves, text in the rule, its replacement, and the one rule it is confined to where the text is in two)
@@ -443,23 +460,41 @@ MUTATIONS = [
      INTERPOLATED),
     ("the formatting's expiration separator is allowed", r"(?:configuration\.formatting\.)?", "", INTERPOLATED),
     ("the order text in the signature is allowed", r'|orderDescription \?\? ""|', "|", INTERPOLATED),
-    ("an allowed interpolation is written whole", r'checkNumber \?\? "")\))', r'checkNumber \?\? ""))',
+    ("an allowed interpolation is written whole", r'accountType\.rawValue)\))', r'accountType\.rawValue))',
      INTERPOLATED),
+    ("the account id in the signature is allowed", r'|accountId \?\? ""', "", INTERPOLATED),
+    ("the holder type in the signature is allowed", r'|accountHolderType\?\.rawValue \?\? ""', "", INTERPOLATED),
+    ("the bank account's type is allowed", r'|accountType\.rawValue', "", INTERPOLATED),
     ("a field starts a word or a capitalised part of an interpolation", r"(?:(?<![A-Za-z])|(?=[A-Z]))(?i:",
      "(?i:", INTERPOLATED),
     ("an interpolated field matches in any case", "(?i:cardholderName", "(?:cardholderName", INTERPOLATED),
     *((f"{name} is a field", f"|{name}|", "|", rule) for name in FIELD_NAMES for rule in (SENSITIVE, INTERPOLATED)),
     *((f"{word} is a word", f"|{word}|", "|", rule) for word in WORDS[1:-1] for rule in (SENSITIVE, INTERPOLATED)),
-    *((f"{WORDS[0]} is a word", f"(?i:{WORDS[0]}|", "(?i:", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"{WORDS[0]} is a word", f"(?i:{WORDS[0]}(?!Provider)|", "(?i:", rule) for rule in (SENSITIVE, INTERPOLATED)),
     *((f"{WORDS[-1]} is a word", f"|{WORDS[-1]})", ")", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a token provider is not a token ({rule})", "token(?!Provider)|", "token|", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
     *((f"a word starts a word or a capitalised part ({rule})", f"{WORD_START}(?i:token", "(?i:token", rule)
       for rule in (SENSITIVE, INTERPOLATED)),
-    *((f"a word starts after a lower-case letter only ({rule})", "|(?<=[a-z])(?=[A-Z]))(?i:token",
-       "|(?=[A-Z]))(?i:token", rule) for rule in (SENSITIVE, INTERPOLATED)),
-    *((f"a word ends the name ({rule})", "|routing)(?![A-Za-z]))'", "|routing))'", rule)
+    *((f"a word starts after a lower-case letter or as an acronym ends only ({rule})",
+       "|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token", "|(?=[A-Z]))(?i:token", rule)
       for rule in (SENSITIVE, INTERPOLATED)),
-    ("a word is read in an interpolation only", r'|\\\([^)"]*(?:(?<!', "|(?:(?<!", SENSITIVE),
-    ("the check number in the signature is allowed", r'|checkNumber \?\? "")', ")", INTERPOLATED),
+    *((f"a word starts where an acronym ends ({rule})", "|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token", ")(?i:token", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a word's plural is read ({rule})", "|cvc)s?(?![a-z]))'", "|cvc)(?![a-z]))'", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a word before a capitalised part is read ({rule})", "|cvc)s?(?![a-z]))'", "|cvc)s?(?![A-Za-z]))'", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a word ends before a lower-case letter ({rule})", "|cvc)s?(?![a-z]))'", "|cvc)s?)'", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    ("a word is read in an interpolation only",
+     r"|\\#*\((?:[^()\n]|\([^()\n]*\)|\()*?(?:(?<![A-Za-z])|(?<=[a-z])", r"|(?:(?<![A-Za-z])|(?<=[a-z])", SENSITIVE),
+    ("a word is read in a raw string's interpolation", r"|\\#*\((?:", r"|\\\((?:", SENSITIVE),
+    ("a word is read into a nested call", r"|\([^()\n]*\)|\()*?", r"|\([^()\n]*\))*?", SENSITIVE),
+    ("a word is read past a balanced call", r"|\([^()\n]*\)|\()*?", r"|\()*?", SENSITIVE),
+    ("a word is read past a string key", r"|\\#*\((?:[^()\n]|", r'|\\#*\((?:[^()\n"]|', SENSITIVE),
+    ("a word is read to its interpolation's end only", r"|\\#*\((?:[^()\n]|", r"|\\#*\((?:[^\n]|", SENSITIVE),
+    ("the check number in the signature is allowed", r'|checkNumber \?\? ""|', "|", INTERPOLATED),
     ("an interpolated field names a field the log rule names", "|city|", "|", INTERPOLATED),
     ("the credential rule reads the reader's file only",
      r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
