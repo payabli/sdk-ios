@@ -25,11 +25,12 @@ final class RequestDescriptionTests: XCTestCase {
         }
     }
 
-    func testARequestWithoutARouteWritesItRedacted() {
+    func testARequestWithoutARouteWritesNone() {
         let request = PayabliRequest(method: .get, path: "/path-sentinel")
 
+        XCTAssertEqual(String(describing: request), "PayabliRequest(method: GET, route: <none>)")
         for rendering in Self.renderings(of: request) {
-            XCTAssertTrue(rendering.contains("[REDACTED]"), rendering)
+            XCTAssertTrue(rendering.contains("<none>"), rendering)
             XCTAssertFalse(rendering.contains("sentinel"), rendering)
         }
     }
