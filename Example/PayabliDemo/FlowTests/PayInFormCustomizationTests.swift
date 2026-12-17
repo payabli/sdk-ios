@@ -58,13 +58,17 @@ final class PayInFormCustomizationTests: XCTestCase {
         XCTAssertEqual(style.input.backgroundColor, PayabliPayInFormStyle.default.input.backgroundColor)
     }
 
-    func testTheBillingPostalCodeSettingDrawsItAfterTheCardsOwn() {
+    func testTheBillingPostalCodeSettingDrawsItAfterTheCardsOwnAndOnTheBankTab() {
         var customization = PayInFormCustomization()
         customization.showsBillingPostalCode = true
 
-        let fields = customization.configuration(for: .capture).cardSections.flatMap(\.fields)
-
+        let configuration = customization.configuration(for: .capture)
+        let fields = configuration.cardSections.flatMap(\.fields)
         XCTAssertEqual(fields.firstIndex(of: .billingPostalCode), fields.firstIndex(of: .cardPostalCode).map { $0 + 1 })
+        XCTAssertTrue(configuration.bankSections.flatMap(\.fields).contains(.billingPostalCode))
+
+        customization.showsBillingPostalCode = false
+        XCTAssertFalse(customization.configuration(for: .capture).bankSections.flatMap(\.fields).contains(.billingPostalCode))
     }
 
     func testTheBrandPreset() {

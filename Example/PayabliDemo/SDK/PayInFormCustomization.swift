@@ -68,7 +68,7 @@ struct PayInFormCustomization: Hashable {
     var showsCustomerSection = false
     var customerSectionFirst = false
     var requiresCustomerNumber = false
-    /// Draws a billing postal code box after the card's own.
+    /// Draws a billing postal code box after the card's own postal code, and after the bank account's fields.
     var showsBillingPostalCode = false
     var groupsCardNumber = true
     var dashesExpiry = false
@@ -240,7 +240,8 @@ struct PayInFormCustomization: Hashable {
     /// A holder type the configuration supplies takes the place of its picker.
     private var bankFields: [PayabliPayInField] {
         let fields = PayabliPayInFormConfiguration.defaultBankFieldOrder
-        return fixesHolderType ? fields.filter { $0 != .accountHolderType } : fields
+        return (fixesHolderType ? fields.filter { $0 != .accountHolderType } : fields)
+            + (showsBillingPostalCode ? [.billingPostalCode] : [])
     }
 
     private var customerFields: [PayabliPayInField] {
