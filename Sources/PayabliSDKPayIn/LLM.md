@@ -265,7 +265,7 @@ let storedBankAccount = try await paymentFlow.storeMethod(PayabliPayInStoreReque
 | `expiryYear` | Four digits, `2099` at the latest. An expiry before the current month is refused before sending, with `VALIDATION_ERROR`. |
 | `securityCode` | Required. Direct API only; PCI-sensitive. |
 | `holderName` | Required. |
-| `postalCode` | Postal code for card billing. A US ZIP: exactly five digits, checked once leading and trailing whitespace is removed. Anything else is refused before sending, with `VALIDATION_ERROR`; a ZIP+4 is refused, not cut. A `customerData.billingZip` the app supplies itself is sent as given and is not checked. Default label is `Postal code`. |
+| `postalCode` | Postal code for card billing. A US ZIP: five digits, 0-9, checked once leading and trailing whitespace is removed. On a card the app supplies itself, anything else is refused before sending, with `VALIDATION_ERROR`; a ZIP+4 is refused, not cut. A `customerData.billingZip` the app supplies itself is sent as given and is not checked, unless the payer types one into a shown billing postal code field, which replaces it and is checked. Default label is `Postal code`. |
 
 `PayabliPayInBankAccountData` fields:
 
@@ -439,7 +439,7 @@ All `PayabliPayInField` values:
 | `.serviceFee` | Fee | Payment summary |
 | `.surchargeFee` | Surcharge | Payment summary |
 
-The two postal code fields are on a number pad and keep only digits, up to five. A field holding something other than five digits shows "Enter 5 digits" under it and keeps the submit button disabled; a blank field shows no message. A `customerData.billingZip` the app supplies itself is sent as given and is not checked.
+The two postal code fields take a US ZIP, five digits, 0-9: they are on a number pad and keep only digits, up to five. A field holding something other than five digits shows "Enter 5 digits" under it and keeps the submit button disabled; a blank field shows no message. A `customerData.billingZip` the app supplies itself is sent as given and is not checked, unless the payer types one into a shown billing postal code field, which replaces it and is checked.
 
 `PayabliPayInFieldSection`:
 

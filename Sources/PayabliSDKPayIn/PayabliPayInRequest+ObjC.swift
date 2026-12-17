@@ -68,7 +68,7 @@ public final class PayabliPayInRequestObjC: NSObject {
     /// - Parameter expiryYear: the expiry year, four digits.
     /// - Parameter securityCode: the card's security code.
     /// - Parameter holderName: the name on the card.
-    /// - Parameter postalCode: the billing postal code: a US ZIP, exactly five digits once leading and trailing
+    /// - Parameter postalCode: the billing postal code: a US ZIP, five digits, 0-9, once leading and trailing
     ///   whitespace is removed. Anything else, a ZIP+4 included, is refused before sending with `VALIDATION_ERROR`
     ///   rather than cut to five digits.
     /// - Parameter saveIfSuccess: whether to store the card when the payment succeeds.
@@ -234,7 +234,7 @@ public final class PayabliPayInStoreRequestObjC: NSObject {
     /// - Parameter expiryYear: the expiry year, four digits.
     /// - Parameter securityCode: the card's security code.
     /// - Parameter holderName: the name on the card.
-    /// - Parameter postalCode: the billing postal code: a US ZIP, exactly five digits once leading and trailing
+    /// - Parameter postalCode: the billing postal code: a US ZIP, five digits, 0-9, once leading and trailing
     ///   whitespace is removed. Anything else, a ZIP+4 included, is refused before sending with `VALIDATION_ERROR`
     ///   rather than cut to five digits.
     /// - Returns: the request.
