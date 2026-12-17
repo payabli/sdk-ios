@@ -435,18 +435,18 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     /// A held device auth and a settled sale are both approvals. Anything the gateway has not named as one
-    /// or the other, a missing state included, is neither.
+    /// or the other, a missing state included, is neither. The state is read as the answer line names it.
     ///
     /// - Parameter state: the gateway's transaction state, as the provider response carried it.
     /// - Returns: the outcome the state names, `indeterminate` where it names none.
     static func outcome(ofGatewayState state: String?) -> CardReadOutcome {
-        switch state?.uppercased() {
-        case "AUTHORIZED", "CAPTURED":
-            return .approved
-        case "DECLINED":
-            return .declined
-        default:
-            return .indeterminate
+        switch ReaderTransactionState(parsing: state) {
+        case .authorized, .captured:
+            .approved
+        case .declined:
+            .declined
+        case .voided, .waiting, .other, .absent:
+            .indeterminate
         }
     }
 

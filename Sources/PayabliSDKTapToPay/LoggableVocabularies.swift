@@ -223,11 +223,11 @@ package enum CardNetwork: Sendable, CaseIterable, PayabliLoggable {
 package enum ReaderTransactionState: Sendable, CaseIterable, PayabliLoggable {
     case authorized, captured, declined, voided, waiting, other, absent
 
-    /// Names the state, ignoring case, so no text from the answer is kept.
+    /// Names the state as `String.uppercased()` spells it, so no text from the answer is kept.
     ///
     /// - Parameter text: the state as the reader's answer spelled it, or nil.
     package init(parsing text: String?) {
-        switch text.map(asciiKey) {
+        switch text?.uppercased() {
         case nil: self = .absent
         case "AUTHORIZED": self = .authorized
         case "CAPTURED": self = .captured

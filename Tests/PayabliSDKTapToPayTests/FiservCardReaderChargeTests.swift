@@ -80,6 +80,34 @@ import XCTest
             }
         }
 
+        /// The state the answer line writes and the outcome the charge returns are read from one spelling.
+        func testTheAnswerLineNamesTheStateTheOutcomeIsDecidedBy() async throws {
+            let rows: [(state: String, written: String, outcome: CardReadOutcome)] = [
+                ("AUTHORIZED", "AUTHORIZED", .approved), ("Captured", "CAPTURED", .approved),
+                ("authorızed", "AUTHORIZED", .approved), ("declined", "DECLINED", .declined),
+                ("AUTHORIZED ", "other", .indeterminate), ("AUTHOR_IZED", "other", .indeterminate),
+                ("ＣＡＰＴＵＲＥＤ", "other", .indeterminate), ("VOIDED", "VOIDED", .indeterminate)
+            ]
+            for row in rows {
+                let body = #"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"\#(row.state)"}}"#
+                let response = try JSONDecoder().decode(Models.CommerceHubResponse.self, from: Data(body.utf8))
+                let sink = LogLineSink()
+                let reader = FiservCardReader(logger: sink.logger)
+                reader.setReader(StubReaderCharging(answer: .success(response)))
+
+                let result = try await reader.startReading(CardReadRequest(
+                    amount: 1,
+                    merchantTransactionId: "tx",
+                    loggedTransactionId: nil
+                ))
+
+                let answers = sink.lines.filter { $0.hasPrefix("[fiserv.charges] ← OK") }
+                XCTAssertEqual(answers.count, 1, "\(sink.lines)")
+                XCTAssertTrue(answers.allSatisfy { $0.hasSuffix(" cardNetwork=<nil> state=\(row.written)") }, "\(answers)")
+                XCTAssertEqual(result.outcome, row.outcome, row.state.debugDescription)
+            }
+        }
+
         /// The answer line names the card network the result carries, from a closed set.
         func testTheAnswerLineNamesTheCardNetworkTheResultCarries() {
             let rows: [(network: String?, written: String)] = [
