@@ -95,8 +95,9 @@ have none; they build as dependencies of the products and the test targets.
   in a comment; when a file other than `PayabliLogMessage.swift`, `PayabliError.swift` and
   `LoggableVocabularies.swift` declares a conformance, a `logDescription`, a member of the message or its
   interpolation type, or a `where` clause that makes a type the same as one of them; when one of those three files
-  refers to anything another SDK file defines but a type's or a protocol's descriptor or a number the check's
-  `NUMBER_CALLS` lists, so what they log is written in them; when another file calls a member of the message its
+  refers to anything another SDK file defines (the message's file to anything another of the three defines too) but a
+  type's or a protocol's descriptor or a number the check's `NUMBER_CALLS` lists, so what they log is written in
+  them and what the pinned message runs is in its pinned text; when another file calls a member of the message its
   `ALLOWED_MEMBERS` does not list whole, or any other symbol a vocabulary file defines that names the message; when
   any file calls, or a vocabulary file defines, an interpolation of the message in any form (one that throws, is
   asynchronous or returns a value, or one in an extension of `StringInterpolationProtocol`) its `INTERPOLATIONS` does
