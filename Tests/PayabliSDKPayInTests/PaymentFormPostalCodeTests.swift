@@ -197,13 +197,7 @@ final class PaymentFormPostalCodeTests: XCTestCase {
             (.cardPostalCode, method == .card ? Self.message(for: cardZip) : nil),
             (.billingPostalCode, billing.isShown ? Self.message(for: billing.value) : nil)
         ]
-        hosted.render {
-            drawnMessages.allSatisfy { hosted.drawnMessage(for: $0.0) == $0.1 } && hosted.drawnSubmitIsEnabled == false
-        }
-        for (field, message) in drawnMessages {
-            XCTAssertEqual(hosted.drawnMessage(for: field), message, "\(name) under \(field.rawValue)")
-        }
-        XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, "\(name) draws submit enabled, or none")
+        assertDrawnBlocked(hosted, messages: drawnMessages, name: name)
 
         do {
             _ = try await viewModel.submit()
@@ -221,6 +215,24 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         }
         hosted.render { hosted.drawnSubmitIsEnabled == true }
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
+    }
+
+    /// Reads a blocked cell from the hosted form: the message drawn under each postal code field, and the submit button
+    /// drawn off.
+    private func assertDrawnBlocked(
+        _ hosted: HostedPostalForm,
+        messages: [(PayabliPayInField, String?)],
+        name: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        hosted.render {
+            messages.allSatisfy { hosted.drawnMessage(for: $0.0) == $0.1 } && hosted.drawnSubmitIsEnabled == false
+        }
+        for (field, message) in messages {
+            XCTAssertEqual(hosted.drawnMessage(for: field), message, "\(name) under \(field.rawValue)", file: file, line: line)
+        }
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, "\(name) draws submit enabled, or none", file: file, line: line)
     }
 
     /// A postal code the service marked, edited by the payer to four digits, draws "Enter 5 digits" and keeps submit
