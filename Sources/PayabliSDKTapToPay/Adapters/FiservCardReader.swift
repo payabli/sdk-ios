@@ -509,12 +509,6 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
-        /// Builds a fresh `FiservTTPCardReader` (vendored from PayabliCardReaderCore).
-        /// Tears down the previous instance first — Apple's `PaymentCardReader`
-        /// allows only one per process.
-        ///
-        /// - Parameter creds: the credentials the reader is built with, as its vendor configuration.
-        /// - Returns: the new reader.
         /// Chooses how `prepareReader()` builds its reader.
         ///
         /// - Returns: a function from the credentials to the reader and the reader a charge runs on, which is that same
@@ -531,6 +525,12 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
+        /// Builds a fresh `FiservTTPCardReader` (vendored from PayabliCardReaderCore).
+        /// Tears down the previous instance first — Apple's `PaymentCardReader`
+        /// allows only one per process.
+        ///
+        /// - Parameter creds: the credentials the reader is built with, as its vendor configuration.
+        /// - Returns: the new reader.
         private func buildReader(credentials creds: Credentials) throws -> FiservTTPCardReader {
             lock.lock()
             reader?.finalize()
