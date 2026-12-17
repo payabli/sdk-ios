@@ -597,3 +597,17 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         }
     #endif
 }
+
+@available(iOS 18.0, *)
+extension FiservCardReader.Credentials: CustomStringConvertible, CustomReflectable {
+    /// The environment only. The keys, and the merchant's and terminal's identifiers, are left out, because this type
+    /// reaches assertion failures and crash reports without passing the logger.
+    var description: String {
+        "Credentials(environment: \(environment.rawValue))"
+    }
+
+    /// What `dump` and a debugger show: the environment only.
+    var customMirror: Mirror {
+        Mirror(self, children: ["environment": environment.rawValue], displayStyle: .struct)
+    }
+}

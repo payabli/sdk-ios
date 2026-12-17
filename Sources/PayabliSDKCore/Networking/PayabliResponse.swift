@@ -44,11 +44,16 @@ package struct PayabliResponse: Sendable {
     }
 }
 
-extension PayabliResponse: CustomStringConvertible {
+extension PayabliResponse: CustomStringConvertible, CustomReflectable {
     /// Never includes the headers or the body. A synthesized description prints every property, and this
     /// type reaches assertion failures and crash reports without passing the logger; a response body may
     /// carry cardholder data and a header may carry a credential.
     package var description: String {
         "PayabliResponse(status: \(statusCode), bodyBytes: \(body.count))"
+    }
+
+    /// What `dump` and a debugger show: the status and the body's size, as the description does.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["status": statusCode, "bodyBytes": body.count], displayStyle: .struct)
     }
 }
