@@ -78,12 +78,35 @@ UNPINNED = "Add the type to LOGGABLE_TYPES"
 ROUTE_MADE = "A route is made only by its literal initializer"
 CODE_MADE = "A response code is made only by decoding the service's answer"
 ID_MADE = "A transaction id is made only by decoding the service's answer"
+RECORD_MADE = "A log record is made only by its literal and the interpolations INTERPOLATIONS lists"
+HIDDEN = "An existential, opaque or generic type hides the type of a value it takes or returns"
+SHARED = "A static or global variable can hold text another file stored in it"
+AROUND_RECORD = "which a vocabulary file defines around a log record"
+# Code over the decline's stored code inside declarations that do not name it: closures, a local function, a list, a
+# forwarder, and a default argument of a listed function.
+OVER_HELD_CODE = ("private struct Pair {\n    let count: Int\n}\n\n"
+                  "extension PayabliDeclineError {\n"
+                  "    public var codeCount: Int {\n        let codes = [loggedCode]\n"
+                  "        let readers: [() -> ResponseCode?] = [{ self.loggedCode }]\n"
+                  "        let paired = { (pair: Pair, code: ResponseCode?) in pair.count + (code == nil ? 0 : 1) }\n"
+                  "        func one(_ code: ResponseCode?) -> Int { code == nil ? 0 : 1 }\n"
+                  "        return codes.count + (loggedCode.map { _ in 1 } ?? 0) + one(readers[0]())\n"
+                  "            + paired(Pair(count: 1), loggedCode)\n    }\n"
+                  "    public func later() -> () -> Int { { self.loggedCode == nil ? 0 : 1 } }\n"
+                  "    public func carrying(httpStatus: Int?, rawCode: String? = \"x\", loggedCode: ResponseCode?)\n"
+                  "        -> PayabliDeclineError { self }\n}\n")
+GENERIC_HAND = ("public func hand<T>(_ text: String, to sink: (T) -> Void) {\n"
+                "    sink(PayabliLogMessage(unchecked: text) as! T)\n}\n")
+ANY_HAND = ("public func hand(_ text: String, to sink: (Any) -> Void) {\n"
+            "    sink(PayabliLogMessage(unchecked: text))\n}\n")
+LOGGED_TEXT = "extension String {\n    public var logged: PayabliLogMessage { PayabliLogMessage(unchecked: self) }\n}\n"
+VERBATIM = "public func verbatim(_ text: String) -> PayabliLogMessage { PayabliLogMessage(unchecked: text) }\n"
 TRANSACTION_ID = ("public struct TransactionId: Decodable, PayabliLoggable {\n    private let paypoint: Int\n"
                   "    public init(from decoder: any Decoder) throws {\n"
                   "        paypoint = try decoder.singleValueContainer().decode(Int.self)\n    }\n"
                   '    public var logDescription: String { "x" }\n}\n')
 STRING_INTERPOLATION = ("extension PayabliLogMessage.StringInterpolation {\n"
-                        "    public mutating func appendInterpolation(_ value: String) { text += value }\n}\n")
+                        "    public mutating func appendInterpolation(_ value: String) { unchecked += value }\n}\n")
 STRING_SIGNATURE = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation(Swift.String) -> ()"
 MESSAGE_INTERPOLATION = "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation"
 
@@ -92,16 +115,16 @@ def text_interpolation(spelling: str) -> str:
     return f"extension PayabliLogMessage.StringInterpolation {{\n    {spelling}\n}}\n"
 
 
-THROWING = text_interpolation("public mutating func appendInterpolation(_ value: String) throws { text += value }")
-WAITING = text_interpolation("public mutating func appendInterpolation(_ value: String) async { text += value }")
+THROWING = text_interpolation("public mutating func appendInterpolation(_ value: String) throws { unchecked += value }")
+WAITING = text_interpolation("public mutating func appendInterpolation(_ value: String) async { unchecked += value }")
 RETURNING = text_interpolation(
     "@discardableResult public mutating func appendInterpolation(_ value: String) -> Bool {\n"
-    "        text += value\n        return true\n    }")
+    "        unchecked += value\n        return true\n    }")
 FLAG_RETURNING = text_interpolation(
     "@discardableResult public mutating func appendInterpolation(_ value: Bool) -> Bool {\n"
-    "        text += \"b\"\n        return value\n    }")
+    "        unchecked += \"b\"\n        return value\n    }")
 CONSTRAINED = ("extension StringInterpolationProtocol where Self == PayabliLogMessage.StringInterpolation {\n"
-               "    public mutating func appendInterpolation(_ value: String) { self.text += value }\n}\n")
+               "    public mutating func appendInterpolation(_ value: String) { self.unchecked += value }\n}\n")
 UNCONSTRAINED = ("extension StringInterpolationProtocol {\n"
                  "    public mutating func appendInterpolation(_ value: String) {}\n}\n")
 TEXT_CALLER = 'import PayabliSDKCore\n\npublic func f(_ s: String) -> PayabliLogMessage {\n    "v=\\(s)"\n}\n'
@@ -127,7 +150,7 @@ public struct PayabliLogMessage: ExpressibleByStringInterpolation {
     public let rendered: String
 
     public init(stringLiteral value: StaticString) { rendered = value.description }
-    public init(stringInterpolation: StringInterpolation) { rendered = stringInterpolation.text }
+    public init(stringInterpolation: StringInterpolation) { rendered = stringInterpolation.unchecked }
     public init(unchecked text: String) { rendered = text }
 
     public static func + (lhs: PayabliLogMessage, rhs: PayabliLogMessage) -> PayabliLogMessage {
@@ -135,11 +158,11 @@ public struct PayabliLogMessage: ExpressibleByStringInterpolation {
     }
 
     public struct StringInterpolation: StringInterpolationProtocol {
-        var text = ""
+        fileprivate var unchecked = ""
         public init(literalCapacity: Int, interpolationCount: Int) {}
-        public mutating func appendLiteral(_ literal: StaticString) { text += literal.description }
-        public mutating func appendInterpolation(_ value: Int) { text += String(value) }
-        package mutating func appendInterpolation(_ value: some PayabliLoggable) { text += value.logDescription }
+        public mutating func appendLiteral(_ literal: StaticString) { unchecked += literal.description }
+        public mutating func appendInterpolation(_ value: Int) { unchecked += String(value) }
+        package mutating func appendInterpolation(_ value: some PayabliLoggable) { unchecked += value.logDescription }
     }
 }
 
@@ -175,7 +198,7 @@ public enum PayabliErrorTypeCode: Int {
 }
 ''',
     "PayabliError.swift": '''
-public enum PayabliErrorType: Error, PayabliLoggable {
+public enum PayabliErrorType: Sendable, PayabliLoggable {
     case failed
     public var logDescription: String { "failed" }
 }
@@ -1052,14 +1075,13 @@ TREE_CASES = [
              f"defines PayabliSDKCore.ResponseCode.read(Swift.String) -> (). {CODE_MADE}",
              message="extension ResponseCode {\n    public mutating func read(_ text: String) { _ = text }\n}\n"),
     TreeCase("refuses an opaque result in the message's file",
-             "defines PayabliSDKCore.anyRoute() -> some. An opaque result",
+             f"defines PayabliSDKCore.anyRoute() -> some. {HIDDEN}",
              message='package func anyRoute() -> some PayabliLoggable { "/a" as RouteTemplate }\n'),
     TreeCase("refuses a second stored code in the message's file",
              f"defines PayabliSDKCore.Held.otherCode.getter : PayabliSDKCore.ResponseCode?. {CODE_MADE}",
              message="public struct Held {\n    public let otherCode: ResponseCode?\n}\n"),
     TreeCase("refuses a type declared inside a function that names a route in the message's file",
-             "defines nominal type descriptor for Local #1 in PayabliSDKCore.routeLocal() -> "
-             "PayabliSDKCore.RouteTemplate?",
+             "defines init() -> Local #1 in PayabliSDKCore.routeLocal() -> PayabliSDKCore.RouteTemplate? in Local #1",
              message="public func routeLocal() -> RouteTemplate? {\n    struct Local {}\n    _ = Local()\n"
              "    return nil\n}\n"),
     TreeCase("refuses a response made in the message's file", "A response is made only by the transport",
@@ -1077,6 +1099,61 @@ TREE_CASES = [
              caller_file="PayabliPayInError",
              caller="import Foundation\n" + CORE_IMPORT + "public func f() -> PayabliResponse {\n"
              "    PayabliResponse(statusCode: 1, headers: [:], body: Data([7]))\n}\n"),
+    TreeCase("allows closures, a local function, a list, a forwarder and a default argument over the stored code",
+             None, message_file="PayabliError.swift", message=OVER_HELD_CODE),
+    TreeCase("refuses an extension of text that makes a record in the message's file",
+             "PayabliLogMessage.o: error: defines (extension in PayabliSDKCore):Swift.String.logged.getter : "
+             f"PayabliSDKCore.PayabliLogMessage. {RECORD_MADE}", message=LOGGED_TEXT),
+    TreeCase("refuses another file calling an extension of text that makes a record",
+             "Caller.o: error: calls (extension in PayabliSDKCore):Swift.String.logged.getter : "
+             f"PayabliSDKCore.PayabliLogMessage, {AROUND_RECORD}", message=LOGGED_TEXT,
+             caller=CORE_IMPORT + "public func f(_ s: String) -> PayabliLogMessage { s.logged }\n"),
+    TreeCase("refuses a free function that makes a record in the message's file",
+             f"defines PayabliSDKCore.verbatim(Swift.String) -> PayabliSDKCore.PayabliLogMessage. {RECORD_MADE}",
+             message=VERBATIM),
+    TreeCase("refuses another file calling a free function that makes a record",
+             f"Caller.o: error: calls PayabliSDKCore.verbatim(Swift.String) -> PayabliSDKCore.PayabliLogMessage, "
+             f"{AROUND_RECORD}", message=VERBATIM,
+             caller=CORE_IMPORT + "public func f(_ s: String) -> PayabliLogMessage { verbatim(s) }\n"),
+    TreeCase("refuses text stored on a closed enum in the message's file",
+             f"defines static PayabliSDKCore.ErrorDomain.lastText : Swift.String. {SHARED}",
+             message="extension ErrorDomain {\n    public static var lastText = \"\"\n}\n"),
+    TreeCase("refuses text stored on a closed enum in the reader's vocabulary file",
+             f"defines static PayabliSDKTapToPay.CardNetwork.lastText.setter : Swift.String. {SHARED}",
+             vocabulary=BASE["PayabliSDKTapToPay"]["LoggableVocabularies.swift"].removeprefix(
+                 "\nimport PayabliSDKCore\n")
+             + "extension CardNetwork {\n    public static var lastText = \"\"\n}\n"),
+    TreeCase("refuses a stored error that carries text on a closed enum in the message's file",
+             "defines static PayabliSDKCore.ErrorDomain.lastDecline : PayabliSDKCore.PayabliDeclineError?. "
+             + SHARED, message="extension ErrorDomain {\n    public static var lastDecline: PayabliDeclineError?\n}\n"),
+    TreeCase("refuses a global variable in the message's file",
+             f"defines PayabliSDKCore.lastText : Swift.String. {SHARED}", message="public var lastText = \"\"\n"),
+    TreeCase("refuses a global variable's addressor in the message's file",
+             f"defines PayabliSDKCore.lastText.unsafeMutableAddressor : Swift.String. {SHARED}",
+             message="public var lastText = \"\"\n"),
+    TreeCase("refuses a static constant's initialization in the message's file",
+             f"defines one-time initialization function for fixedText. {SHARED}",
+             message="extension ErrorDomain {\n    static let fixedText = \"x\"\n}\n"),
+    TreeCase("refuses a generic parameter that hands a value back in the message's file",
+             f"defines PayabliSDKCore.hand<A>(_: Swift.String, to: (A) -> ()) -> (). {HIDDEN}", message=GENERIC_HAND),
+    TreeCase("refuses an existential parameter that hands a value back in the message's file",
+             f"defines PayabliSDKCore.hand(_: Swift.String, to: (Any) -> ()) -> (). {HIDDEN}", message=ANY_HAND),
+    TreeCase("refuses a closure inside a function that names a code, as that function",
+             "defines closure #1 (PayabliSDKCore.ResponseCode) -> Swift.Bool in static "
+             "PayabliSDKCore.ResponseCode.anyOf([PayabliSDKCore.ResponseCode]) -> Swift.Bool. A response code",
+             message="extension ResponseCode {\n    public static func anyOf(_ codes: [ResponseCode]) -> Bool {\n"
+             "        codes.contains { _ in true }\n    }\n}\n"),
+    TreeCase("refuses a stored property's initial value that names a route in the message's file",
+             "defines variable initialization expression of PayabliSDKCore.Holder.route : "
+             "PayabliSDKCore.RouteTemplate?. A route",
+             message="public struct Holder {\n    public var route: RouteTemplate? = nil\n}\n"),
+    TreeCase("allows a computed static number in the message's file", None,
+             message="extension ErrorDomain {\n    public static var count: Int { 2 }\n}\n"),
+    TreeCase("refuses an existential loggable result in the message's file",
+             f"defines PayabliSDKCore.anyValue() -> PayabliSDKCore.PayabliLoggable. {HIDDEN}",
+             message="package func anyValue() -> any PayabliLoggable { ErrorDomain.other }\n"),
+    TreeCase("refuses an Any result in the message's file", f"defines PayabliSDKCore.anything() -> Any. {HIDDEN}",
+             message='public func anything() -> Any { "/a" as RouteTemplate }\n'),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -1331,7 +1408,7 @@ MUTATIONS = [
      '        return f"calls {demangled}, an interpolation INTERPOLATIONS in this check does not list"',
      "        pass"),
     ("a vocabulary file's definitions are read against its list",
-     "and (reason := unlisted_definition(demangled))]", "and (reason := None)]"),
+     "and (reason := unlisted_definition(demangled, context.trees[raw]))]", "and (reason := None)]"),
     ("an interpolation's effects and result are read", "and demangled not in LISTED_INTERPOLATIONS)",
      'and re.sub(r"\\)(?: async)?(?: throws)? -> .*$", ") -> ()", demangled) not in LISTED_INTERPOLATIONS)'),
     ("an interpolation of the protocol is the message's",
@@ -1396,10 +1473,42 @@ MUTATIONS = [
     ("a transaction id is pinned", '    "PayabliSDKTapToPay.TransactionId": "A transaction id',
      '    "Nothing": "A transaction id'),
     ("a response is pinned", '    "PayabliSDKCore.PayabliResponse": "A response', '    "Nothing": "A response'),
-    ("an opaque result is read against the list", r'+ r")(?![\w])|-> some\b|opaque return type")', r'+ r")(?![\w])")'),
-    ("a kind with no signature is allowed", "(UNSIGNED.match(demangled) and", "(False and"),
-    ("a kind with an arrow is read against the list", 'and " -> " not in demangled):', "):"),
-    ("a value witness is a kind with no signature", "|(?:\\w+ )?value witness(?: table)? for", ""),
+    ("a kind with no value is not read", "if node is None or node.kind in NO_VALUE_KINDS:", "if node is None:"),
+    ("an outlined destroy holds no value", '"OutlinedDestroy", ', ""),
+    ("a demangling cache holds no value", '"TypeMetadataDemanglingCache",', ""),
+    ("a property descriptor holds no value", '"PropertyDescriptor",\n', "\n"),
+    ("a closure is read as the declaration it is in", "            text = rest\n", "            break\n"),
+    ("a forwarder and a default argument are read as their declaration", "            text = text[prefix.end():]\n",
+     "            break\n"),
+    ("a forwarder is read as its declaration", '"partial apply forwarder for |', '"'),
+    ("a default argument is read as its declaration", r"|default argument \d+ of ", ""),
+    ("a local function is read as the declaration it is in",
+     ' or any(child.kind == "LocalDeclName" for child in node.children):', ":"),
+    ("a closure's type is skipped whole", "        elif depth == 0 and text.startswith",
+     "        elif text.startswith"),
+    ("an arrow closes nothing", ' or (text[index] == ">" and text[index - 1] != "-"):', ' or text[index] == ">":'),
+    ("the message is read by its name", 'LISTED_MENTION = re.compile(r"appendInterpolation|" + MESSAGE_NAME.pattern',
+     'LISTED_MENTION = re.compile(r"appendInterpolation'),
+    ("a hidden value is read", "own and hides_value(node), own", "False, own"),
+    ("a parameter's value is read", 'NOT_VALUE_KINDS = frozenset({"DependentGenericSignature",',
+     'NOT_VALUE_KINDS = frozenset({"ArgumentTuple", "DependentGenericSignature",'),
+    ("a generic value is read", '(node.kind != "ProtocolWitness"\n', '(False\n'),
+    ("a witness's own type is not generic", '(node.kind != "ProtocolWitness"\n', '(True\n'),
+    ("storage is read", "own and is_storage(node)", "False"),
+    ("Swift's own code is not read for its types", "    own = not FOREIGN.match(demangled)\n", "    own = True\n"),
+    ("an addressor is storage", '    if node.kind in STORAGE_KINDS:\n        return True',
+     '    if False:\n        return True'),
+    ("a one-time initialization is storage", ', "GlobalVariableOnceFunction"})', "})"),
+    ("a static variable and its writes are storage",
+     "        return any(child.kind in WRITING_KINDS for child in node.children)", "        return False"),
+    ("a static setter writes storage", 'WRITING_KINDS = frozenset({"Setter", ', "WRITING_KINDS = frozenset({"),
+    ("a global variable is storage", 'variable.children[0].kind == "Module"', "False"),
+    ("a call around a record from another file is refused",
+     '        return f"calls {demangled}, which a vocabulary file defines around a log record"', "        pass"),
+    ("only what the vocabulary files define is read for a call around a record", "and raw in context.vocabulary and",
+     "and"),
+    ("a call to a symbol with no value is not a call around a record",
+     "and context.trees[raw].children[0].kind not in NO_VALUE_KINDS):", "):"),
     ("a private name's discriminator is dropped", 'if DISCRIMINATOR.sub(r"(\\g<name> in _)", demangled) in',
      "if demangled in"),
     ("a generic signature's requirements are context",
