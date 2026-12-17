@@ -22,6 +22,7 @@ from pathlib import Path
 CONFIG = Path(__file__).resolve().parents[2] / ".swiftlint.yml"
 PRIVACY = "os_log_privacy_outside_sink"
 VOCABULARY = "log_vocabulary_outside_its_files"
+SENSITIVE = "sensitive_field_in_log"
 SOURCE = "Sources/PayabliSDKPayIn/Probe.swift"
 SINK = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
 VOCABULARY_FILES = ("Sources/PayabliSDKCore/Logging/PayabliLogMessage.swift",
@@ -113,6 +114,24 @@ CASES += [
     vocabulary("allows a name that starts with a vocabulary name", "let logDescriptionWidth = 0\n", refused=False),
 ]
 
+
+
+def sensitive(label: str, text: str, refused: bool = True) -> Case:
+    return Case(label, text, SOURCE, refused, SENSITIVE)
+
+
+CASES += [
+    sensitive("refuses a token passed as safe in a message built apart",
+              'let message: PayabliLogMessage = "minted \\(safe: token)"\nlogger.info(message)\n'),
+    sensitive("refuses a token passed as an identifier", 'let message: PayabliLogMessage = "\\(identifier: token)"\n'),
+    sensitive("refuses a token property passed as safe",
+              'let message: PayabliLogMessage = "\\(safe: response.token)"\n'),
+    sensitive("refuses a token passed as safe with a format",
+              'let message: PayabliLogMessage = "\\(safe: token, x)"\n'),
+    sensitive("allows a longer name than token passed as safe",
+              'let message: PayabliLogMessage = "\\(safe: tokenKind)"\n', False),
+]
+
 # (what it proves, text in the rule, its replacement)
 MUTATIONS = [
     ("the rule reads Sources/ only", "    included: '/Sources/'\n    excluded: '/Sources/PayabliSDKCore",
@@ -144,6 +163,8 @@ MUTATIONS = [
     ("logDescription is refused", "|logDescription|", "|"),
     ("an interpolation is refused", "|appendInterpolation)", ")"),
     ("a vocabulary name starts at a word boundary", r"regex: '\b(PayabliLoggable", "regex: '(PayabliLoggable"),
+    ("a labelled token is refused", "|apiKey|token[,)])'\n", "|apiKey)'\n"),
+    ("a labelled token ends the value", "|apiKey|token[,)])'\n", "|apiKey|token)'\n"),
     ("a vocabulary name ends at a word boundary", r"appendInterpolation)\b'", "appendInterpolation)'"),
 ]
 
