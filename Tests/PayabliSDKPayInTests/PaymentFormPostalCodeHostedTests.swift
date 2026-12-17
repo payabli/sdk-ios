@@ -80,17 +80,21 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         XCTAssertEqual(hosted.announcements.count, 2, "\(hosted.announcements)")
     }
 
-    func testAPostalCodeRowKeepsItsHeightWhileTheMessageComesAndGoes() {
+    /// Read from where the form lays out the field drawn next, so a row that grows moves it down.
+    func testAPostalCodeRowKeepsItsHeightWhileTheMessageComesAndGoes() throws {
         let hosted = host()
-        for field in [PayabliPayInField.cardPostalCode, .billingPostalCode] {
+        let below: [(PayabliPayInField, PayabliPayInField)] = [
+            (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
+        ]
+        for (field, next) in below {
             hosted.set(field, "")
             hosted.settle()
-            let without = hosted.height()
+            let without = try XCTUnwrap(hosted.top(of: next), next.rawValue)
 
             hosted.set(field, "1234")
             hosted.render { hosted.viewModel.postalCodeValidationMessage(for: field) != nil }
             hosted.settle()
-            let with = hosted.height()
+            let with = try XCTUnwrap(hosted.top(of: next), next.rawValue)
 
             XCTAssertEqual(with, without, accuracy: 0.5, "\(field.rawValue) moves the rows below it")
             hosted.set(field, "12345")
@@ -123,21 +127,21 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
             )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode]
+                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode, .firstName]
             )
         )
         let hosted = HostedPostalForm(viewModel: viewModel)
-        hosted.render { hosted.textField(.cardPostalCode) != nil && hosted.textField(.billingPostalCode) != nil }
+        hosted.render { hosted.textField(.billingPostalCode) != nil && hosted.textField(.firstName) != nil }
         return hosted
     }
 }
 
-/// A card form showing both postal code fields, hosted in a window, with what it announces recorded.
+/// A card form showing both postal code fields, hosted in a scrolling window, with what it announces recorded.
 @MainActor
 private final class HostedPostalForm {
     let viewModel: PayabliPayInViewModel
     let form: PayabliPayInForm
-    let host: UIHostingController<PayabliPayInForm>
+    let host: UIHostingController<AnyView>
     private let recorder = AnnouncementRecorder()
 
     var announcements: [String] {
@@ -150,7 +154,8 @@ private final class HostedPostalForm {
         let recorder = recorder
         form.announce = { recorder.messages.append($0) }
         self.form = form
-        host = PayInUIKitHostingSupport.host(form)
+        // Top-aligned at its own height, as a host's scrolling screen draws it, so a row that grows moves what is below.
+        host = PayInUIKitHostingSupport.host(AnyView(ScrollView { form }))
     }
 
     func textField(_ field: PayabliPayInField) -> UITextField? {
@@ -190,9 +195,9 @@ private final class HostedPostalForm {
         }
     }
 
-    /// The height the form's own layout takes at a phone's width.
-    func height() -> CGFloat {
-        host.sizeThatFits(in: CGSize(width: 390, height: 4000)).height
+    /// Where the form lays out a field's box, in the hosting view's coordinates.
+    func top(of field: PayabliPayInField) -> CGFloat? {
+        textField(field).map { $0.convert($0.bounds, to: host.view).minY }
     }
 }
 
