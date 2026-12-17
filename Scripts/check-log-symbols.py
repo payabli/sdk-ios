@@ -283,6 +283,8 @@ def manifest_problems(root: Path) -> list[str]:
         if target.get("pluginUsages"):
             problems.append(f"Package.swift: error: {name} uses a build plugin, which writes code the check does not "
                             "read")
+        if kind != "test" and name.endswith("Tests"):
+            problems.append(f"Package.swift: error: {name} is named like a test bundle, whose objects the check skips")
         if not target.get("path"):
             # SwiftPM picks the folder of a target with no path among several, a link among them included.
             problems.append(f"Package.swift: error: {name} names no path, so which folder it compiles is SwiftPM's "

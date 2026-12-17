@@ -43,6 +43,7 @@ ELSEWHERE = "is compiled from Other, outside"
 CLIMBS = "is compiled from Sources/../Unscanned, outside"
 SHIPPED_IN_TESTS = "is compiled from Tests/Production, outside"
 NO_PATH = "P names no path"
+TEST_NAMED = "PayabliSDKNewTests is named like a test bundle"
 BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
@@ -712,6 +713,9 @@ TREE_CASES = [
     TreeCase("allows a manifest with one source target", None, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
                     'path: "Sources/P")])\n'),
+    TreeCase("refuses a source target named like a test bundle", TEST_NAMED, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "PayabliSDKNewTests", '
+                    'path: "Sources/New")])\n'),
     TreeCase("refuses a target that names no path", NO_PATH, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
     TreeCase("refuses an inline attribute with a space after the at sign", INLINED,
@@ -1072,6 +1076,8 @@ MUTATIONS = [
     ("a space after the dot still names a package call", r"\.\s*`?(?:package|macro|plugin)",
      r"\.`?(?:package|macro|plugin)"),
     ("a one-line string ends at its line break", ''' or (quote == '"' and char == "\\n")''', ""),
+    ("a source target named like a test bundle is refused",
+     '        if kind != "test" and name.endswith("Tests"):', "        if False:"),
     ("a target with no path is refused", '        if not target.get("path"):\n            # SwiftPM',
      "        if False:\n            # SwiftPM"),
     ("a target's path is resolved before it is compared",
