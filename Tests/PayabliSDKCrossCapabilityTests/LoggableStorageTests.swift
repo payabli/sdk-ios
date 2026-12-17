@@ -35,7 +35,7 @@ final class LoggableStorageTests: XCTestCase {
     }
 
     /// An optional number and a bridged one are refused, though a cast to `Int` reads each as a number, and so is a
-    /// value whose own mirror would show the walk less than it stores.
+    /// value with a mirror of its own, which shows the walk only the children it lists.
     func testTheWalkRefusesAnOptionalOrABridgedNumberOrAMirrorOfItsOwn() {
         let fixtures: [(value: any PayabliLoggable, problem: String)] = [
             (StoresOptionalNumber(), "StoresOptionalNumber.count holds a Swift.Optional<Swift.Int>"),
