@@ -130,26 +130,42 @@ final class PaymentFormPostalCodeTests: XCTestCase {
 
     // MARK: - Every cell, and the edit that moves each blocked one on
 
+    /// Each cell also runs with the host's own billing postal code, which is sent as given and is never checked: it
+    /// neither fills a required billing field nor stands in for the field's own value.
     func testEveryPostalCodeCellSubmitsOnlyWithZipsAndEachBlockedCellHasAnEditThatMovesItOn() async throws {
         for method in [PayabliPayInMethodType.card, .bankAccount] {
             for cardZip in ["", "1234", "12345"] {
                 for billing in BillingCell.allCases {
-                    try await check(method: method, cardZip: cardZip, billing: billing)
+                    for hostZip in [nil, "host-33139"] {
+                        try await check(method: method, cardZip: cardZip, billing: billing, hostZip: hostZip)
+                    }
                 }
             }
         }
     }
 
-    private func check(method: PayabliPayInMethodType, cardZip: String, billing: BillingCell) async throws {
-        let name = "\(method) card zip \(cardZip.debugDescription) billing \(billing)"
+    private func check(
+        method: PayabliPayInMethodType,
+        cardZip: String,
+        billing: BillingCell,
+        hostZip: String?
+    ) async throws {
+        let name = "\(method) card zip \(cardZip.debugDescription) billing \(billing) host zip \(hostZip ?? "none")"
         let transport = SendCountTransport()
         let viewModel = form(
             on: transport,
             methods: [.card, .bankAccount],
             showingBillingZip: billing.isShown,
-            requiredFields: billing.isRequired ? [.billingPostalCode] : []
+            requiredFields: billing.isRequired ? [.billingPostalCode] : [],
+            hostZip: hostZip
         )
         viewModel.selectedMethod = method
+        let cardBlocks = method == .card && cardZip != "12345"
+        let billingBlocks = billing.isShown && (billing.value.isEmpty ? billing.isRequired : billing.value != "12345")
+        let expected = !cardBlocks && !billingBlocks
+        // A blocked cell is drawn, so the field that unblocks it is read from the screen.
+        let hosted = expected ? nil : HostedPostalForm(viewModel: viewModel)
+        hosted?.render { hosted?.textField(method == .card ? .cardholderName : .accountHolder) != nil }
         if method == .card {
             fillCard(viewModel)
         } else {
@@ -157,16 +173,18 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         }
         viewModel.cardZipStorage = cardZip
         viewModel.billingZipStorage = billing.value
-
-        let cardBlocks = method == .card && cardZip != "12345"
-        let billingBlocks = billing.isShown && (billing.value.isEmpty ? billing.isRequired : billing.value != "12345")
-        let expected = !cardBlocks && !billingBlocks
         XCTAssertEqual(viewModel.canSubmit, expected, name)
 
-        if expected {
+        guard let hosted else {
             _ = try? await viewModel.submit()
-            let count = await transport.count
-            XCTAssertEqual(count, 1, name)
+            let requests = await transport.requests
+            XCTAssertEqual(requests.count, 1, name)
+            let body = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.body)) as? [String: Any],
+                name
+            )
+            let typed = billing.isShown && !billing.value.isEmpty ? billing.value : nil
+            XCTAssertEqual((body["customerData"] as? [String: Any])?["billingZip"] as? String, typed ?? hostZip, name)
             return
         }
         do {
@@ -175,6 +193,14 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         } catch is PayabliPayInError.InvalidInput {}
         let count = await transport.count
         XCTAssertEqual(count, 0, name)
+
+        hosted.settle()
+        let unblocking = (cardBlocks ? [PayabliPayInField.cardPostalCode] : []) + (billingBlocks ? [.billingPostalCode] : [])
+        for field in unblocking {
+            let textField = hosted.textField(field)
+            XCTAssertNotNil(textField, "\(name) draws no \(field.rawValue) field")
+            XCTAssertTrue(textField?.isEnabled ?? false, "\(name) draws \(field.rawValue) disabled")
+        }
 
         if cardBlocks {
             viewModel.cardZip = "12345"
@@ -253,13 +279,15 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         on transport: SendCountTransport,
         methods: [PayabliPayInMethodType] = [.card],
         showingBillingZip: Bool = false,
-        requiredFields: Set<PayabliPayInField> = []
+        requiredFields: Set<PayabliPayInField> = [],
+        hostZip: String? = nil
     ) -> PayabliPayInViewModel {
         let extra: [PayabliPayInField] = showingBillingZip ? [.billingPostalCode] : []
         return PayabliPayInViewModel(
             component: PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport),
             operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
+                customerData: hostZip.map { PayabliPayInCustomerData(billingZip: $0) }
             )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: methods,
