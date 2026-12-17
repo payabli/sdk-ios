@@ -12,7 +12,7 @@ struct TTPConfig: Sendable, CustomStringConvertible, CustomReflectable {
         return "TTPConfig(credentials: \(count))"
     }
 
-    /// What `dump` and a debugger show: the same count.
+    /// What `dump` and `po` show: the same count.
     var customMirror: Mirror {
         Mirror(self, children: ["credentialCount": providerCredentials.count], displayStyle: .struct)
     }

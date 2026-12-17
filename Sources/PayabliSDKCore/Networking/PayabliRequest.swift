@@ -105,7 +105,7 @@ extension PayabliRequest: CustomStringConvertible, CustomReflectable {
         "PayabliRequest(method: \(method.rawValue), route: \(routeText))"
     }
 
-    /// What `dump` and a debugger show: the same two values.
+    /// What `dump` and `po` show: the same two values.
     package var customMirror: Mirror {
         Mirror(self, children: ["method": method.rawValue, "route": routeText], displayStyle: .struct)
     }
