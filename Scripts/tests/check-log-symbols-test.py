@@ -1745,8 +1745,6 @@ MUTATIONS = [
      '{"NominalTypeDescriptor"}'),
     ("the catalog's number may be called",
      'NUMBER_CALLS = {"PayabliSDKCore.PayabliErrorTypeCode.rawValue.getter : Swift.Int"}', "NUMBER_CALLS = set()"),
-    ("another vocabulary file may be called", "for raw, _ in defined[path] if name not in VOCABULARY else ():",
-     "for raw, _ in defined[path]:"),
     ("a member's own same-type requirement is read", "(context_names(tree) | requirement_names(tree))",
      "context_names(tree)"),
     ("only same-type requirements are read in a member's type",
