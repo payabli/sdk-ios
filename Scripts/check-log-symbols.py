@@ -32,11 +32,17 @@ The checks:
   * only the files TYPE_RULES names call each member it lists of a type a record shows, and no file calls a member it
     leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type that
     stores one; and only the types in LOGGABLE_TYPES conform to `PayabliLoggable`;
-  * every symbol a vocabulary file defines that names an interpolation, a route, a response code, a transaction id, a
-    response or an opaque result is one VOCABULARY_DEFINITIONS lists whole: the interpolations, the one initializer
-    MADE_BY names for each value, the decline's stored code (HELD, the one stored property outside those types that
-    keeps such a value), and the values' own accessors, witnesses and private helpers. Metadata, descriptors, witness
-    tables and value witnesses carry no signature and are not read against the list, unless they hold an arrow;
+  * every symbol a vocabulary file defines is one VOCABULARY_DEFINITIONS lists whole when it names an interpolation,
+    the message or its interpolation type, a route, a response code, a transaction id or a response; when, written in
+    the SDK, it takes or returns a value of an existential, opaque or generic type (a closure or `inout` parameter
+    hands one back); or when it is a static or global variable, its storage or a write to it. Those are the
+    interpolations, the one initializer MADE_BY names for each value, the decline's stored code (HELD, in a vocabulary
+    file the one stored property outside those types that keeps such a value), and the values' own accessors,
+    witnesses, private helpers and constants. A kind that holds no code able to make a value (NO_VALUE_KINDS:
+    metadata, descriptors, witness tables, caches, the compiler's copies and destroys) is not read, and a closure, a
+    local function, a forwarder or a default argument is read as the declaration it is in;
+  * no other file calls a symbol a vocabulary file defines that names the message, unless it is a member of the
+    message ALLOWED_MEMBERS lists, so a function or an extension of another type cannot make a record from text;
   * the sink's text is the one this check was last changed against.
 
 What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
@@ -48,7 +54,8 @@ conformance or a description the runtime finds while it runs, as `String(describ
 for a type the file names (no code here does that today; a later change narrows the vocabulary to the logging files
 and refuses those lookups there), JSON a file DECODER_RULES lists builds itself and then decodes, a type such a file
 declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, a value a vocabulary file
-decodes from a decoder it builds itself, compiler flags passed outside the manifest, a manifest that compiles another
+decodes from a decoder it builds itself, text a vocabulary file reads from the system (the environment, user
+defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that compiles another
 file as the sink or adds a target outside SOURCE_FOLDERS or in another language, and code compiled only for x86_64.
 
 Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
@@ -286,6 +293,8 @@ LOGGABLE_TYPES = frozenset({
     "PayabliSDKTapToPay.CustomerFieldPresence", "PayabliSDKTapToPay.ReaderTransactionState",
 })
 CONFORMANCE = re.compile(r"protocol conformance descriptor for (?P<type>.+) : PayabliSDKCore\.PayabliLoggable in \w+")
+# The message or its interpolation type, wherever a symbol names it.
+MESSAGE_NAME = re.compile(r"(?<![\w.])PayabliSDKCore\.PayabliLogMessage(?![\w])")
 # The types a vocabulary file may name only in a spelling VOCABULARY_DEFINITIONS lists, with why. Any other symbol
 # naming one (a factory, an `inout` or `mutating` member, a property, a closure) could make a value from text.
 PINNED = {
@@ -294,17 +303,59 @@ PINNED = {
     "PayabliSDKTapToPay.TransactionId": "A transaction id is made only by decoding the service's answer",
     "PayabliSDKCore.PayabliResponse": "A response is made only by the transport",
 }
-# A defined symbol a vocabulary file's list is read for: one naming an interpolation, a pinned type, or an opaque
-# result, whose type the symbol does not name.
-LISTED_MENTION = re.compile(r"appendInterpolation|(?<![\w.])(?:" + "|".join(re.escape(name) for name in PINNED)
-                            + r")(?![\w])|-> some\b|opaque return type")
-# The kinds of symbol that name a type and carry no signature: metadata, descriptors, witness tables and value
-# witnesses. One of these holding an arrow is read against the list like any other.
-UNSIGNED = re.compile(r"(?:(?:full )?type metadata(?: accessor)? for|nominal type descriptor for|anonymous descriptor"
-                      r"|(?:\w+ )?value witness(?: table)? for|reflection metadata (?:field|associated type) descriptor"
-                      r"|(?:metadata instantiation cache for )?protocol conformance descriptor for"
-                      r"|protocol witness table for|lazy protocol witness table (?:accessor|cache variable) for type"
-                      r"|(?:associated type|base) witness table accessor for) ")
+# A defined symbol a vocabulary file's list is read for by its text: one naming an interpolation, the message or its
+# interpolation type, or a pinned type.
+LISTED_MENTION = re.compile(r"appendInterpolation|" + MESSAGE_NAME.pattern + "|(?<![\\w.])(?:"
+                            + "|".join(re.escape(name) for name in PINNED) + r")(?![\w])")
+# The kinds of type that hide the type of a value: an existential (`any P`, `Any`, `AnyObject`) or an opaque type.
+HIDING_KINDS = frozenset({"ProtocolList", "ProtocolListWithClass", "ProtocolListWithAnyObject", "OpaqueReturnType",
+                          "OpaqueType", "ExistentialMetatype", "ConstrainedExistential"})
+# The parts of a declaration's tree that are not the type of a value it takes, returns or holds.
+NOT_VALUE_KINDS = frozenset({"DependentGenericSignature", "ProtocolConformance"})
+# A declaration another module wrote, emitted into this object: the demangled text starts with that module.
+FOREIGN = re.compile(r"(?:static )?(?:\(extension in (?!PayabliSDK)\w+\):|(?!PayabliSDK)\w+\.)")
+# The kinds that write a variable, or reach its storage, rather than read it.
+WRITING_KINDS = frozenset({"Setter", "ModifyAccessor", "Modify2Accessor", "MaterializeForSet", "WillSet", "DidSet",
+                           "InitAccessor", "Initializer", "Variable"})
+STORAGE_KINDS = frozenset({"UnsafeMutableAddressor", "OwningMutableAddressor", "NativeOwningMutableAddressor",
+                           "NativePinningMutableAddressor", "UnsafeAddressor", "OwningAddressor",
+                           "NativeOwningAddressor", "NativePinningAddressor", "GlobalVariableOnceFunction"})
+# The kinds of symbol, as the demangler's tree names them, that hold no code able to make a value: metadata,
+# descriptors, witness tables and their caches, the compiler's copies and destroys of a value, a token a one-time
+# initialization sets, and a thunk that only passes a call on to the function it is handed, which is read where it is
+# defined. Every other kind is read as code.
+NO_VALUE_KINDS = frozenset({
+    "AnonymousDescriptor", "AssociatedConformanceDescriptor", "AssociatedTypeDescriptor",
+    "AssociatedTypeMetadataAccessor", "AssociatedTypeWitnessTableAccessor", "BaseConformanceDescriptor",
+    "BaseWitnessTableAccessor", "CanonicalSpecializedGenericTypeMetadataAccessFunction", "ClassMetadataBaseOffset",
+    "DefaultAssociatedConformanceAccessor", "ExtensionDescriptor", "FieldOffset", "FullTypeMetadata",
+    "GenericProtocolWitnessTable", "GenericProtocolWitnessTableInstantiationFunction", "GenericTypeMetadataPattern",
+    "GlobalVariableOnceToken", "LazyProtocolWitnessTableAccessor", "LazyProtocolWitnessTableCacheVariable",
+    "MetadataInstantiationCache", "MethodDescriptor", "ModuleDescriptor", "NominalTypeDescriptor",
+    "NominalTypeDescriptorRecord", "OpaqueTypeDescriptor", "OpaqueTypeDescriptorAccessor",
+    "OpaqueTypeDescriptorAccessorImpl", "OpaqueTypeDescriptorAccessorKey", "OpaqueTypeDescriptorAccessorVar",
+    "OpaqueTypeDescriptorRecord", "OutlinedAssignWithCopy",
+    "OutlinedAssignWithCopyNoValueWitness", "OutlinedAssignWithTake", "OutlinedAssignWithTakeNoValueWitness",
+    "OutlinedConsume", "OutlinedCopy", "OutlinedDestroy", "OutlinedDestroyNoValueWitness",
+    "OutlinedInitializeWithCopy", "OutlinedInitializeWithCopyNoValueWitness", "OutlinedInitializeWithTake",
+    "OutlinedInitializeWithTakeNoValueWitness", "OutlinedRelease", "OutlinedRetain", "PropertyDescriptor",
+    "ProtocolConformanceDescriptor", "ProtocolConformanceDescriptorRecord", "ProtocolDescriptor",
+    "ProtocolDescriptorRecord", "ProtocolRequirementsBaseDescriptor", "ProtocolWitnessTable",
+    "ProtocolWitnessTablePattern", "ReabstractionThunk", "ReabstractionThunkHelper",
+    "ReabstractionThunkHelperWithGlobalActor", "ReabstractionThunkHelperWithSelf",
+    "ReflectionMetadataAssocTypeDescriptor", "ReflectionMetadataBuiltinDescriptor",
+    "ReflectionMetadataFieldDescriptor", "ReflectionMetadataSuperclassDescriptor", "ResilientProtocolWitnessTable",
+    "TypeMetadata", "TypeMetadataAccessFunction", "TypeMetadataCompletionFunction", "TypeMetadataDemanglingCache",
+    "TypeMetadataInstantiationCache", "TypeMetadataInstantiationFunction", "TypeMetadataLazyCache",
+    "TypeMetadataMangledNameRef", "TypeMetadataSingletonInitializationCache", "ValueWitness", "ValueWitnessTable",
+})
+# The kinds that are code written inside another declaration, read as that declaration: a closure, a forwarder that
+# applies a function, and a default argument's value. A local function is one too, found by its `LocalDeclName`.
+INSIDE_KINDS = frozenset({"ExplicitClosure", "ImplicitClosure", "PartialApplyForwarder", "DefaultArgumentInitializer"})
+# What the demangler writes before the declaration a forwarder or a default argument belongs to.
+INSIDE_PREFIX = re.compile(r"partial apply forwarder for |default argument \d+ of ")
+# The start of a closure's or a local function's text: its name and number, then its type and ` in `.
+LOCAL_NAME = re.compile(r"(?:implicit closure|closure|[^\s#]+) #\d+ ")
 # A private name's file discriminator, dropped before a symbol is compared with the list.
 DISCRIMINATOR = re.compile(r"\((?P<name>\w+) in _[0-9A-F]{32}\)")
 # The one initializer each pinned value type is made by: a route by its literal, a value from the service by decoding
@@ -314,20 +365,52 @@ MADE_BY = frozenset({
     "PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws -> PayabliSDKCore.ResponseCode",
     "PayabliSDKTapToPay.TransactionId.init(from: Swift.Decoder) throws -> PayabliSDKTapToPay.TransactionId",
 })
-# The one stored property outside the pinned types that keeps a pinned value: the decoded code a decline carries.
-# Its accessors return what was stored.
+# In a vocabulary file, the one stored property outside the pinned types that keeps a pinned value: the decoded code a
+# decline carries. Its getter returns what was stored.
 HELD = frozenset({
     "PayabliSDKCore.PayabliDeclineError.loggedCode.getter : PayabliSDKCore.ResponseCode?",
-    "property descriptor for PayabliSDKCore.PayabliDeclineError.loggedCode : PayabliSDKCore.ResponseCode?",
 })
-# Every other symbol the vocabulary files define that LISTED_MENTION finds, with private discriminators dropped: the
-# values' own accessors, descriptions, comparisons, conformance witnesses, private parsing helpers and their closures,
-# and the decline's initializers that take a decoded code.
+# Every other symbol the vocabulary files define that `unlisted_definition` reads, with private discriminators
+# dropped: the values' and the message's own accessors, descriptions, comparisons, conformance witnesses and private
+# helpers, the errors' decoders and the initializers and witnesses that take or return an error, the decline's
+# initializers that take a decoded code, and the static constants: the errors' default reasons and the message's
+# card number length.
 DEFINED = frozenset({
+    "PayabliSDKCore.ErrorDomain.init(of: Swift.Error) -> PayabliSDKCore.ErrorDomain",
     "PayabliSDKCore.PayabliDeclineError.carrying(httpStatus: Swift.Int?, rawCode: Swift.String?, loggedCode: "
     "PayabliSDKCore.ResponseCode?) -> PayabliSDKCore.PayabliDeclineError",
+    "PayabliSDKCore.PayabliDeclineError.defaultReason.unsafeMutableAddressor : Swift.String",
     "PayabliSDKCore.PayabliDeclineError.init(copying: PayabliSDKCore.PayabliDeclineError, httpStatus: Swift.Int?, "
     "rawCode: Swift.String?, loggedCode: PayabliSDKCore.ResponseCode?) -> PayabliSDKCore.PayabliDeclineError",
+    "PayabliSDKCore.PayabliDeclineError.init(from: Swift.Decoder) throws -> PayabliSDKCore.PayabliDeclineError",
+    "PayabliSDKCore.PayabliFieldError.init(from: Swift.Decoder) throws -> PayabliSDKCore.PayabliFieldError",
+    "PayabliSDKCore.PayabliGenericError.init(type: PayabliSDKCore.PayabliErrorType, reason: Swift.String, detail: "
+    "Swift.String?, underlying: Swift.Error?) -> PayabliSDKCore.PayabliGenericError",
+    "PayabliSDKCore.PayabliGenericError.init(type: PayabliSDKCore.PayabliErrorType, reason: Swift.String, detail: "
+    "Swift.String?, underlying: Swift.Error?, httpStatus: Swift.Int?, rawCode: Swift.String?) -> "
+    "PayabliSDKCore.PayabliGenericError",
+    "PayabliSDKCore.PayabliGenericError.underlying.getter : Swift.Error?",
+    "PayabliSDKCore.PayabliLogMessage.(cardNumberLength in _).unsafeMutableAddressor : Swift.Int",
+    "PayabliSDKCore.PayabliLogMessage.(unchecked in _).getter : Swift.String",
+    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.(unchecked in _).getter : Swift.String",
+    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.(unchecked in _).setter : Swift.String",
+    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendLiteral(Swift.StaticString) -> ()",
+    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.init(literalCapacity: Swift.Int, interpolationCount: "
+    "Swift.Int) -> PayabliSDKCore.PayabliLogMessage.StringInterpolation",
+    "PayabliSDKCore.PayabliLogMessage.customMirror.getter : Swift.Mirror",
+    "PayabliSDKCore.PayabliLogMessage.debugDescription.getter : Swift.String",
+    "PayabliSDKCore.PayabliLogMessage.description.getter : Swift.String",
+    "PayabliSDKCore.PayabliLogMessage.init(stringInterpolation: "
+    "PayabliSDKCore.PayabliLogMessage.StringInterpolation) -> PayabliSDKCore.PayabliLogMessage",
+    "PayabliSDKCore.PayabliLogMessage.init(stringLiteral: Swift.StaticString) -> PayabliSDKCore.PayabliLogMessage",
+    "PayabliSDKCore.PayabliLogMessage.init(unchecked: Swift.String) -> PayabliSDKCore.PayabliLogMessage",
+    "PayabliSDKCore.PayabliLogMessage.rendered.getter : Swift.String",
+    "PayabliSDKCore.PayabliPaymentError.asPayabliError.getter : PayabliSDKCore.PayabliError",
+    "PayabliSDKCore.PayabliServerError.defaultReason.unsafeMutableAddressor : Swift.String",
+    "PayabliSDKCore.PayabliServerError.init(from: Swift.Decoder) throws -> PayabliSDKCore.PayabliServerError",
+    "PayabliSDKCore.PayabliValidationError.defaultReason.unsafeMutableAddressor : Swift.String",
+    "PayabliSDKCore.PayabliValidationError.init(from: Swift.Decoder) throws -> "
+    "PayabliSDKCore.PayabliValidationError",
     "PayabliSDKCore.ResponseCode.(Parts in _).digits.getter : Swift.Int",
     "PayabliSDKCore.ResponseCode.(Parts in _).init(letter: Swift.Int, digits: Swift.Int, width: Swift.Int) -> "
     "PayabliSDKCore.ResponseCode.(Parts in _)",
@@ -349,58 +432,100 @@ DEFINED = frozenset({
     "PayabliSDKTapToPay.TransactionId.(low in _).getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.(paypoint in _).getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.logDescription.getter : Swift.String",
-    "closure #1 (Swift.ArraySlice<Swift.UInt64>) -> Swift.UInt64 in static "
-    "PayabliSDKTapToPay.TransactionId.(hexHalves in _)(of: [Swift.UInt8]) -> (high: Swift.UInt64, low: Swift.UInt64)?",
-    "closure #1 (Swift.Int) -> Swift.String in PayabliSDKTapToPay.TransactionId.logDescription.getter : Swift.String",
-    "closure #1 (Swift.UInt64, Swift.UInt64) -> Swift.UInt64 in closure #1 (Swift.ArraySlice<Swift.UInt64>) -> "
-    "Swift.UInt64 in static PayabliSDKTapToPay.TransactionId.(hexHalves in _)(of: [Swift.UInt8]) -> (high: "
-    "Swift.UInt64, low: Swift.UInt64)?",
-    "closure #1 (Swift.UInt8) -> Swift.Bool in static PayabliSDKCore.ResponseCode.(parts in _)(of: Swift.String) -> "
-    "PayabliSDKCore.ResponseCode.(Parts in _)",
-    "closure #1 (Swift.UInt8) -> Swift.Bool in static PayabliSDKTapToPay.TransactionId.(parts in _)(of: "
-    "Swift.String) -> PayabliSDKTapToPay.TransactionId.(Parts in _)",
-    "closure #2 (Swift.Int, Swift.UInt8) -> Swift.Int in static PayabliSDKCore.ResponseCode.(parts in _)(of: "
-    "Swift.String) -> PayabliSDKCore.ResponseCode.(Parts in _)",
-    "closure #2 (Swift.Int, Swift.UInt8) -> Swift.Int in static PayabliSDKTapToPay.TransactionId.(parts in _)(of: "
-    "Swift.String) -> PayabliSDKTapToPay.TransactionId.(Parts in _)",
-    "implicit closure #1 (A) -> Swift.String in "
-    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation<A where A: "
-    "PayabliSDKCore.PayabliLoggable>([A]) -> ()",
-    "implicit closure #1 (Swift.Int) -> Swift.String in "
-    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation(Swift.Int?) -> ()",
-    "implicit closure #1 (Swift.Int) -> Swift.String in PayabliSDKCore.ResponseCode.init(from: Swift.Decoder) throws "
-    "-> PayabliSDKCore.ResponseCode",
-    "partial apply forwarder for implicit closure #1 (A) -> Swift.String in "
-    "PayabliSDKCore.PayabliLogMessage.StringInterpolation.appendInterpolation<A where A: "
-    "PayabliSDKCore.PayabliLoggable>([A]) -> ()",
-    "property descriptor for PayabliSDKCore.ResponseCode.logDescription : Swift.String",
-    "property descriptor for PayabliSDKCore.RouteTemplate.logDescription : Swift.String",
-    "property descriptor for PayabliSDKCore.RouteTemplate.path : Swift.String",
-    "property descriptor for PayabliSDKTapToPay.TransactionId.logDescription : Swift.String",
+    "key path getter for PayabliSDKCore.PayabliLoggable.logDescription : Swift.String : <A where A: "
+    "PayabliSDKCore.PayabliLoggable>A",
+    "one-time initialization function for (cardNumberLength in _)",
+    "one-time initialization function for defaultReason",
     "protocol witness for PayabliSDKCore.PayabliLoggable.logDescription.getter : Swift.String in conformance "
     "PayabliSDKCore.ResponseCode : PayabliSDKCore.PayabliLoggable in PayabliSDKCore",
     "protocol witness for PayabliSDKCore.PayabliLoggable.logDescription.getter : Swift.String in conformance "
     "PayabliSDKCore.RouteTemplate : PayabliSDKCore.PayabliLoggable in PayabliSDKCore",
     "protocol witness for PayabliSDKCore.PayabliLoggable.logDescription.getter : Swift.String in conformance "
     "PayabliSDKTapToPay.TransactionId : PayabliSDKCore.PayabliLoggable in PayabliSDKTapToPay",
+    "protocol witness for Swift.CustomDebugStringConvertible.debugDescription.getter : Swift.String in conformance "
+    "PayabliSDKCore.PayabliLogMessage : Swift.CustomDebugStringConvertible in PayabliSDKCore",
+    "protocol witness for Swift.CustomReflectable.customMirror.getter : Swift.Mirror in conformance "
+    "PayabliSDKCore.PayabliLogMessage : Swift.CustomReflectable in PayabliSDKCore",
+    "protocol witness for Swift.CustomStringConvertible.description.getter : Swift.String in conformance "
+    "PayabliSDKCore.PayabliLogMessage : Swift.CustomStringConvertible in PayabliSDKCore",
+    "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
+    "PayabliSDKCore.PayabliDeclineError : Swift.Decodable in PayabliSDKCore",
+    "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
+    "PayabliSDKCore.PayabliFieldError : Swift.Decodable in PayabliSDKCore",
+    "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
+    "PayabliSDKCore.PayabliServerError : Swift.Decodable in PayabliSDKCore",
+    "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
+    "PayabliSDKCore.PayabliValidationError : Swift.Decodable in PayabliSDKCore",
     "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
     "PayabliSDKCore.ResponseCode : Swift.Decodable in PayabliSDKCore",
     "protocol witness for Swift.Decodable.init(from: Swift.Decoder) throws -> A in conformance "
     "PayabliSDKTapToPay.TransactionId : Swift.Decodable in PayabliSDKTapToPay",
+    "protocol witness for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliDeclineError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliGenericError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliPaymentError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliServerError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._getEmbeddedNSError() -> Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliValidationError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._userInfo.getter : Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliDeclineError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._userInfo.getter : Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliGenericError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._userInfo.getter : Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliPaymentError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._userInfo.getter : Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliServerError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.Error._userInfo.getter : Swift.AnyObject? in conformance "
+    "PayabliSDKCore.PayabliValidationError : Swift.Error in PayabliSDKCore",
+    "protocol witness for Swift.ExpressibleByExtendedGraphemeClusterLiteral.init(extendedGraphemeClusterLiteral: "
+    "A.ExtendedGraphemeClusterLiteralType) -> A in conformance PayabliSDKCore.PayabliLogMessage : "
+    "Swift.ExpressibleByExtendedGraphemeClusterLiteral in PayabliSDKCore",
     "protocol witness for Swift.ExpressibleByExtendedGraphemeClusterLiteral.init(extendedGraphemeClusterLiteral: "
     "A.ExtendedGraphemeClusterLiteralType) -> A in conformance PayabliSDKCore.RouteTemplate : "
     "Swift.ExpressibleByExtendedGraphemeClusterLiteral in PayabliSDKCore",
+    "protocol witness for Swift.ExpressibleByStringInterpolation.init(stringInterpolation: A.StringInterpolation) "
+    "-> A in conformance PayabliSDKCore.PayabliLogMessage : Swift.ExpressibleByStringInterpolation in "
+    "PayabliSDKCore",
+    "protocol witness for Swift.ExpressibleByStringLiteral.init(stringLiteral: A.StringLiteralType) -> A in "
+    "conformance PayabliSDKCore.PayabliLogMessage : Swift.ExpressibleByStringLiteral in PayabliSDKCore",
     "protocol witness for Swift.ExpressibleByStringLiteral.init(stringLiteral: A.StringLiteralType) -> A in "
     "conformance PayabliSDKCore.RouteTemplate : Swift.ExpressibleByStringLiteral in PayabliSDKCore",
     "protocol witness for Swift.ExpressibleByUnicodeScalarLiteral.init(unicodeScalarLiteral: "
+    "A.UnicodeScalarLiteralType) -> A in conformance PayabliSDKCore.PayabliLogMessage : "
+    "Swift.ExpressibleByUnicodeScalarLiteral in PayabliSDKCore",
+    "protocol witness for Swift.ExpressibleByUnicodeScalarLiteral.init(unicodeScalarLiteral: "
     "A.UnicodeScalarLiteralType) -> A in conformance PayabliSDKCore.RouteTemplate : "
     "Swift.ExpressibleByUnicodeScalarLiteral in PayabliSDKCore",
+    "protocol witness for Swift.StringInterpolationProtocol.appendLiteral(A.StringLiteralType) -> () in "
+    "conformance PayabliSDKCore.PayabliLogMessage.StringInterpolation : Swift.StringInterpolationProtocol in "
+    "PayabliSDKCore",
+    "protocol witness for Swift.StringInterpolationProtocol.init(literalCapacity: Swift.Int, interpolationCount: "
+    "Swift.Int) -> A in conformance PayabliSDKCore.PayabliLogMessage.StringInterpolation : "
+    "Swift.StringInterpolationProtocol in PayabliSDKCore",
+    "protocol witness for static Swift.Equatable.== infix(A, A) -> Swift.Bool in conformance "
+    "PayabliSDKCore.PayabliLogMessage : Swift.Equatable in PayabliSDKCore",
     "protocol witness for static Swift.Equatable.== infix(A, A) -> Swift.Bool in conformance "
     "PayabliSDKCore.ResponseCode : Swift.Equatable in PayabliSDKCore",
     "protocol witness for static Swift.Equatable.== infix(A, A) -> Swift.Bool in conformance "
     "PayabliSDKCore.RouteTemplate : Swift.Equatable in PayabliSDKCore",
     "protocol witness for static Swift.Equatable.== infix(A, A) -> Swift.Bool in conformance "
     "PayabliSDKTapToPay.TransactionId : Swift.Equatable in PayabliSDKTapToPay",
+    "static PayabliSDKCore.PayabliDeclineError.defaultReason : Swift.String",
+    "static PayabliSDKCore.PayabliLogMessage.(cardNumberLength in _) : Swift.Int",
+    "static PayabliSDKCore.PayabliLogMessage.(cardNumberLength in _).getter : Swift.Int",
+    "static PayabliSDKCore.PayabliLogMessage.(isASCIILetter in _)(Swift.Unicode.Scalar) -> Swift.Bool",
+    "static PayabliSDKCore.PayabliLogMessage.(longDigitRuns in _)(in: Swift.String) -> "
+    "[Swift.ClosedRange<Swift.Int>]",
+    "static PayabliSDKCore.PayabliLogMessage.(longDigitRunsRedacted in _)(Swift.String) -> Swift.String",
+    "static PayabliSDKCore.PayabliLogMessage.+ infix(PayabliSDKCore.PayabliLogMessage, "
+    "PayabliSDKCore.PayabliLogMessage) -> PayabliSDKCore.PayabliLogMessage",
+    "static PayabliSDKCore.PayabliLogMessage.== infix(PayabliSDKCore.PayabliLogMessage, "
+    "PayabliSDKCore.PayabliLogMessage) -> Swift.Bool",
+    "static PayabliSDKCore.PayabliServerError.defaultReason : Swift.String",
+    "static PayabliSDKCore.PayabliValidationError.defaultReason : Swift.String",
     "static PayabliSDKCore.ResponseCode.(parts in _)(of: Swift.String) -> PayabliSDKCore.ResponseCode.(Parts in _)",
     "static PayabliSDKCore.ResponseCode.__derived_struct_equals(PayabliSDKCore.ResponseCode, "
     "PayabliSDKCore.ResponseCode) -> Swift.Bool",
@@ -412,6 +537,8 @@ DEFINED = frozenset({
     "PayabliSDKTapToPay.TransactionId.(Parts in _)",
     "static PayabliSDKTapToPay.TransactionId.__derived_struct_equals(PayabliSDKTapToPay.TransactionId, "
     "PayabliSDKTapToPay.TransactionId) -> Swift.Bool",
+    "variable initialization expression of PayabliSDKCore.PayabliLogMessage.StringInterpolation.(unchecked in _) : "
+    "Swift.String",
 })
 VOCABULARY_DEFINITIONS = LISTED_INTERPOLATIONS | MADE_BY | HELD | DEFINED
 
@@ -649,14 +776,108 @@ def unlisted_interpolation(demangled: str) -> bool:
             and demangled not in LISTED_INTERPOLATIONS)
 
 
-def unlisted_definition(demangled: str) -> str | None:
-    """Return why a vocabulary file may not define a symbol that names an interpolation, a pinned type or an opaque
-    result, when VOCABULARY_DEFINITIONS does not list it.
+def after_local_name(text: str) -> str | None:
+    """Return what follows a closure's or a local function's name, number and type: the declaration it is in.
+
+    - Parameter text: the demangled closure or local function.
+    - Returns: the enclosing declaration's text, or nil when the text does not have that shape.
+    """
+    start = LOCAL_NAME.match(text)
+    depth = 0
+    for index in range(start.end() if start else len(text), len(text)):
+        if text[index] in "([<":
+            depth += 1
+        elif text[index] in ")]" or (text[index] == ">" and text[index - 1] != "-"):
+            depth -= 1
+        elif depth == 0 and text.startswith(" in ", index):
+            return text[index + 4:]
+    return None
+
+
+def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None]:
+    """Return the declaration code inside another declaration is written in: a closure, a local function, a forwarder
+    and a default argument's value are each read as the declaration that holds them. Anything they hand another file
+    passes through that declaration's own signature, or through storage, which is read itself. A symbol of any other
+    shape, a merged copy included, is read as itself.
+
+    - Parameter demangled: a defined symbol, demangled.
+    - Parameter tree: its `Global` node.
+    - Returns: the declaration's text and node. The node is nil for a forwarder that names no function.
+    """
+    text = demangled
+    node = tree.children[0] if tree.children else None
+    while node is not None:
+        if node.kind in INSIDE_KINDS - {"ExplicitClosure", "ImplicitClosure"}:
+            prefix = INSIDE_PREFIX.match(text)
+            if prefix is None:
+                break
+            text = text[prefix.end():]
+        elif node.kind in INSIDE_KINDS or any(child.kind == "LocalDeclName" for child in node.children):
+            rest = after_local_name(text)
+            if rest is None:
+                break
+            text = rest
+        else:
+            break
+        node = node.children[0] if node.children else None
+    return text, node
+
+
+def reaches(node: Node, kinds: frozenset[str]) -> bool:
+    """Return whether a declaration's type holds a node of one of some kinds.
+
+    - Parameter node: a declaration's node.
+    - Parameter kinds: the kinds to find.
+    - Returns: whether one is reached outside a generic signature and a conformance.
+    """
+    return node.kind in kinds or any(reaches(child, kinds) for child in node.children
+                                     if child.kind not in NOT_VALUE_KINDS)
+
+
+def hides_value(node: Node) -> bool:
+    """Return whether a value a declaration takes, returns or holds has an existential, an opaque or, outside a
+    conformance's witness, a generic type. A parameter counts, because a closure or an `inout` parameter hands a value
+    back.
+
+    - Parameter node: a declaration's node.
+    - Returns: whether one does.
+    """
+    return reaches(node, HIDING_KINDS) or (node.kind != "ProtocolWitness"
+                                           and reaches(node, frozenset({"DependentGenericParamType"})))
+
+
+def is_storage(node: Node) -> bool:
+    """Return whether a declaration is a static or global variable's storage, or writes it.
+
+    - Parameter node: a declaration's node.
+    - Returns: whether it is an addressor, a one-time initialization, a static variable or a write to one, or a
+      global variable or a write to one.
+    """
+    if node.kind in STORAGE_KINDS:
+        return True
+    if node.kind == "Static":
+        return any(child.kind in WRITING_KINDS for child in node.children)
+    variable = node if node.kind == "Variable" else next(
+        (child for child in node.children if child.kind == "Variable"), None) if node.kind in WRITING_KINDS else None
+    return variable is not None and bool(variable.children) and variable.children[0].kind == "Module"
+
+
+def unlisted_definition(demangled: str, tree: Node) -> str | None:
+    """Return why a vocabulary file may not define a symbol when VOCABULARY_DEFINITIONS does not list it: one naming
+    an interpolation, the message, its interpolation type or a pinned type, or, written in the SDK, one taking or
+    returning a value of an existential, opaque or generic type, or a static or global variable. Code inside a
+    declaration is read as that declaration.
 
     - Parameter demangled: the defined symbol, demangled.
-    - Returns: the reason, or nil when the symbol is listed, names none of them, or is a kind with no signature.
+    - Parameter tree: its `Global` node.
+    - Returns: the reason, or nil when the symbol is listed, is none of them, or holds no code.
     """
-    if not LISTED_MENTION.search(demangled) or (UNSIGNED.match(demangled) and " -> " not in demangled):
+    demangled, node = enclosing(demangled, tree)
+    if node is None or node.kind in NO_VALUE_KINDS:
+        return None
+    own = not FOREIGN.match(demangled)
+    mention, hidden, shared = LISTED_MENTION.search(demangled), own and hides_value(node), own and is_storage(node)
+    if not (mention or hidden or shared):
         return None
     if DISCRIMINATOR.sub(r"(\g<name> in _)", demangled) in VOCABULARY_DEFINITIONS:
         return None
@@ -665,7 +886,11 @@ def unlisted_definition(demangled: str) -> str | None:
     for type_name, reason in PINNED.items():
         if re.search(rf"(?<![\w.]){re.escape(type_name)}(?![\w])", demangled):
             return reason
-    return "An opaque result hides the type it returns"
+    if mention:
+        return "A log record is made only by its literal and the interpolations INTERPOLATIONS lists"
+    if hidden:
+        return "An existential, opaque or generic type hides the type of a value it takes or returns"
+    return "A static or global variable can hold text another file stored in it"
 
 
 def call_problem(name: str, raw: str, demangled: str, context: Context) -> str | None:
@@ -696,6 +921,9 @@ def call_problem(name: str, raw: str, demangled: str, context: Context) -> str |
     member = MESSAGE_MEMBER.search(demangled)
     if name not in VOCABULARY and member and member["member"] not in ALLOWED_MEMBERS:
         return f"calls {demangled}. Build a PayabliLogMessage from a literal with interpolation"
+    if (name not in VOCABULARY and not member and raw in context.vocabulary and MESSAGE_NAME.search(demangled)
+            and context.trees[raw].children and context.trees[raw].children[0].kind not in NO_VALUE_KINDS):
+        return f"calls {demangled}, which a vocabulary file defines around a log record"
     if problem := type_problem(name, demangled):
         return problem
     if function is not None and raw not in context.allowed and not ALLOWED_SHAPE.fullmatch(raw):
@@ -844,12 +1072,14 @@ def declares_vocabulary(tree: Node | None) -> bool:
 @dataclass(frozen=True)
 class Context:
     """What `object_problems` reads besides the symbols: the allowed symbols, the modules each Swift symbol it calls
-    names, the SDK's own modules, and the tree of each Swift symbol the SDK defines."""
+    names, the SDK's own modules, the tree of each Swift symbol the SDK defines, and the symbols the vocabulary files
+    define."""
 
     allowed: frozenset[str]
     modules: dict[str, set[str]]
     own: frozenset[str]
     trees: dict[str, Node]
+    vocabulary: frozenset[str]
 
 
 def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[tuple[str, str]],
@@ -870,7 +1100,8 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
     if name in VOCABULARY:
         problems += [f"defines {demangled}. {reason}, and VOCABULARY_DEFINITIONS in this check does not list it"
                      for raw, demangled in defined
-                     if raw.startswith(("_$s", "$s")) and (reason := unlisted_definition(demangled))]
+                     if raw.startswith(("_$s", "$s"))
+                     and (reason := unlisted_definition(demangled, context.trees[raw]))]
     for _, demangled in defined:
         conformance = CONFORMANCE.fullmatch(demangled)
         if conformance and conformance["type"] not in LOGGABLE_TYPES:
@@ -966,7 +1197,8 @@ def main() -> int:
         undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped),
-                      trees([raw for path in paths for raw, _ in defined[path]]))
+                      trees([raw for path in paths for raw, _ in defined[path]]),
+                      frozenset(raw for name, path in shipped if name in VOCABULARY for raw, _ in defined[path]))
     owners: dict[str, set[str]] = {}
     for name, path in shipped:
         for raw, _ in defined[path] if name not in VOCABULARY else ():
