@@ -1,7 +1,9 @@
 import XCTest
 
 /// The postal code boxes on the S-Capture tab's form: four digits show "Enter 5 digits" and keep the submit button
-/// disabled, and a fifth takes the message away and enables it. Nothing is submitted, so no token server is needed.
+/// disabled, and a fifth takes the message away and enables it. Nothing is submitted, so the test needs the sample app
+/// built, with `Secrets.swift` and `SDK/ExtraEnvironments.swift` copied from their `.sample` files, and no token server
+/// or working entry point.
 final class PostalCodeUITests: XCTestCase {
     private let app = XCUIApplication()
 
