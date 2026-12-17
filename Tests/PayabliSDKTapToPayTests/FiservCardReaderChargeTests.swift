@@ -104,6 +104,53 @@ import XCTest
             }
         }
 
+        /// A second `prepareReader()` with other credentials arms the reader it builds in their currency.
+        func testASecondPrepareReArmsInTheCurrencyOfItsCredentials() async throws {
+            let sink = LogLineSink()
+            let reader = FiservCardReader(logger: sink.logger)
+            let stub = StubPreparedReader(answer: try JSONDecoder().decode(
+                Models.CommerceHubResponse.self,
+                from: Data(#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#.utf8)
+            ))
+            reader.setChargingReaderFactory { _ in stub }
+            for code in ["USD", "EUR", "USD"] {
+                reader.setCredentials(.init(
+                    secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: code,
+                    merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+                    merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+                ))
+                try await reader.prepareReader { _ in }
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
+            }
+
+            let written = sink.lines.filter { $0.hasPrefix("[fiserv.charges] → ") }
+            XCTAssertEqual(written, ["USD", "[unexpected]", "USD"].map { "[fiserv.charges] → amount=1 currency=\($0) txn=<nil>" })
+        }
+
+        /// A reader injected for setup alone is never charged on: a charge finds no reader.
+        func testASetupOnlyReaderIsNotArmed() async throws {
+            let reader = FiservCardReader(logger: LogLineSink().logger)
+            let stub = StubPreparedReader(answer: try JSONDecoder().decode(
+                Models.CommerceHubResponse.self,
+                from: Data(#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#.utf8)
+            ))
+            reader.setCredentials(.init(
+                secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: "USD",
+                merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+                merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+            ))
+            reader.setReaderFactory { _ in stub }
+
+            try await reader.prepareReader { _ in }
+            do {
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
+                XCTFail("a setup-only reader was charged on")
+            } catch let PayabliTTPError.readerSessionExpired(_, capture) {
+                XCTAssertEqual(capture, .notCharged)
+            }
+            XCTAssertEqual(stub.charges, 0)
+        }
+
         /// The state the answer line writes and the outcome the charge returns are read from one spelling.
         func testTheAnswerLineNamesTheStateTheOutcomeIsDecidedBy() async throws {
             let rows: [(state: String, written: String, outcome: CardReadOutcome)] = [

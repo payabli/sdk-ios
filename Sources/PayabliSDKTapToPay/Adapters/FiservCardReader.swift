@@ -148,7 +148,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     #if canImport(PayabliCardReaderCore)
         /// Injects a reader `prepareReader()` drives and then charges on. Tests only.
         ///
-        /// - Parameter make: builds that reader from the credentials, or `nil` to build the vendored one.
+        /// - Parameter make: builds that reader from the credentials, or `nil` to build the one ``setReaderFactory(_:)``
+        ///   injects, which is never charged on, or else the vendored one.
         func setChargingReaderFactory(_ make: ((Credentials) throws -> ReaderSetup & ReaderCharging)?) {
             lock.withLock { injectedChargingReaderFactory = make }
         }
@@ -320,15 +321,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func prepareReader(onReaderEvent: @escaping @MainActor @Sendable (TapToPayReaderEvent) -> Void) async throws {
         #if canImport(PayabliCardReaderCore)
             let creds = try requireCredentials()
-            let (injected, injectedCharging) = lock.withLock { (injectedReaderFactory, injectedChargingReaderFactory) }
-            let newReader: ReaderSetup
-            let charging: ReaderCharging?
-            if let injected, injectedCharging == nil {
-                (newReader, charging) = (try injected(creds), nil)
-            } else {
-                let made = try injectedCharging?(creds) ?? buildReader(credentials: creds)
-                (newReader, charging) = (made, made)
-            }
+            let (newReader, charging) = try readerMaker()(creds)
 
             // Credentials now live inside `newReader`, so this copy is dropped: they're held at runtime only.
             // A charge runs on the reader just built, armed in the currency of its credentials.
@@ -522,6 +515,22 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         ///
         /// - Parameter creds: the credentials the reader is built with, as its vendor configuration.
         /// - Returns: the new reader.
+        /// Chooses how `prepareReader()` builds its reader.
+        ///
+        /// - Returns: a function from the credentials to the reader and the reader a charge runs on, which is that same
+        ///   reader unless a test injected one through ``setReaderFactory(_:)`` alone, which nothing charges on.
+        private func readerMaker() -> (Credentials) throws -> (setup: ReaderSetup, charging: ReaderCharging?) {
+            let (setupOnly, injectedCharging) = lock.withLock { (injectedReaderFactory, injectedChargingReaderFactory) }
+            if let setupOnly, injectedCharging == nil {
+                return { (try setupOnly($0), nil) }
+            }
+            let make = injectedCharging ?? { try self.buildReader(credentials: $0) }
+            return { creds in
+                let made = try make(creds)
+                return (made, made)
+            }
+        }
+
         private func buildReader(credentials creds: Credentials) throws -> FiservTTPCardReader {
             lock.lock()
             reader?.finalize()
