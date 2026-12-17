@@ -27,6 +27,7 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().parents[1] / "check-log-symbols.py"
 REPO = CHECK.parents[1]
 SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
+MESSAGE_SOURCE = "Sources/PayabliSDKCore/Logging/PayabliLogMessage.swift"
 ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
 INTERMEDIATES = "Build/Intermediates.noindex/PayabliSDK.build"
 CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
@@ -82,6 +83,12 @@ RECORD_MADE = "A log record is made only by its literal and the interpolations I
 HIDDEN = "An existential, opaque or generic type hides the type of a value it takes or returns"
 SHARED = "A static or global variable can hold text another file stored in it"
 AROUND_RECORD = "which a vocabulary file defines around a log record"
+CLOSURE_RECORD = "A closure's own type names a log record"
+CLOSURE_HIDDEN = "A closure's own existential, opaque or generic type hides"
+CARRYING = ("extension PayabliDeclineError {\n"
+            "    public func carrying(httpStatus: Int?, rawCode: String?, loggedCode: ResponseCode?)\n"
+            "        -> PayabliDeclineError {\n        let made = {CLOSURE}\n        _ = made\n        return self\n"
+            "    }\n}\n")
 # Code over the decline's stored code inside declarations that do not name it: closures, a local function, a list, a
 # forwarder, and a default argument of a listed function.
 OVER_HELD_CODE = ("private struct Pair {\n    let count: Int\n}\n\n"
@@ -208,7 +215,7 @@ public struct PayabliDeclineError: Decodable {
     public let loggedCode: ResponseCode?
     public init(from decoder: any Decoder) throws {
         reason = try decoder.singleValueContainer().decode(String.self)
-        loggedCode = nil
+        loggedCode = [1].map { $0 + 1 }.isEmpty ? nil : nil
     }
 }
 
@@ -805,6 +812,7 @@ class TreeCase:
     sink_object: str = "base"
     omit: str | None = None
     sink_text: str | None = "real"
+    message_text: str | None = "real"
     configurations: tuple[str, ...] = CONFIGURATIONS
     allowed_file: bool = True
     xcrun: str | None = None
@@ -822,6 +830,10 @@ TREE_CASES = [
     TreeCase("passes a tree with no probe", None),
     TreeCase("refuses a sink whose text changed", "its text is not the one", sink_text="import os\n"),
     TreeCase("refuses a repository with no sink", "its text is not the one", sink_text=None),
+    TreeCase("refuses a message file with one byte changed",
+             f"{MESSAGE_SOURCE}: error: its text is not the one", message_text="edited"),
+    TreeCase("refuses a repository with no message file", f"{MESSAGE_SOURCE}: error: its text is not the one",
+             message_text=None),
     TreeCase("refuses a build with a shipped target missing", "Debug-iphonesimulator PayabliSDKTelemetry",
              omit="PayabliSDKTelemetry"),
     TreeCase("refuses a build with no sink object", "Debug-iphonesimulator PayabliSDKCore/UnifiedLogSink.o",
@@ -1147,6 +1159,25 @@ TREE_CASES = [
              "defines variable initialization expression of PayabliSDKCore.Holder.route : "
              "PayabliSDKCore.RouteTemplate?. A route",
              message="public struct Holder {\n    public var route: RouteTemplate? = nil\n}\n"),
+    TreeCase("refuses a closure making a record inside a listed declaration in the decline's file",
+             f"defines closure #1 (Swift.Int) -> PayabliSDKCore.PayabliLogMessage in "
+             f"PayabliSDKCore.PayabliDeclineError.carrying(httpStatus: Swift.Int?, rawCode: Swift.String?, "
+             f"loggedCode: PayabliSDKCore.ResponseCode?) -> PayabliSDKCore.PayabliDeclineError. {CLOSURE_RECORD}",
+             message_file="PayabliError.swift",
+             message=CARRYING.replace("{CLOSURE}", '{ (n: Int) -> PayabliLogMessage in "\\(n)" }')),
+    TreeCase("refuses a closure taking Any inside a listed declaration in the decline's file",
+             f"defines closure #1 (Any) -> Swift.Int in PayabliSDKCore.PayabliDeclineError.carrying(httpStatus: "
+             f"Swift.Int?, rawCode: Swift.String?, loggedCode: PayabliSDKCore.ResponseCode?) -> "
+             f"PayabliSDKCore.PayabliDeclineError. {CLOSURE_HIDDEN}", message_file="PayabliError.swift",
+             message=CARRYING.replace("{CLOSURE}", "{ (_: Any) in 1 }")),
+    TreeCase("refuses a closure making a record inside an unlisted member in the reader's vocabulary file",
+             f"defines closure #1 (Swift.Int) -> PayabliSDKCore.PayabliLogMessage in "
+             f"PayabliSDKTapToPay.CardNetwork.count.getter : Swift.Int. {CLOSURE_RECORD}",
+             vocabulary=BASE["PayabliSDKTapToPay"]["LoggableVocabularies.swift"].removeprefix(
+                 "\nimport PayabliSDKCore\n")
+             + 'extension CardNetwork {\n    public var count: Int {\n'
+             '        let made = { (n: Int) -> PayabliLogMessage in "\\(n)" }\n        _ = made\n        return 1\n'
+             '    }\n}\n'),
     TreeCase("allows a computed static number in the message's file", None,
              message="extension ErrorDomain {\n    public static var count: Int { 2 }\n}\n"),
     TreeCase("refuses an existential loggable result in the message's file",
@@ -1322,6 +1353,7 @@ def fixture_root(root: Path, sink: bool = True) -> Path:
     if sink:
         (root / SINK_SOURCE).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO / SINK_SOURCE, root / SINK_SOURCE)
+        shutil.copyfile(REPO / MESSAGE_SOURCE, root / MESSAGE_SOURCE)
     (root / ALLOWED_FILE).parent.mkdir(parents=True, exist_ok=True)
     text = (REPO / ALLOWED_FILE).read_text(encoding="utf-8")
     (root / ALLOWED_FILE).write_text(text + "".join(f"{symbol}\n" for symbol in FIXTURE_ALLOWED), encoding="utf-8")
@@ -1385,6 +1417,13 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
             shutil.copyfile(REPO / SINK_SOURCE, sink)
         elif case.sink_text is not None:
             sink.write_text(case.sink_text, encoding="utf-8")
+        message = (REPO / MESSAGE_SOURCE).read_bytes()
+        if case.message_text == "edited":
+            # The first line's last byte, flipped: the import's name changes and no rule reads it, so only the pin can.
+            index = message.index(b"\n") - 1
+            (root / MESSAGE_SOURCE).write_bytes(message[:index] + bytes([message[index] ^ 0x01]) + message[index + 1:])
+        elif case.message_text is not None:
+            (root / MESSAGE_SOURCE).write_bytes(message)
         if case.allowed_file:
             fixture_root(root, sink=False)
         if case.source is not None:
@@ -1618,7 +1657,16 @@ MUTATIONS = [
     ("a module alias is refused", "unsafeFlags|moduleAliases", "unsafeFlags"),
     ("the manifests are read", "for source in sources + sorted(root.glob(MANIFESTS)):", "for source in sources:"),
     ("a versioned manifest is read", 'MANIFESTS = "Package*.swift"', 'MANIFESTS = "Package.swift"'),
-    ("the sink's text is compared", "    if digest != SINK_SHA256:", "    if False:"),
+    ("the sink's text is compared", '    (SINK_SOURCE, SINK_SHA256, "SINK_SHA256"),\n', ""),
+    ("the message's text is compared", '    (MESSAGE_SOURCE, MESSAGE_SHA256, "MESSAGE_SHA256"),\n', ""),
+    ("a closure's own type is read", "    if own and (reason := unlisted_closure(full, inside)):",
+     "    if False:"),
+    ("a closure's own type naming a record is read",
+     '        record = "appendInterpolation" in text or MESSAGE_NAME.search(text)', "        record = False"),
+    ("a closure's own hiding type is read", "        if not (record or hides_value(node)):",
+     "        if not record:"),
+    ("a closure's own type leaves out the declaration it is in", "node.text, node.children[1:])))",
+     "node.text, node.children)))"),
     ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),
     ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
     ("a release sink's formats are read", '        if name == SINK and path.parents[3].name.startswith("Release"):',
