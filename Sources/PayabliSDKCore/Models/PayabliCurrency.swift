@@ -14,7 +14,6 @@ import Foundation
 }
 
 package extension PayabliCurrency {
-    /// The currency as a record names it.
     var logged: LoggedCurrency {
         switch self {
         case .usd: .usd

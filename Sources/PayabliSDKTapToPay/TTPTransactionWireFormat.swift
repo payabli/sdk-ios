@@ -121,7 +121,6 @@ struct InitiateRequest: Encodable {
 
 struct InitiateData: Decodable, Sendable {
     let paymentTransId: String
-    /// The same id as a record may show it.
     let loggedTransId: TransactionId
 
     private enum CodingKeys: String, CodingKey {

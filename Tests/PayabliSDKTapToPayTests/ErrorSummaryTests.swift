@@ -151,8 +151,8 @@ final class ErrorSummaryTests: XCTestCase {
     }
 
     /// Only the service's answer names a decline's code in a record: a decline a host decodes from its own JSON carries
-    /// a code no record shows, and is written `[unexpected]`.
-    func testADeclineDecodedFromAHostsJsonCarriesNoCode() throws {
+    /// no code a record shows, and its summary writes `[unexpected]`.
+    func testADeclineDecodedFromAHostsJsonIsSummarizedAsUnexpected() throws {
         for body in [#"{"code":"D2001"}"#, #"{"code":"123"}"#, #"{"code":"0425"}"#] {
             let decline = try JSONDecoder().decode(PayabliDeclineError.self, from: Data(body.utf8))
 
