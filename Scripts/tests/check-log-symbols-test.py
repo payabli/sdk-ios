@@ -1199,11 +1199,11 @@ TREE_CASES = [
              f"defines PayabliSDKCore.hand<A>(_: Swift.String, to: (A) -> ()) -> (). {HIDDEN}", message=GENERIC_HAND),
     TreeCase("refuses an existential parameter that hands a value back in the message's file",
              f"defines PayabliSDKCore.hand(_: Swift.String, to: (Any) -> ()) -> (). {HIDDEN}", message=ANY_HAND),
-    TreeCase("refuses a closure inside a function that names a code, as that function",
-             "defines closure #1 (PayabliSDKCore.ResponseCode) -> Swift.Bool in static "
+    TreeCase("refuses a closure whose own type names no code inside a function that names one",
+             "defines closure #1 (Swift.Int) -> Swift.Bool in static "
              "PayabliSDKCore.ResponseCode.anyOf([PayabliSDKCore.ResponseCode]) -> Swift.Bool. A response code",
              message="extension ResponseCode {\n    public static func anyOf(_ codes: [ResponseCode]) -> Bool {\n"
-             "        codes.contains { _ in true }\n    }\n}\n"),
+             "        let found = [1].contains { _ in true }\n        return found && !codes.isEmpty\n    }\n}\n"),
     TreeCase("refuses a stored property's initial value that names a route in the message's file",
              "defines variable initialization expression of PayabliSDKCore.Holder.route : "
              "PayabliSDKCore.RouteTemplate?. A route",
