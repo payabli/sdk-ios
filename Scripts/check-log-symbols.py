@@ -372,6 +372,10 @@ NO_VALUE_KINDS = frozenset({
 INSIDE_KINDS = frozenset({"ExplicitClosure", "ImplicitClosure", "PartialApplyForwarder", "DefaultArgumentInitializer"})
 # What the demangler writes before the declaration a forwarder or a default argument belongs to.
 INSIDE_PREFIX = re.compile(r"partial apply forwarder for |default argument \d+ of ")
+# What the demangler writes before a function a symbol is a form of: a merged copy, an `@objc` or `@nonobjc` thunk,
+# an async function pointer, a partial function of an async function, and a `super` or `dynamic` reference.
+MARKER_PREFIX = re.compile(r"merged |@objc |@nonobjc |async function pointer to |\(\d+\) (?:await|suspend) resume "
+                           r"partial function for |super |dynamic ")
 # The start of a closure's or a local function's text: its name and number, then its type and ` in `.
 LOCAL_NAME = re.compile(r"(?:implicit closure|closure|[^\s#]+) #\d+ ")
 # A private name's file discriminator, dropped before a symbol is compared with the list.
@@ -819,8 +823,9 @@ def after_local_name(text: str) -> str | None:
 def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None, list[tuple[str, Node]]]:
     """Return the declaration code inside another declaration is written in: a closure, a local function, a forwarder
     and a default argument's value are each read as the declaration that holds them. Anything they hand another file
-    passes through that declaration's own signature, or through storage, which is read itself. A symbol of any other
-    shape, a merged copy included, is read as itself.
+    passes through that declaration's own signature, or through storage, which is read itself. A merged copy, a thunk,
+    an async function pointer and an async partial function are read as the function after their marker. A symbol of
+    any other shape is read as itself.
 
     - Parameter demangled: a defined symbol, demangled.
     - Parameter tree: its `Global` node.
@@ -828,7 +833,12 @@ def enclosing(demangled: str, tree: Node) -> tuple[str, Node | None, list[tuple[
       the way to it. The node is nil for a forwarder that names no function.
     """
     text = demangled
-    node = tree.children[0] if tree.children else None
+    markers = 0
+    while markers < len(tree.children) - 1 and all(child.kind == "Number" for child in tree.children[markers].children):
+        prefix = MARKER_PREFIX.match(text)
+        text = text[prefix.end():] if prefix else text
+        markers += 1
+    node = tree.children[markers] if tree.children else None
     inside: list[tuple[str, Node]] = []
     while node is not None:
         if node.kind in INSIDE_KINDS - {"ExplicitClosure", "ImplicitClosure"}:

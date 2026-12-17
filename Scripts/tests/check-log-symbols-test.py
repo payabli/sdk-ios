@@ -823,6 +823,29 @@ else
 fi
 """
 
+
+def marking_nm(pattern: str, suffix: str) -> str:
+    """Return an `xcrun` that lists, beside each defined symbol ending in `pattern`, that symbol with `suffix` added.
+
+    - Parameter pattern: an awk pattern the end of a raw symbol matches.
+    - Parameter suffix: the mangled marker added, such as `Tm` for a merged copy.
+    - Returns: the script.
+    """
+    return ("#!/bin/sh\nif [ \"$1\" = nm ] && [ \"$4\" = -U ]; then\n"
+            f"    /usr/bin/xcrun \"$@\" | awk '{{ print }} /{pattern}$/ {{ print $0 \"{suffix}\" }}'\n"
+            "else\n    exec /usr/bin/xcrun \"$@\"\nfi\n")
+
+
+# Each marker the demangler writes before a function a symbol is a form of: its mangled suffix and its text.
+MARKERS = (("Tm", "merged "), ("To", "@objc "), ("TO", "@nonobjc "), ("Tu", "async function pointer to "),
+           ("TQ0_", "(1) await resume partial function for "), ("TY0_", "(1) suspend resume partial function for "),
+           ("Td", "super "), ("TD", "dynamic "))
+INTERPOLATION_SYMBOL = "LogMessageV19StringInterpolationV06appendF0[A-Za-z0-9_]*F"
+# The vocabulary file's own text, after its import.
+VOCABULARY_TAIL = BASE["PayabliSDKTapToPay"]["LoggableVocabularies.swift"].removeprefix("\nimport PayabliSDKCore\n")
+ANY_PROBE = "extension CardNetwork {\n    public static func probe() -> Any { 1 }\n}\n"
+
+
 @dataclass
 class TreeCase:
     label: str
@@ -1197,6 +1220,24 @@ TREE_CASES = [
              + 'extension CardNetwork {\n    public var count: Int {\n'
              '        let made = { (n: Int) -> PayabliLogMessage in "\\(n)" }\n        _ = made\n        return 1\n'
              '    }\n}\n'),
+    TreeCase("refuses a merged copy of an existential result in the reader's vocabulary file",
+             f"defines merged static PayabliSDKTapToPay.CardNetwork.probe() -> Any. {HIDDEN}",
+             vocabulary=VOCABULARY_TAIL + ANY_PROBE, xcrun=marking_nm("5probeypyFZ", "Tm")),
+    TreeCase("refuses an existential result's async function pointer in the reader's vocabulary file",
+             f"defines async function pointer to static PayabliSDKTapToPay.CardNetwork.later() async -> Any. {HIDDEN}",
+             vocabulary=VOCABULARY_TAIL + "extension CardNetwork {\n"
+             "    public static func later() async -> Any {\n        await Task.yield()\n        return 1\n    }\n}\n"),
+    TreeCase("refuses an existential result's partial function in the reader's vocabulary file",
+             "defines (1) suspend resume partial function for static PayabliSDKTapToPay.CardNetwork.later() async "
+             f"-> Any. {HIDDEN}",
+             vocabulary=VOCABULARY_TAIL + "extension CardNetwork {\n"
+             "    public static func later() async -> Any {\n        await Task.yield()\n        return 1\n    }\n}\n"),
+    TreeCase("refuses an existential result's @objc thunk in the reader's vocabulary file",
+             f"defines @objc PayabliSDKTapToPay.Holder.value() -> Any. {HIDDEN}",
+             vocabulary="import Foundation\n" + VOCABULARY_TAIL
+             + "public final class Holder: NSObject {\n    @objc public func value() -> Any { 1 }\n}\n"),
+    *(TreeCase(f"allows the form {text.strip()} of every listed interpolation", None,
+               xcrun=marking_nm(INTERPOLATION_SYMBOL, suffix)) for suffix, text in MARKERS),
     TreeCase("allows a computed static number in the message's file", None,
              message="extension ErrorDomain {\n    public static var count: Int { 2 }\n}\n"),
     TreeCase("refuses an existential loggable result in the message's file",
@@ -1709,6 +1750,18 @@ MUTATIONS = [
      "        if not record:"),
     ("a closure's own type leaves out the declaration it is in", "node.text, node.children[1:])))",
      "node.text, node.children)))"),
+    ("a marker before a function is read past",
+     "    while markers < len(tree.children) - 1 and", "    while False and markers < len(tree.children) - 1 and"),
+    ("a marker's text is dropped before the function's is read",
+     "        text = text[prefix.end():] if prefix else text", "        text = text"),
+    ("a marker holding its number is read past",
+     'all(child.kind == "Number" for child in tree.children[markers].children)', "not tree.children[markers].children"),
+    ("the marker merged is read", 're.compile(r"merged |', 're.compile(r"'),
+    *((f"the marker {text.strip()} is read", f"|{text}|", "|")
+      for text in ("@objc ", "@nonobjc ", "async function pointer to ", "super ")),
+    ("the marker dynamic is read", '|dynamic ")', '")'),
+    ("an await partial function's marker is read", r"(?:await|suspend) resume", "(?:suspend) resume"),
+    ("a suspend partial function's marker is read", r"(?:await|suspend) resume", "(?:await) resume"),
     ("a missing target fails the run", "    if missing:\n        layout =", "    if False:\n        layout ="),
     ("Telemetry is a shipped target", ' "PayabliSDKTelemetry"}', "}"),
     ("a release sink's formats are read", '        if name == SINK and path.parents[3].name.startswith("Release"):',
