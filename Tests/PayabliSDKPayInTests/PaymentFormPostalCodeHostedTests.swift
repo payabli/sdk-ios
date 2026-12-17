@@ -137,20 +137,26 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         }
     }
 
-    func testTheSubmitHintSaysToEditAFieldThatShowsAMessage() {
+    /// Read from the submit button the hosted form draws, so a hint the form works out and does not put on the
+    /// button reads as absent.
+    func testTheSubmitHintSaysToEditAFieldThatShowsAMessage() throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
         let hosted = host()
         hosted.viewModel.cardholderName = "Jane Doe"
         hosted.viewModel.cardNumber = "4111111111111111"
         hosted.viewModel.cardExpiration = "02/37"
         hosted.viewModel.cardCvv = "123"
-        hosted.set(.cardPostalCode, "1234")
-        hosted.settle()
+        let editHint = "Edit the fields that were not accepted before submitting."
 
-        XCTAssertEqual(hosted.form.submitAccessibilityHint, "Edit the fields that were not accepted before submitting.")
+        hosted.set(.cardPostalCode, "1234")
+        hosted.render { hosted.drawnSubmitButton?.accessibilityHint == editHint }
+        XCTAssertEqual(try XCTUnwrap(hosted.drawnSubmitButton, "no submit button drawn").accessibilityHint, editHint)
 
         hosted.set(.cardPostalCode, "12345")
+        hosted.render { hosted.drawnSubmitButton?.accessibilityHint?.isEmpty ?? true }
         hosted.settle()
-        XCTAssertEqual(hosted.form.submitAccessibilityHint, "")
+        let drawn = try XCTUnwrap(hosted.drawnSubmitButton, "no submit button drawn")
+        XCTAssertTrue(drawn.accessibilityHint?.isEmpty ?? true, drawn.accessibilityHint ?? "")
     }
 
     // MARK: - Support
