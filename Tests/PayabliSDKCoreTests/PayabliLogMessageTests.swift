@@ -127,6 +127,14 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("\(PayabliLogMessage("\(head)"))\(7384)").rendered, "pan=[REDACTED]")
     }
 
+    func testRecordsAreEqualByTheTextTheyAreWritten() {
+        let first: PayabliLogMessage = "pan=\(411_111_111_111_111)"
+        let second: PayabliLogMessage = "pan=\(555_555_555_555_444)"
+
+        XCTAssertEqual(first, second)
+        XCTAssertNotEqual(first, "pan=\(41)")
+    }
+
     func testAGenericHelperOverALoggableIsCheckedWithWhatFollowsIt() {
         func described(_ value: some PayabliLoggable) -> PayabliLogMessage {
             "\(value)"
