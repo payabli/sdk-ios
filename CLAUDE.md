@@ -117,7 +117,8 @@ have none; they build as dependencies of the products and the test targets.
   function's own type is read for the message and for an existential, opaque or generic type; when SwiftPM's reading
   of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
   `ProcessInfo`, `Context` or `#if`; and when the sink's text, or `PayabliLogMessage.swift`'s, changes without the
-  check, a target's `exclude` or `sources` leaves either file out, or `Sources/` holds a second file of either name. The message's file is pinned because it alone can set the text a record stores, so a record it hands out in a
+  check, a target's `exclude` or `sources` leaves either file out, or `Sources/` holds a second file of either name.
+  The message's file is pinned because it alone can set the text a record stores, so a record it hands out in a
   type whose symbols never name the message (an enum payload, a `Mirror`, a type-erased box, a closure inside a listed
   declaration) is read by whoever reviews the change to it, not by the symbol rules. Each Swift file is read
   line by line and again whole, without its comments. A Swift symbol from a module in `MODULES` is refused only
@@ -145,8 +146,8 @@ have none; they build as dependencies of the products and the test targets.
   `number` and the others its second list holds) inside an interpolation, where it starts a name or a capitalised
   part, also as a plural or before another capitalised part, and `sensitive_field_interpolated` names any
   interpolation in `Sources/` of one of those, wherever the string goes, but the few its comment allows whole. Both
-  read names, not values: a value under a name neither lists (a JSON body's builder, a signature) is out of reach. Anywhere in `Sources/`,
-  `log_interpolation_of_text` names an interpolation signature outside the vetted list, `log_description_stored` a
+  read names, not values: a value under a name neither lists (a JSON body's builder, a signature) is out of reach.
+  Anywhere in `Sources/`, `log_interpolation_of_text` names an interpolation signature outside the vetted list, `log_description_stored` a
   stored `logDescription`, `log_description_binds_payload` a `logDescription` that binds a case's payload, in the
   logging files `log_literal_not_static` a `String` literal type, and in the reader adapter
   `reader_credential_read_by_text` a credential read by its text rather than its key. The same script tests each of
