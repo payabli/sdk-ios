@@ -97,3 +97,20 @@ package struct PayabliRequest: Sendable {
         )
     }
 }
+
+extension PayabliRequest: CustomStringConvertible, CustomReflectable {
+    /// The method and the route template. The headers carry the credential once the chain has run and the body can
+    /// carry card data, and this type reaches assertion failures and crash reports without passing the logger.
+    package var description: String {
+        "PayabliRequest(method: \(method.rawValue), route: \(routeText))"
+    }
+
+    /// What `dump` and a debugger show: the same two values.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["method": method.rawValue, "route": routeText], displayStyle: .struct)
+    }
+
+    private var routeText: String {
+        route?.path ?? "[REDACTED]"
+    }
+}

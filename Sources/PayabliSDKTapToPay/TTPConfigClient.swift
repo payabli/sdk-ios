@@ -3,8 +3,19 @@ import PayabliSDKCore
 
 /// Provider-agnostic runtime config from `GET /api/v2/device/taptopay/config/{entry}`. It carries
 /// processor-specific credentials (Fiserv), so it is a loose dictionary the provider adapter interprets.
-struct TTPConfig: Sendable {
+struct TTPConfig: Sendable, CustomStringConvertible, CustomReflectable {
     let providerCredentials: [String: String]
+
+    /// How many credentials the configuration carries, never their values.
+    var description: String {
+        let count = providerCredentials.count
+        return "TTPConfig(credentials: \(count))"
+    }
+
+    /// What `dump` and a debugger show: the same count.
+    var customMirror: Mirror {
+        Mirror(self, children: ["credentialCount": providerCredentials.count], displayStyle: .struct)
+    }
 }
 
 /// Client for the attestation-protected config endpoint; adds the `X-App-*`, `X-Device-Id` and
