@@ -111,6 +111,6 @@ extension PayabliRequest: CustomStringConvertible, CustomReflectable {
     }
 
     private var routeText: String {
-        route?.path ?? "[REDACTED]"
+        route?.path ?? "<none>"
     }
 }
