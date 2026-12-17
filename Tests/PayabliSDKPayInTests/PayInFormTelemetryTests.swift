@@ -249,6 +249,11 @@ final class PayInFormTelemetryTests: XCTestCase {
                 reported: ["card_number"]
             ),
             SubmissionEnding(
+                name: "a postal code that is not a ZIP",
+                edit: { $0.cardZipStorage = "1234" },
+                reported: ["card_postal_code"]
+            ),
+            SubmissionEnding(
                 name: "a required field is left empty",
                 requiredFields: [.cardPostalCode],
                 edit: { $0.cardZip = "" },

@@ -237,6 +237,37 @@ final class PaymentMethodReseedTests: XCTestCase {
         XCTAssertEqual(customer["billingZip"] as? String, "host-33139")
     }
 
+    /// A host's own billing postal code is sent as the host gave it, unchecked, while the payer leaves the shown
+    /// field blank.
+    func testAHostSuppliedBillingZipIsSentUncheckedWhileTheShownFieldIsBlank() async throws {
+        let transport = ReseedTransport(responseBody: Self.storedMethodResponse)
+        let component = PayabliPayIn(
+            entryPoint: "entry",
+            environment: .sandbox,
+            transport: transport
+        )
+        let viewModel = PayabliPayInViewModel(
+            component: component,
+            operation: .storePaymentMethod(PayabliPayInStoreOptions(
+                customerData: PayabliPayInCustomerData(billingZip: "host-33139")
+            )),
+            configuration: Self.cardConfiguration(showingBillingZip: true)
+        )
+        viewModel.cardholderName = "Jane Doe"
+        viewModel.cardNumber = "4111111111111111"
+        viewModel.cardExpiration = "02/28"
+        viewModel.cardCvv = "123"
+        viewModel.cardZip = "33139"
+
+        XCTAssertNil(viewModel.postalCodeValidationMessage(for: .billingPostalCode))
+        XCTAssertTrue(viewModel.canSubmit)
+        _ = try await viewModel.submit()
+
+        let request = try await firstRequest(from: transport)
+        let customer = try XCTUnwrap(try parseBody(request)["customerData"] as? [String: Any])
+        XCTAssertEqual(customer["billingZip"] as? String, "host-33139")
+    }
+
     /// A field the configuration takes away and returns starts empty.
     ///
     /// The drop reads what the current configuration shows rather than what changed, so a value

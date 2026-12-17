@@ -37,6 +37,8 @@ public struct PayabliPayInForm: View {
     let onCompleted: (PayabliPayInFormSuccess) -> Void
     let onFailed: (any PayabliError) -> Void
     let onMethodChanged: (PayabliPayInMethodType) -> Void
+    /// Speaks a sentence to a screen reader.
+    var announce: @MainActor (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
 
     /// Creates the form, bound to one operation of a component.
     ///
@@ -212,6 +214,12 @@ public struct PayabliPayInForm: View {
                 field: .cardNumber,
                 message: message
             )
+        }
+        .onChange(of: viewModel.postalCodeValidationMessage(for: .cardPostalCode)) { message in
+            announceFieldError(field: .cardPostalCode, message: message)
+        }
+        .onChange(of: viewModel.postalCodeValidationMessage(for: .billingPostalCode)) { message in
+            announceFieldError(field: .billingPostalCode, message: message)
         }
     }
 
@@ -425,11 +433,7 @@ public struct PayabliPayInForm: View {
                 sanitize: viewModel.limitCardCvv
             )
         case .cardPostalCode:
-            textField(
-                field,
-                text: cardZipBinding,
-                sanitize: viewModel.limitPostalCode
-            )
+            postalCodeField(field, text: cardZipBinding)
         default:
             EmptyView()
         }
@@ -485,11 +489,7 @@ public struct PayabliPayInForm: View {
         case .billingEmail:
             textField(field, text: $viewModel.billingEmail, textContentType: .emailAddress)
         case .billingPostalCode:
-            textField(
-                field,
-                text: billingZipBinding,
-                sanitize: viewModel.limitPostalCode
-            )
+            postalCodeField(field, text: billingZipBinding)
         default:
             EmptyView()
         }
@@ -552,17 +552,37 @@ public struct PayabliPayInForm: View {
         .accessibilityIdentifier(identifier)
     }
 
+    /// A postal code field, with the space for its message held so the rows below it stay put.
+    ///
+    /// - Parameter field: the card or billing postal code field.
+    /// - Parameter text: the value the field edits.
+    /// - Returns: the field's row.
+    func postalCodeField(_ field: PayabliPayInField, text: Binding<String>) -> some View {
+        let message = viewModel.postalCodeValidationMessage(for: field)
+        return textField(
+            field,
+            text: text,
+            sanitize: viewModel.limitPostalCode,
+            errorMessage: message,
+            reservedErrorMessage: showsExternalLabel(for: field) ? PayabliPayInViewModel.postalCodeMessage : nil,
+            accessibilityHint: PayabliPayInAccessibility.fieldMessageHint(message)
+        )
+    }
+
     func textField(
         _ field: PayabliPayInField,
         text: Binding<String>,
         textContentType: UITextContentType? = nil,
         autocapitalization: UITextAutocapitalizationType = .none,
-        sanitize: @escaping (String) -> String = { $0 }
+        sanitize: @escaping (String) -> String = { $0 },
+        errorMessage: String? = nil,
+        reservedErrorMessage: String? = nil,
+        accessibilityHint: String? = nil
     ) -> some View {
         let label = labels.label(for: field)
         let inputSize = configuration.inputSizing.size(for: field)
 
-        return fieldRow(field) {
+        return fieldRow(field, errorMessage: errorMessage, reservedErrorMessage: reservedErrorMessage) {
             PayabliPayInUIKitTextField(
                 text: text,
                 placeholder: placeholder(for: field),
@@ -576,6 +596,7 @@ public struct PayabliPayInForm: View {
                 textColor: inputUIKitTextColor,
                 placeholderColor: inputUIKitPlaceholderColor,
                 accessibilityLabel: label,
+                accessibilityHint: accessibilityHint,
                 protectsTextContent: true,
                 sanitize: sanitize
             )
@@ -1003,7 +1024,7 @@ extension PayabliPayInForm {
 
     func fieldHasError(_ field: PayabliPayInField?) -> Bool {
         guard let field else { return false }
-        return (field == .cardNumber && viewModel.cardNumberValidationMessage != nil)
+        return viewModel.fieldMessage(for: field) != nil
             || viewModel.rejectedFields.contains(field)
     }
 
@@ -1018,7 +1039,8 @@ extension PayabliPayInForm {
     var submitAccessibilityHint: String {
         PayabliPayInAccessibility.submitHint(
             canSubmit: viewModel.canSubmit,
-            hasMarkedField: viewModel.hasMarkedFieldOnScreen
+            hasMarkedField: viewModel.hasMarkedFieldOnScreen,
+            showsFieldMessage: viewModel.hasFieldMessageOnScreen
         )
     }
 
@@ -1167,7 +1189,7 @@ extension PayabliPayInForm {
 
     func announceFailureMessage(_ message: String?) {
         guard let message else { return }
-        UIAccessibility.post(notification: .announcement, argument: message)
+        announce(message)
         isFailureMessageAccessibilityFocused = true
     }
 
@@ -1181,7 +1203,7 @@ extension PayabliPayInForm {
             label: labels.label(for:),
             message: PayabliPayInAccessibility.rejectedFieldMessage
         ) else { return }
-        UIAccessibility.post(notification: .announcement, argument: announcement)
+        announce(announcement)
     }
 
     func announceFieldError(
@@ -1189,10 +1211,7 @@ extension PayabliPayInForm {
         message: String?
     ) {
         guard let message else { return }
-        UIAccessibility.post(
-            notification: .announcement,
-            argument: "\(labels.label(for: field)): \(message)"
-        )
+        announce("\(labels.label(for: field)): \(message)")
     }
 
     private func tellMethodIfMoved() {

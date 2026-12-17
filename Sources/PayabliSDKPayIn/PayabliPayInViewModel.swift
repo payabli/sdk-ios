@@ -307,7 +307,7 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     var canSubmit: Bool {
-        guard !hasMarkedFieldOnScreen else { return false }
+        guard !hasMarkedFieldOnScreen, postalCodeFieldsWithMessage.isEmpty else { return false }
         switch effectiveSelectedMethod {
         case .card:
             return fieldHasRequiredValue(.cardholderName)

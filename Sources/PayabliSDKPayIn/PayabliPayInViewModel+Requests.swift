@@ -284,6 +284,12 @@ extension PayabliPayInViewModel {
                 )
             }
         }
+        if let field = postalCodeFieldsWithMessage.first {
+            throw PayabliPayInError.InvalidInput(
+                field: PayInFieldPath.form(field),
+                reason: "\(labels.label(for: field)) must be 5 digits."
+            )
+        }
     }
 
     private var activeRequiredFields: [PayabliPayInField] {
