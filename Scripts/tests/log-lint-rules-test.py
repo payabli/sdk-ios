@@ -129,7 +129,13 @@ FIELD_NAMES = ("sensitiveDigits", "cardcvv", "expiry", "cardexp", "methodReferen
                "hardwareId", "cardzip", "postalCode")
 # Whole words, read inside an interpolation only, each also as a plural and before a capitalised part.
 WORDS = ("token", "assertion", "attestation", "challenge", "credential", "creds", "account", "number", "holder", "pan",
-         "routing", "digit", "jws", "bearer", "password", "cvc")
+         "routing", "digit", "jws", "jwt", "bearer", "password", "passcode", "otp", "nonce", "cookie", "authorization",
+         "header", "privateKey", "expMonth", "expYear", "cvc")
+# What the bearer's provider is not: a call of it, and a longer name holding what it returned.
+CALLED = ("try await tokenProvider()", "tokenProvider?()", "tokenProvider!()", "tokenProvider ()",
+          "tokenProviderResult", "accessTokenProvider()", "headers", 'request.headers["Authorization"]', "cookies",
+          "JWT", "expMonths")
+PROVIDER = r"(?!Provider(?![\w(?!]|\s*\())"
 # Spellings each rule must report, one per probe.
 PROBES = ("refreshToken", 'token ?? ""', "token!", "token.value", "token.prefix(8)", "token, privacy: .private",
           "expiry", "wireExpiry", "submittedExpiry", "wire.cardexp", "wire.cardcvv", "wire.cardzip", "postalCode",
@@ -254,6 +260,8 @@ CASES += [
         *((name, f'logger.info("v=\\({name})")\n') for name in NEW_NAMES + FIELD_NAMES + WORDS),
         *((f"the probe {probe}", f'logger.info("v=\\({probe})")\n') for probe in PROBES),
         *((f"the spelling {name}", f'logger.info("v=\\({name})")\n') for name in SUFFIXES),
+        *((f"the call or name {name}", f'logger.info("v=\\({name})")\n') for name in CALLED),
+        ("the access token's provider called outside an interpolation", "logger.info(message(accessTokenProvider()))\n"),
         *((f"the interpolation {text}", f"logger.info({text})\n") for text in SCANNED),
         ("a word ending a longer name", 'logger.info("v=\\(checkNumber)")\n'),
         ("a field in any case", 'logger.info("v=\\(CVV) \\(Email)")\n'),
@@ -284,6 +292,7 @@ CASES += [
         *((f"the name {name}", f'logger.info("v=\\({name})")\n') for name in INNER),
         ("a word in the text after an interpolation", 'logger.info("v=\\(count) token refreshed")\n'),
         ("the token provider", 'logger.info("v=\\(accessTokenProvider) \\(tokenProvider)")\n'),
+        ("the token provider described", 'logger.info("v=\\(String(describing: tokenProvider))")\n'),
         ("a reader state", 'logger.info("state=\\(ReaderTransactionState(parsing: x))")\n'),
         ("a field in the statement after the call", 'logger.info("attested")\nreturn Result(keyId: keyId)\n'),
         ("a field after a multi-line call", 'logger.info(\n    "a"\n)\nreturn deviceId\n'),
@@ -311,6 +320,7 @@ CASES += [
         *((f"the field {name}", f'let text = "\\({name})"\n') for name in FIELD_NAMES + WORDS),
         *((f"the probe {probe}", f'let text = "\\({probe})"\n') for probe in PROBES),
         *((f"the spelling {name}", f'let text = "\\({name})"\n') for name in SUFFIXES),
+        *((f"the call or name {name}", f'let text = "\\({name})"\n') for name in CALLED),
         *((f"the interpolation {text}", f"let text = {text}\n") for text in SCANNED),
         ("a word ending a longer name", 'let text = "\\(checkNumber)"\n'),
         ("an allowed account name used otherwise", 'let text = "\\(accountType.rawValue.count) \\(accountId!)"\n'),
@@ -318,7 +328,8 @@ CASES += [
     )),
     *(Case(f"allows {label}", text, rule=INTERPOLATED, refused=False) for label, text in (
         ("a field named in the text after an interpolation", 'let text = "\\(count) emails sent"\n'),
-        ("the token provider", 'let text = "\\(tokenProvider)"\n'),
+        ("the token provider", 'let text = "\\(tokenProvider) \\(accessTokenProvider)"\n'),
+        ("the token provider described", 'let text = "\\(String(describing: tokenProvider))"\n'),
         *((f"the name {name}", f'let text = "\\({name})"\n') for name in INNER),
         ("the bank account's type in its description", 'let text = "type=\\(accountType.rawValue)"\n'),
         ("the account's holder type in the configuration's signature",
@@ -470,10 +481,20 @@ MUTATIONS = [
     ("an interpolated field matches in any case", "(?i:cardholderName", "(?:cardholderName", INTERPOLATED),
     *((f"{name} is a field", f"|{name}|", "|", rule) for name in FIELD_NAMES for rule in (SENSITIVE, INTERPOLATED)),
     *((f"{word} is a word", f"|{word}|", "|", rule) for word in WORDS[1:-1] for rule in (SENSITIVE, INTERPOLATED)),
-    *((f"{WORDS[0]} is a word", f"(?i:{WORDS[0]}(?!Provider)|", "(?i:", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"{WORDS[0]} is a word", f"(?i:{WORDS[0]}{PROVIDER}|", "(?i:", rule) for rule in (SENSITIVE, INTERPOLATED)),
     *((f"{WORDS[-1]} is a word", f"|{WORDS[-1]})", ")", rule) for rule in (SENSITIVE, INTERPOLATED)),
-    *((f"a token provider is not a token ({rule})", "token(?!Provider)|", "token|", rule)
+    *((f"a token provider is not a token ({rule})", f"token{PROVIDER}|", "token|", rule)
       for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a called token provider is a token ({rule})", f"token{PROVIDER}|", "token(?!Provider)|", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a token provider called through an optional is a token ({rule})", f"token{PROVIDER}|",
+       f"token{PROVIDER.replace('(?!]', '(!]')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a token provider force-called is a token ({rule})", f"token{PROVIDER}|",
+       f"token{PROVIDER.replace('(?!]', '(?]')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a token provider called after a space is a token ({rule})", f"token{PROVIDER}|",
+       f"token{PROVIDER.replace('|' + chr(92) + 's*' + chr(92) + '(', '')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    ("an access token provider called is a token", f"accessToken{PROVIDER}|", "accessToken(?!Provider)|", SENSITIVE),
+    ("an access token provider is not an access token", f"accessToken{PROVIDER}|", "accessToken|", SENSITIVE),
     *((f"a word starts a word or a capitalised part ({rule})", f"{WORD_START}(?i:token", "(?i:token", rule)
       for rule in (SENSITIVE, INTERPOLATED)),
     *((f"a word starts after a lower-case letter or as an acronym ends only ({rule})",
