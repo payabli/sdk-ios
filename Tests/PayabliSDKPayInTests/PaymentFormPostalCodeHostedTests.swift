@@ -77,6 +77,8 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
             let hosted = host()
             for (value, announced) in [("1", 1), ("12", 1), ("123", 1), ("12345", 1), ("1234", 2)] {
                 hosted.set(field, value)
+                hosted.render(timeout: 5) { hosted.announcements.filter { $0 == expected }.count == announced }
+                // A short wait more, so an announcement made twice is counted.
                 hosted.settle()
                 XCTAssertEqual(hosted.announcements.filter { $0 == expected }.count, announced, "\(field.rawValue) \(value)")
             }
@@ -265,6 +267,11 @@ final class HostedPostalForm {
         let earlier = unsafeBitCast(readSymbol, to: IsEnabled.self)()
         test.addTeardownBlock { setEnabled(earlier) }
         setEnabled(true)
+    }
+
+    /// Takes the hosting window off screen and lets it go, for a test that hosts many forms in turn.
+    func close() {
+        PayInUIKitHostingSupport.release(host)
     }
 
     /// The message the form draws under a field, read from the hosted view's accessibility elements, which leave out

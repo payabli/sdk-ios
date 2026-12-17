@@ -187,6 +187,7 @@ final class PaymentFormPostalCodeTests: XCTestCase {
             XCTAssertEqual((body["customerData"] as? [String: Any])?["billingZip"] as? String, typed ?? hostZip, name)
             return
         }
+        defer { hosted.close() }
         do {
             _ = try await viewModel.submit()
             XCTFail("\(name) was submitted")
