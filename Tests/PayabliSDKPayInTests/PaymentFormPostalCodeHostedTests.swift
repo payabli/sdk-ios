@@ -12,12 +12,6 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     override func setUp() {
         super.setUp()
         PayInKeyStore.process.forgetHeld()
-        HostedPostalForm.setAccessibility(enabled: true)
-    }
-
-    override func tearDown() {
-        HostedPostalForm.setAccessibility(enabled: false)
-        super.tearDown()
     }
 
     func testBothPostalCodeFieldsRaiseANumberPad() throws {
@@ -92,7 +86,8 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
 
     /// Read from what the hosted form puts on screen, so a message the view model holds and the form does not draw
     /// reads as absent.
-    func testTheFormDrawsTheMessageUnderAPostalCodeFieldOnlyWhileItHoldsSomethingOtherThanAZip() {
+    func testTheFormDrawsTheMessageUnderAPostalCodeFieldOnlyWhileItHoldsSomethingOtherThanAZip() throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
         let hosted = host()
         for field in [PayabliPayInField.cardPostalCode, .billingPostalCode] {
             for (value, drawn) in [("1234", true), ("12345", false), ("", false), ("1234", true), ("   ", false)] {
@@ -111,6 +106,7 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
     /// Read from where the form lays out the field drawn next, so a row that grows moves it down. Run with labels
     /// outside the fields, inside them, and with the field's own label hidden, since each draws the row differently.
     func testAFieldRowKeepsItsHeightWhileItsMessageComesAndGoesInEveryLabelLayout() throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
         let below: [(PayabliPayInField, PayabliPayInField)] = [
             (.cardPostalCode, .billingPostalCode), (.billingPostalCode, .firstName)
         ]
@@ -247,19 +243,28 @@ final class HostedPostalForm {
         set(field, shows ? "1234" : "")
     }
 
-    /// Turns the app's accessibility on or off, as an assistive technology would, so SwiftUI builds the accessibility
-    /// elements `drawnMessage(for:)` reads.
+    /// Turns the app's accessibility on for one test, as an assistive technology would, so SwiftUI builds the
+    /// accessibility elements `drawnMessage(for:)` and `drawnSubmitButton` read. Test code only: the switch is a
+    /// private function of the system's accessibility library, which a simulator test has no other way to reach.
+    /// The value it held before is put back when the test ends, whether it passed or failed.
     ///
-    /// - Parameter enabled: whether accessibility is on.
-    static func setAccessibility(enabled: Bool) {
+    /// - Parameter test: the test that reads the drawn elements.
+    /// - Throws: `XCTSkip` when the library or either function is missing from this system.
+    static func turnOnAccessibility(for test: XCTestCase) throws {
+        typealias IsEnabled = @convention(c) () -> Bool
         typealias SetEnabled = @convention(c) (Bool) -> Void
-        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
-              let symbol = dlsym(library, "_AXSApplicationAccessibilitySetEnabled")
-        else {
-            XCTFail("the accessibility library is not available")
-            return
+        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW) else {
+            throw XCTSkip("libAccessibility is not on this system, so the drawn accessibility elements cannot be read")
         }
-        unsafeBitCast(symbol, to: SetEnabled.self)(enabled)
+        guard let readSymbol = dlsym(library, "_AXSApplicationAccessibilityEnabled"),
+              let setSymbol = dlsym(library, "_AXSApplicationAccessibilitySetEnabled")
+        else {
+            throw XCTSkip("libAccessibility has no application accessibility switch on this system")
+        }
+        let setEnabled = unsafeBitCast(setSymbol, to: SetEnabled.self)
+        let earlier = unsafeBitCast(readSymbol, to: IsEnabled.self)()
+        test.addTeardownBlock { setEnabled(earlier) }
+        setEnabled(true)
     }
 
     /// The message the form draws under a field, read from the hosted view's accessibility elements, which leave out
