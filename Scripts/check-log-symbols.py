@@ -29,9 +29,10 @@ The checks:
   * no file calls, and no vocabulary file defines, an interpolation of the message in any form (one that throws, is
     asynchronous or returns a value, or one in an extension of `StringInterpolationProtocol`) that INTERPOLATIONS
     does not list whole;
-  * only the files TYPE_RULES names call each member it lists of a type a record shows, and no file calls a member it
-    leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type that
-    stores one; and only the types in LOGGABLE_TYPES conform to `PayabliLoggable`;
+  * only the files TYPE_RULES names call each member it lists, whole, of a type a record shows, and no file calls a
+    member it leaves out; only the files DECODER_RULES names decode a value read from the service's answer, or a type
+    that stores one; only the types in LOGGABLE_TYPES conform to `PayabliLoggable`, and none of them to
+    `CustomReflectable`, so the storage tests walk what each stores;
   * every symbol a vocabulary file defines is one VOCABULARY_DEFINITIONS lists whole when it names an interpolation,
     the message or its interpolation type, a route, a response code, a transaction id or a response; when, written in
     the SDK, it takes or returns a value of an existential, opaque or generic type (a closure or `inout` parameter
@@ -249,37 +250,40 @@ ALLOWED_MEMBERS = frozenset({
     "StringInterpolation.appendLiteral(Swift.StaticString) -> ()",
     "+ infix(PayabliSDKCore.PayabliLogMessage, PayabliSDKCore.PayabliLogMessage) -> PayabliSDKCore.PayabliLogMessage",
 }) | {f"StringInterpolation.{signature}" for signature in INTERPOLATIONS}
-# Who may call what of a type whose values a record shows. Each member pattern, matched at the member's start, names
-# the objects that may call it, or EVERY; a member no pattern matches is refused. A closed enum's other members are
-# open to every object, since each of its values is a literal. A response's members are each listed whole, so a new
-# one is refused until it is. Metadata, conformances and copies are not members, so any object may carry a value. A
+# Who may call what of a type whose values a record shows. Each member pattern, matched whole, names the objects that
+# may call it, or EVERY; a member no pattern matches is refused, so a new initializer or member is refused until it is
+# listed. A closed enum's other members are open to every object (`.*`), since each of its values is a literal.
+# Metadata, conformances and copies are not members, so any object may carry a value. A
 # type in LOGGABLE_TYPES and not here is a closed set whose every value's text is a literal, so any member of it may
 # be called.
 EVERY = frozenset({"*"})
 CORE = "PayabliSDKCore/"
 TAP = "PayabliSDKTapToPay/"
 TYPE_RULES = {
-    "PayabliSDKCore.RouteTemplate": ((r"init\(stringLiteral: Swift\.StaticString\) -> ", EVERY),
-                                     (r"path\.getter : ", EVERY)),
-    "PayabliSDKCore.ErrorDomain": ((r"init\(of: Swift\.Error\) -> ",
+    "PayabliSDKCore.RouteTemplate": ((r"init\(stringLiteral: Swift\.StaticString\) -> PayabliSDKCore\.RouteTemplate",
+                                      EVERY), (r"path\.getter : Swift\.String", EVERY)),
+    "PayabliSDKCore.ErrorDomain": ((r"init\(of: Swift\.Error\) -> PayabliSDKCore\.ErrorDomain",
                                     frozenset({TAP + "ErrorSummary.o", TAP + "AppAttestService+Requests.o",
-                                               CORE + "PayabliService.o"})), (r"", EVERY)),
+                                               CORE + "PayabliService.o"})), (r".*", EVERY)),
     "PayabliSDKCore.ResponseCode": (),
     "PayabliSDKTapToPay.TransactionId": (),
-    "PayabliSDKTapToPay.CardNetwork": ((r"init\(parsing: Swift\.String\?\) -> ",
-                                        frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),
-    "PayabliSDKTapToPay.ReaderTransactionState": ((r"init\(parsing: Swift\.String\?\) -> ",
-                                                   frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),
-    "PayabliSDKTapToPay.CustomerFieldPresence": ((r"init\(field: ", frozenset({TAP + "PayabliTTP+Charge.o"})),),
+    "PayabliSDKTapToPay.CardNetwork": ((r"init\(parsing: Swift\.String\?\) -> PayabliSDKTapToPay\.CardNetwork",
+                                        frozenset({TAP + "FiservCardReader.o"})), (r".*", EVERY)),
+    "PayabliSDKTapToPay.ReaderTransactionState": ((r"init\(parsing: Swift\.String\?\) -> "
+                                                   r"PayabliSDKTapToPay\.ReaderTransactionState",
+                                                   frozenset({TAP + "FiservCardReader.o"})), (r".*", EVERY)),
+    "PayabliSDKTapToPay.CustomerFieldPresence": (
+        (r"init\(field: PayabliSDKTapToPay\.LoggedCustomerField, isSet: Swift\.Bool\) -> "
+         r"PayabliSDKTapToPay\.CustomerFieldPresence", frozenset({TAP + "PayabliTTP+Charge.o"})),),
     # A response the service did not send could carry a code into a decline, so only the transport builds one with a
     # body. The pay-in error builds one through the initializer that takes none.
     "PayabliSDKCore.PayabliResponse": (
         (r"init\(statusCode: Swift\.Int, headers: \[Swift\.String : Swift\.String\], body: Foundation\.Data\) -> "
-         r"PayabliSDKCore\.PayabliResponse$", frozenset({CORE + "PayabliService.o"})),
-        (r"withoutBody\(statusCode: Swift\.Int\) -> PayabliSDKCore\.PayabliResponse$",
+         r"PayabliSDKCore\.PayabliResponse", frozenset({CORE + "PayabliService.o"})),
+        (r"withoutBody\(statusCode: Swift\.Int\) -> PayabliSDKCore\.PayabliResponse",
          frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),
-        (r"(?:statusCode|headers|body|isSuccessful|description)\.getter : [\w.\[\] :]+$", EVERY),
-        (r"header\(Swift\.String\) -> Swift\.String\?$", EVERY)),
+        (r"(?:statusCode|headers|body|isSuccessful|description)\.getter : [\w.\[\] :]+", EVERY),
+        (r"header\(Swift\.String\) -> Swift\.String\?", EVERY)),
 }
 # The types that hold a value read from the service's answer, with the objects that may decode each: the files that
 # decode the service's answers. Each type that stores one of these is listed too, so JSON an object builds cannot reach
@@ -304,6 +308,9 @@ LOGGABLE_TYPES = frozenset({
     "PayabliSDKTapToPay.CustomerFieldPresence", "PayabliSDKTapToPay.ReaderTransactionState",
 })
 CONFORMANCE = re.compile(r"protocol conformance descriptor for (?P<type>.+) : PayabliSDKCore\.PayabliLoggable in \w+")
+# A loggable type's own mirror could show the storage tests less than the type stores, so none may bring one. A leaf
+# mirror's conformance defines this one too.
+OWN_MIRROR = re.compile(r"protocol conformance descriptor for (?P<type>.+) : Swift\.CustomReflectable in \w+")
 # The message or its interpolation type, wherever a symbol names it.
 MESSAGE_NAME = re.compile(r"(?<![\w.])PayabliSDKCore\.PayabliLogMessage(?![\w])")
 # The types a vocabulary file may name only in a spelling VOCABULARY_DEFINITIONS lists, with why. Any other symbol
@@ -992,7 +999,7 @@ def type_problem(name: str, demangled: str) -> str | None:
         if member is None:
             continue
         for pattern, callers in rules:
-            if re.match(pattern, member["member"]):
+            if re.fullmatch(pattern, member["member"]):
                 if callers is EVERY or name in callers:
                     break
                 return f"calls {demangled}, which only {', '.join(sorted(callers))} may call"
@@ -1151,6 +1158,10 @@ def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[t
         if conformance and conformance["type"] not in LOGGABLE_TYPES:
             problems.append(f"defines {demangled}. Add the type to LOGGABLE_TYPES in this check and to the "
                             "cross-capability tests that build its values")
+        mirror = OWN_MIRROR.fullmatch(demangled)
+        if mirror and mirror["type"] in LOGGABLE_TYPES:
+            problems.append(f"defines {demangled}. A loggable type keeps the mirror Swift gives it, so the "
+                            "cross-capability tests walk everything it stores")
     return sorted(set(problems))
 
 

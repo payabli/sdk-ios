@@ -34,11 +34,13 @@ final class LoggableStorageTests: XCTestCase {
         }
     }
 
-    /// An optional number and a bridged one are refused, though a cast to `Int` reads each as a number.
-    func testTheWalkRefusesAnOptionalOrABridgedNumber() {
+    /// An optional number and a bridged one are refused, though a cast to `Int` reads each as a number, and so is a
+    /// value whose own mirror would show the walk less than it stores.
+    func testTheWalkRefusesAnOptionalOrABridgedNumberOrAMirrorOfItsOwn() {
         let fixtures: [(value: any PayabliLoggable, problem: String)] = [
             (StoresOptionalNumber(), "StoresOptionalNumber.count holds a Swift.Optional<Swift.Int>"),
-            (StoresBridgedNumber(), "StoresBridgedNumber.count holds a ")
+            (StoresBridgedNumber(), "StoresBridgedNumber.count holds a "),
+            (ReflectsItsOwnMirror(), "ReflectsItsOwnMirror brings a mirror of its own")
         ]
         let listed = Self.loggableTypes.union(fixtures.map { String(reflecting: type(of: $0.value)) })
 
@@ -89,7 +91,8 @@ final class LoggableStorageTests: XCTestCase {
     }
 
     /// Walks a value that must be a number, a flag, static text, a payload-free listed enum, or a listed loggable whose
-    /// stored properties are each one of those. A number's type is compared exactly, so an optional or a bridged one fails.
+    /// stored properties are each one of those. A number's type is compared exactly, so an optional or a bridged one fails,
+    /// and any other value with a mirror of its own fails, because that mirror chooses what the walk sees.
     ///
     /// - Parameter value: the value to walk.
     /// - Parameter path: where the value sits, for the problem's text.
@@ -104,6 +107,9 @@ final class LoggableStorageTests: XCTestCase {
         let mirror = Mirror(reflecting: value)
         guard value is any PayabliLoggable, listed.contains(name) else {
             return ["\(path) holds a \(name)"]
+        }
+        if value is any CustomReflectable {
+            return ["\(path) brings a mirror of its own"]
         }
         switch mirror.displayStyle {
         case .enum:
@@ -184,6 +190,19 @@ private struct StoresOptionalNumber: PayabliLoggable {
     let count: Int? = 5
     var logDescription: String {
         "count"
+    }
+}
+
+/// Stores text its own mirror leaves out, which no loggable type may do.
+private struct ReflectsItsOwnMirror: PayabliLoggable, CustomReflectable {
+    let count = 5
+    let text = "hidden"
+    var logDescription: String {
+        "count"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["count": count])
     }
 }
 

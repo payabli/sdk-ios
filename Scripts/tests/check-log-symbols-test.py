@@ -74,6 +74,7 @@ MEMBER = "Build a PayabliLogMessage from a literal"
 LOOKS_UP = "which finds a function or a class by its name"
 ONLY = "may call"
 UNLISTED_MEMBER = "that TYPE_RULES in this check does not list"
+OWN_MIRROR = "A loggable type keeps the mirror Swift gives it"
 DECODED = "decode it, from the service's answer"
 UNPINNED = "Add the type to LOGGABLE_TYPES"
 ROUTE_MADE = "A route is made only by its literal initializer"
@@ -300,9 +301,15 @@ public enum ReaderTransactionState: PayabliLoggable {
     public var logDescription: String { self == .captured ? "CAPTURED" : "other" }
 }
 
+public enum LoggedCustomerField: PayabliLoggable {
+    case email
+    public var logDescription: String { "email" }
+}
+
 public struct CustomerFieldPresence: PayabliLoggable {
     let isSet: Bool
-    public init(field: Int, isSet: Bool) { self.isSet = isSet }
+    public init(field: LoggedCustomerField, isSet: Bool) { self.isSet = isSet }
+    public init(field: LoggedCustomerField, isSet: Bool, text: String?) { self.isSet = isSet }
     public var logDescription: String { isSet ? "[REDACTED]" : "[nil]" }
 }
 ''',
@@ -696,10 +703,21 @@ CASES = [
             TAP_IMPORT + "public func f(_ s: String?) -> Bool { ReaderTransactionState(parsing: s) == .captured }\n",
             ONLY),
     allowed("allows the charge to build a field presence",
-            TAP_IMPORT + "public func f() -> CustomerFieldPresence { CustomerFieldPresence(field: 1, isSet: true) }\n",
+            TAP_IMPORT + "public func f() -> CustomerFieldPresence {\n"
+            "    CustomerFieldPresence(field: .email, isSet: true)\n}\n",
             folder=TAP_FOLDER, file="PayabliTTP+Charge.o"),
+    refused("refuses a mirror of its own on a loggable type",
+            TAP_IMPORT + "extension CardNetwork: CustomReflectable {\n"
+            "    public var customMirror: Mirror { Mirror(self, children: [:]) }\n}\n", OWN_MIRROR),
+    refused("refuses a leaf mirror of its own on a loggable type",
+            TAP_IMPORT + "extension CardNetwork: CustomLeafReflectable {\n"
+            "    public var customMirror: Mirror { Mirror(self, children: [:]) }\n}\n", OWN_MIRROR),
+    allowed("allows a mirror of its own on a type that is not loggable",
+            TAP_IMPORT + "public struct Secret: CustomReflectable {\n"
+            "    public var customMirror: Mirror { Mirror(self, children: [:]) }\n}\n"),
     refused("refuses another file building a field presence",
-            TAP_IMPORT + "public func f() -> CustomerFieldPresence { CustomerFieldPresence(field: 1, isSet: true) }\n",
+            TAP_IMPORT + "public func f() -> CustomerFieldPresence {\n"
+            "    CustomerFieldPresence(field: .email, isSet: true)\n}\n",
             ONLY),
     refused("refuses another file building a response",
             "import Foundation\n" + CORE_IMPORT + "public func f() -> PayabliResponse {\n"
@@ -824,6 +842,7 @@ class TreeCase:
     message_file: str = "PayabliLogMessage.swift"
     caller: str | None = None
     caller_file: str = "Caller"
+    caller_target: str = "PayabliSDKPayIn"
 
 
 TREE_CASES = [
@@ -1185,6 +1204,19 @@ TREE_CASES = [
              message="package func anyValue() -> any PayabliLoggable { ErrorDomain.other }\n"),
     TreeCase("refuses an Any result in the message's file", f"defines PayabliSDKCore.anything() -> Any. {HIDDEN}",
              message='public func anything() -> Any { "/a" as RouteTemplate }\n'),
+    TreeCase("refuses the charge building a field presence through an initializer that takes text",
+             "PayabliSDKTapToPay/PayabliTTP+Charge.o: error: calls PayabliSDKTapToPay.CustomerFieldPresence.init("
+             "field: PayabliSDKTapToPay.LoggedCustomerField, isSet: Swift.Bool, text: Swift.String?)",
+             caller=TAP_IMPORT + "public func f() -> CustomerFieldPresence {\n"
+             "    CustomerFieldPresence(field: .email, isSet: true, text: nil)\n}\n",
+             caller_file="PayabliTTP+Charge", caller_target="PayabliSDKTapToPay"),
+    TreeCase("refuses a mirror of its own on a loggable type in the reader's vocabulary file",
+             f"defines protocol conformance descriptor for PayabliSDKTapToPay.CustomerFieldPresence : "
+             f"Swift.CustomReflectable in PayabliSDKTapToPay. {OWN_MIRROR}",
+             vocabulary=BASE["PayabliSDKTapToPay"]["LoggableVocabularies.swift"].removeprefix(
+                 "\nimport PayabliSDKCore\n")
+             + "extension CustomerFieldPresence: CustomReflectable {\n"
+             "    public var customMirror: Mirror { Mirror(self, children: [:]) }\n}\n"),
     TreeCase("refuses a sink that calls no unified-log function", "calls no unified-log function", sink_object="quiet"),
     TreeCase("refuses a release sink that writes a value in the clear", "which a release build must write private",
              sink_object="clear"),
@@ -1262,8 +1294,10 @@ def build_objects(work: Path) -> dict[str, Path]:
             jobs.append(lambda folder=work / "src" / f"message{index:02}", sources=sources:
                         compile_swift("PayabliSDKCore", sources, folder, modules))
         elif case.caller is not None and case.message is None:
+            # A caller in a target whose module the base built is its own module, placed in that target's folder.
             jobs.append(lambda folder=work / "src" / f"caller{index:02}", case=case:
-                        compile_swift("PayabliSDKPayIn", {f"{case.caller_file}.swift": case.caller}, folder, modules))
+                        compile_swift("PayabliSDKPayIn" if case.caller_target == "PayabliSDKPayIn" else "Probe",
+                                      {f"{case.caller_file}.swift": case.caller}, folder, modules))
         elif case.message is not None:
             own = work / f"modules-message{index:02}"
             shutil.copytree(modules, own)
@@ -1333,7 +1367,7 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         placed.append(("PayabliSDKCore-t.build", "arm64", f"{case.message_file[:-6]}.o",
                        objects[f"message{TREE_CASES.index(case):02}"]))
     if case and case.caller is not None:
-        placed.append(("PayabliSDKPayIn-t.build", "arm64", f"{case.caller_file}.o",
+        placed.append((f"{case.caller_target}-t.build", "arm64", f"{case.caller_file}.o",
                        objects[f"caller{TREE_CASES.index(case):02}"]))
     if case and case.sink_object in ("quiet", "nslog", "clear", "formatless"):
         placed.append(("PayabliSDKCore-t.build", "arm64", "UnifiedLogSink.o", objects[f"sink-{case.sink_object}"]))
@@ -1459,25 +1493,33 @@ MUTATIONS = [
      '            return f"calls {demangled}, a member of {type_name} that TYPE_RULES in this check does not list"',
      "            pass"),
     ("a static member is a member", 'rf"(?:static )?{re.escape(type_name)}', 'rf"{re.escape(type_name)}'),
-    ("a route's path is listed", '(r"path\\.getter : ", EVERY)', '(r"path\\.getter : ", frozenset())'),
+    ("a route's path is listed", '(r"path\\.getter : Swift\\.String", EVERY)',
+     '(r"path\\.getter : Swift\\.String", frozenset())'),
     ("an error's domain is read by the listed files only",
      'frozenset({TAP + "ErrorSummary.o", TAP + "AppAttestService+Requests.o",\n'
      '                                               CORE + "PayabliService.o"})', "EVERY"),
     ("a card network is parsed by the reader only",
-     'frozenset({TAP + "FiservCardReader.o"})), (r"", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"',
-     'EVERY), (r"", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"'),
+     'frozenset({TAP + "FiservCardReader.o"})), (r".*", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"',
+     'EVERY), (r".*", EVERY)),\n    "PayabliSDKTapToPay.ReaderTransactionState"'),
     ("a reader state is parsed by the reader only", '"PayabliSDKTapToPay.ReaderTransactionState": (', '"Nothing": ('),
     ("a field presence is built by the charge only", '"PayabliSDKTapToPay.CustomerFieldPresence": (', '"Nothing": ('),
+    ("a field presence's initializer is listed whole",
+     'r"init\\(field: PayabliSDKTapToPay\\.LoggedCustomerField, isSet: Swift\\.Bool\\) -> "\n'
+     '         r"PayabliSDKTapToPay\\.CustomerFieldPresence"', 'r"init\\(field: .*"'),
+    ("a loggable type's own mirror is refused", "        if mirror and mirror[\"type\"] in LOGGABLE_TYPES:",
+     "        if False:"),
+    ("only a loggable type's own mirror is refused", '        if mirror and mirror["type"] in LOGGABLE_TYPES:',
+     "        if mirror:"),
     ("a response is built by the transport only", '"PayabliSDKCore.PayabliResponse": (\n', '"Nothing": (\n'),
     ("a response with a body is built by the transport only",
-     'r"PayabliSDKCore\\.PayabliResponse$", frozenset({CORE + "PayabliService.o"})),',
-     'r"PayabliSDKCore\\.PayabliResponse$", EVERY),'),
+     'r"PayabliSDKCore\\.PayabliResponse", frozenset({CORE + "PayabliService.o"})),',
+     'r"PayabliSDKCore\\.PayabliResponse", EVERY),'),
     ("a response without a body is built by the pay-in error only",
      'frozenset({"PayabliSDKPayIn/PayabliPayInError.o"})),\n        (r"(?:statusCode',
      'EVERY),\n        (r"(?:statusCode'),
     ("a response's other members are each listed",
-     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?$", EVERY)),',
-     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?$", EVERY), (r"", EVERY)),'),
+     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?", EVERY)),',
+     '(r"header\\(Swift\\.String\\) -> Swift\\.String\\?", EVERY), (r".*", EVERY)),'),
     ("a code's members are listed", '"PayabliSDKCore.ResponseCode": (),', ""),
     ("a code is decoded by the listed files only",
      '"PayabliSDKCore.ResponseCode": frozenset({CORE + "PayabliService.o", CORE + "ResponseEnvelope.o"}),', ""),
