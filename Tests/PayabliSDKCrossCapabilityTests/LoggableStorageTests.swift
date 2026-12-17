@@ -29,7 +29,23 @@ final class LoggableStorageTests: XCTestCase {
 
     func testEveryValueHoldsOnlyNumbersFlagsStaticTextAndClosedEnums() throws {
         for value in try Self.values() where !(value is PayabliTTPSessionState) {
-            assertAllowed(value, path: String(reflecting: type(of: value)))
+            let problems = Self.problems(in: value, path: String(reflecting: type(of: value)), listed: Self.loggableTypes)
+            XCTAssertEqual(problems, [])
+        }
+    }
+
+    /// An optional number and a bridged one are refused, though a cast to `Int` reads each as a number.
+    func testTheWalkRefusesAnOptionalOrABridgedNumber() {
+        let fixtures: [(value: any PayabliLoggable, problem: String)] = [
+            (StoresOptionalNumber(), "StoresOptionalNumber.count holds a Swift.Optional<Swift.Int>"),
+            (StoresBridgedNumber(), "StoresBridgedNumber.count holds a ")
+        ]
+        let listed = Self.loggableTypes.union(fixtures.map { String(reflecting: type(of: $0.value)) })
+
+        for fixture in fixtures {
+            let problems = Self.problems(in: fixture.value, path: "\(type(of: fixture.value))", listed: listed)
+            XCTAssertEqual(problems.count, 1, "\(problems)")
+            XCTAssertTrue(problems.allSatisfy { $0.hasPrefix(fixture.problem) }, "\(problems)")
         }
     }
 
@@ -72,30 +88,32 @@ final class LoggableStorageTests: XCTestCase {
         }
     }
 
-    /// Asserts a value is a number, a flag, static text, a payload-free listed enum, or a listed loggable whose stored
-    /// properties are each one of those. A number's type is compared exactly, so an optional or a bridged one fails.
+    /// Walks a value that must be a number, a flag, static text, a payload-free listed enum, or a listed loggable whose
+    /// stored properties are each one of those. A number's type is compared exactly, so an optional or a bridged one fails.
     ///
     /// - Parameter value: the value to walk.
-    /// - Parameter path: where the value sits, for the failure message.
-    private func assertAllowed(_ value: Any, path: String) {
+    /// - Parameter path: where the value sits, for the problem's text.
+    /// - Parameter listed: the names of the types allowed to conform.
+    /// - Returns: one line per value that is none of those, empty when the whole value is allowed.
+    private static func problems(in value: Any, path: String, listed: Set<String>) -> [String] {
         let allowed: [Any.Type] = [Bool.self, Int.self, Double.self, Decimal.self, StaticString.self]
         if allowed.contains(where: { $0 == type(of: value) }) {
-            return
+            return []
         }
         let name = String(reflecting: type(of: value))
         let mirror = Mirror(reflecting: value)
-        guard value is any PayabliLoggable, Self.loggableTypes.contains(name) else {
-            return XCTFail("\(path) holds a \(name)")
+        guard value is any PayabliLoggable, listed.contains(name) else {
+            return ["\(path) holds a \(name)"]
         }
         switch mirror.displayStyle {
         case .enum:
-            XCTAssertTrue(mirror.children.isEmpty, "\(path) carries a payload")
+            return mirror.children.isEmpty ? [] : ["\(path) carries a payload"]
         case .struct:
-            for child in mirror.children {
-                assertAllowed(child.value, path: "\(path).\(child.label ?? "_")")
+            return mirror.children.flatMap { child in
+                problems(in: child.value, path: "\(path).\(child.label ?? "_")", listed: listed)
             }
         default:
-            XCTFail("\(path) is a \(String(describing: mirror.displayStyle))")
+            return ["\(path) is a \(String(describing: mirror.displayStyle))"]
         }
     }
 
@@ -158,5 +176,21 @@ final class LoggableStorageTests: XCTestCase {
     /// - Returns: each value decoded from a JSON array.
     private static func decoded<T: Decodable & PayabliLoggable>(_ texts: [String], as type: T.Type) throws -> [any PayabliLoggable] {
         try JSONDecoder().decode([T].self, from: JSONSerialization.data(withJSONObject: texts))
+    }
+}
+
+/// Stores an optional number, which no loggable type may hold.
+private struct StoresOptionalNumber: PayabliLoggable {
+    let count: Int? = 5
+    var logDescription: String {
+        "count"
+    }
+}
+
+/// Stores a bridged number, which no loggable type may hold.
+private struct StoresBridgedNumber: PayabliLoggable {
+    let count = NSNumber(value: 5)
+    var logDescription: String {
+        "count"
     }
 }
