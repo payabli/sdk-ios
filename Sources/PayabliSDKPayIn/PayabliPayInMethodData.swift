@@ -19,8 +19,9 @@ public struct PayabliPayInCardData: CustomStringConvertible, CustomDebugStringCo
     /// - Parameter expiryYear: the expiry year, four digits.
     /// - Parameter securityCode: the security code.
     /// - Parameter holderName: the cardholder's name.
-    /// - Parameter postalCode: the billing postal code: a US ZIP, exactly five digits. Anything else is refused before
-    ///   sending, with `VALIDATION_ERROR`.
+    /// - Parameter postalCode: the billing postal code: a US ZIP, exactly five digits once leading and trailing
+    ///   whitespace is removed. Anything else, a ZIP+4 included, is refused before sending with `VALIDATION_ERROR`
+    ///   rather than cut to five digits.
     public init(
         cardNumber: String,
         expiryMonth: Int,

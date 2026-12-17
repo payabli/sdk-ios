@@ -265,7 +265,7 @@ let storedBankAccount = try await paymentFlow.storeMethod(PayabliPayInStoreReque
 | `expiryYear` | Four digits, `2099` at the latest. An expiry before the current month is refused before sending, with `VALIDATION_ERROR`. |
 | `securityCode` | Required. Direct API only; PCI-sensitive. |
 | `holderName` | Required. |
-| `postalCode` | Postal code for card billing. A US ZIP, exactly five digits. Anything else is refused before sending, with `VALIDATION_ERROR`. Default label is `Postal code`. |
+| `postalCode` | Postal code for card billing. A US ZIP: exactly five digits, checked once leading and trailing whitespace is removed. Anything else is refused before sending, with `VALIDATION_ERROR`; a ZIP+4 is refused, not cut. A `customerData.billingZip` the app supplies itself is sent as given and is not checked. Default label is `Postal code`. |
 
 `PayabliPayInBankAccountData` fields:
 
@@ -424,7 +424,7 @@ All `PayabliPayInField` values:
 | `.cardNumber` | Card number | Card |
 | `.cardExpiration` | Expiration | Card |
 | `.cardSecurityCode` | CVV | Card |
-| `.cardPostalCode` | Postal code | Card |
+| `.cardPostalCode` | Postal code | Card; a five-digit ZIP, see below |
 | `.accountHolder` | Account holder | Bank account |
 | `.routingNumber` | Routing number | Bank account |
 | `.accountNumber` | Account number | Bank account |
@@ -434,10 +434,12 @@ All `PayabliPayInField` values:
 | `.lastName` | Last name | Customer |
 | `.customerNumber` | Customer number | Customer |
 | `.billingEmail` | Billing email | Customer |
-| `.billingPostalCode` | Billing postal code | Customer |
+| `.billingPostalCode` | Billing postal code | Customer; a five-digit ZIP, see below |
 | `.amount` | Amount | Payment summary, drawing no row |
 | `.serviceFee` | Fee | Payment summary |
 | `.surchargeFee` | Surcharge | Payment summary |
+
+The two postal code fields are on a number pad and keep only digits, up to five. A field holding something other than five digits shows "Enter 5 digits" under it and keeps the submit button disabled; a blank field shows no message. A `customerData.billingZip` the app supplies itself is sent as given and is not checked.
 
 `PayabliPayInFieldSection`:
 
