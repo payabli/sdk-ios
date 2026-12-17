@@ -144,12 +144,16 @@ custom_rules:
   # A bearer credential is a value CLAUDE.md forbids logging as plainly as a card
   # number, so `accessToken` and `currentToken` are here too. `accessTokenProvider`
   # is not a credential but contains the name of one, and naming a closure in a log
-  # line is legitimate, so the lookahead lets that one through.
+  # line is legitimate, so the lookahead lets that name through, and only that name:
+  # a call of it (`tokenProvider()`, `tokenProvider?()`) or a longer name
+  # (`tokenProviderResult`) returns or holds a token and matches.
   #
   # A bare `token` holds the bearer in the transport. It and the other words in
   # the second list (App Attest's `assertion`, `attestation` and `challenge`, a
-  # `credential`, `creds`, `jws`, `bearer` or `password`, and a bank's or a card's
-  # `account`, `number`, `holder`, `pan`, `routing`, `digit` and `cvc`) are
+  # `credential`, `creds`, `jws`, `jwt`, `bearer`, `password`, `passcode`, `otp`,
+  # `nonce`, `cookie` or `privateKey`, a request's `authorization` and `header`, which
+  # carry the bearer, and a bank's or a card's `account`, `number`, `holder`, `pan`,
+  # `routing`, `digit`, `expMonth`, `expYear` and `cvc`) are
   # ordinary in a log message ("Attestation stored", "refused the token"), so each
   # is matched only inside an interpolation, read as the interpolated-field rule
   # below reads one: from its `\(` or `\#(`, into one nested call and past a
@@ -163,6 +167,8 @@ custom_rules:
   # value's name is read whatever follows it. `key` is left out: every `key`
   # interpolated in `Sources/` is a dictionary's or a coding key, and an
   # idempotency key is held as `key` only where it is never interpolated.
+  # `signature` is left out too: its 15 interpolations in `Sources/` are the
+  # configuration's equality signatures, which hold no credential.
   #
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
   # response, and `secret` any other, a client's included. `expiry`, `cardexp`,
@@ -178,7 +184,7 @@ custom_rules:
   # address, so an address after `ip` does not match.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\#*\((?:[^()\n]|\([^()\n]*\)|\()*?(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider)|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|bearer|password|cvc)s?(?![a-z]))'
+    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider(?![\w(?!]|\s*\())|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\#*\((?:[^()\n]|\([^()\n]*\)|\()*?(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider(?![\w(?!]|\s*\())|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|jwt|bearer|password|passcode|otp|nonce|cookie|authorization|header|privateKey|expMonth|expYear|cvc)s?(?![a-z]))'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
     severity: error
 
@@ -205,7 +211,7 @@ custom_rules:
   sensitive_field_interpolated:
     name: "Sensitive field interpolated"
     included: '/Sources/'
-    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? ""|accountId \?\? ""|accountHolderType\?\.rawValue \?\? ""|accountType\.rawValue)\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider)|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|bearer|password|cvc)s?(?![a-z]))'
+    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? ""|accountId \?\? ""|accountHolderType\?\.rawValue \?\? ""|accountType\.rawValue)\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider(?![\w(?!]|\s*\())|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider(?![\w(?!]|\s*\())|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|jwt|bearer|password|passcode|otp|nonce|cookie|authorization|header|privateKey|expMonth|expYear|cvc)s?(?![a-z]))'
     message: "Do not interpolate a cardholder name, card value, account identifier, token or credential. The string can reach a log, a crash report or a host without a log call."
     severity: error
 
