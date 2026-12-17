@@ -116,32 +116,26 @@ identifier_name:
 reporter: "xcode"
 
 custom_rules:
-  # A cardholder name, an account identifier or a card value reaching a log
-  # statement was found in four successive places on one branch, in the SDK, the
-  # sample app and a checked-in example. `.private` is not the fix and is not
-  # accepted here: the field does not go into the payload at all. Names only —
-  # no attempt to match a value, which would be guesswork on a variable name.
+  # A cardholder name, an account identifier or a card value never reaches a log
+  # statement. `.private` is not the fix and is not accepted here: the field does
+  # not go into the payload at all. Names only, no attempt to match a value, which
+  # would be guesswork on a variable name.
   #
-  # The span between the call and the field is bounded and lazy, and both halves
-  # matter. Unbounded `.*` matched a log call against a field name hundreds of
-  # lines below it. Bounding it to one line missed the multi-line calls this repo
-  # writes, where the argument opens on the line after `logger.info(`. And greedy
-  # `{0,160}` reads as if it works while hiding violations: the span runs forward
-  # to the furthest field it can reach, so one match swallows the next log call
-  # and that call never gets a match of its own. Lazy takes the nearest field,
-  # which is the one being logged. A call whose argument opens on the line after
-  # its `(`, as the formatter wraps one, is read up to the `)` that starts a line at
-  # the call's own indentation, so a line ending in `)` inside it is crossed and a
-  # nested call's closing line is not its end. Any other call is read up to a `)`
-  # that ends a line. Either way a name in the next statement is not read.
-  #
-  # The single-line window is 160. At 400 it reported seven log calls that carry no
-  # value, running past its own call into the next statement. The wrapped call's
-  # window is 400, because it stops at the call's closing line, and the two longest
-  # calls here reach 324 and 364 characters. A window is not the call, so an argument
-  # longer than it puts its tail out of reach. Following the call expression itself needs a
-  # rule compiled into SwiftLint; a `custom_rules` entry is a regex. This one is a
-  # net under the prohibition in CLAUDE.md, not a proof of it.
+  # The span between the call and the field is bounded and lazy, so it takes the
+  # nearest field, and one match does not run on into the next log call. A call
+  # whose argument opens on the line after its `(`, as the formatter wraps one, is
+  # read up to the `)` that starts a line at the call's own indentation, so a line
+  # ending in `)` inside it is crossed and a nested call's closing line is not its
+  # end; that window is 400 characters. Any other call is read up to a `)` that
+  # ends a line, within 160 characters. Where a wrapped call closes on an argument
+  # line, or with its `)` indented deeper than the call, or a one-line call's `)`
+  # is followed by more text, the span runs on into the next statement up to its
+  # window, so a name there is reported against the call. A window is not the call,
+  # so an argument longer than it puts its tail out of reach. Following the call
+  # expression itself needs a rule compiled into SwiftLint; a `custom_rules` entry
+  # is a regex. This one is a net under the prohibition in CLAUDE.md, not a proof
+  # of it. `sensitive_field_interpolated` reads every interpolation in `Sources/`,
+  # so a record built outside a log call is read too.
   #
   # `log` is in the list beside the severity methods: `os.Logger` carries
   # `log(level:_:)` as well, and a rule that names only the convenient spellings
@@ -173,6 +167,23 @@ custom_rules:
     name: "Sensitive field in a log statement"
     regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|(?<!\bip)address|country|billingState|shippingState)|\\\([^)"]*\btoken[,)])'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
+    severity: error
+
+  # Every interpolation in `Sources/` that names one of those fields, or ends at
+  # `token`, wherever the string goes: a record built in a helper or held in a typed
+  # `let` reaches the log without passing a log call. The interpolation is read from
+  # its `\(` (or a raw string's `\#(`) to its closing `)`, through one level of
+  # nested parentheses, on one line. Allowed, each written whole: the formatting
+  # options `insertsCardNumberSpaces`, `masksAccountNumber` and
+  # `validatesRoutingNumberChecksum`, which are flags; `expirationSeparator`, the
+  # character the form writes between month and year; and `orderDescription ?? ""`
+  # in the request configuration's equality signature, held in memory and never
+  # logged.
+  sensitive_field_interpolated:
+    name: "Sensitive field interpolated"
+    included: '/Sources/'
+    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? "")\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|securityCode|expiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|activationCode|idempotencyKey|deviceId|keyId|email|phone|customerNumber|customerId|company|zip|city|(?<!\bip)address|country|billingState|shippingState)|\btoken[,)])'
+    message: "Do not interpolate a cardholder name, card value, account identifier, token or credential. A record built from the string reaches the log without a log call."
     severity: error
 
   # The SDK writes to the unified log in one file, and every record reaching it is a
