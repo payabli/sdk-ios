@@ -450,7 +450,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
     /// A held device auth and a settled sale are both approvals. Anything the gateway has not named as one
     /// or the other, a missing state included, is neither. A charge's outcome and its answer line read the state
-    /// through one parse; an answer to another request is indeterminate whatever state its line names.
+    /// through one parse.
     ///
     /// - Parameter state: the gateway's transaction state, as the provider response carried it.
     /// - Returns: the outcome the state names, `indeterminate` where it names none.
@@ -565,8 +565,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         }
 
         /// Reads the reader's answer to a charge. Only an answer whose type is the charge's own names the charge's
-        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, names none
-        /// whatever its state: a declined cancel is a refused void, and the sale may have captured.
+        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, is indeterminate
+        /// whatever state its line names: a declined cancel is a refused void, and the sale may have captured.
         ///
         /// - Parameter response: the reader's answer, the charge's or another transaction's.
         /// - Returns: the read result, with the response forwarded as it came.
