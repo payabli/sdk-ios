@@ -163,6 +163,16 @@ final class PayInPostalCodeRuleTests: XCTestCase {
         try await Self.assertSentOnce(sent, cardzip: "12345", billingZip: "host-33139")
     }
 
+    /// The store body writes the host's customer fields as given, so the edge whitespace reaches the wire too.
+    func testStoreMethodSendsTheHostsBillingZipAsGiven() async throws {
+        let sent = RawCountTransport()
+        _ = try await flow(sent).storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(Self.card(postalCode: "12345")),
+            options: PayabliPayInStoreOptions(customerData: PayabliPayInCustomerData(billingZip: " host-33139 "))
+        ))
+        try await Self.assertSentOnce(sent, cardzip: "12345", billingZip: " host-33139 ")
+    }
+
     // MARK: - Support
 
     private func flow(_ transport: RawCountTransport) -> PayabliPayIn {
