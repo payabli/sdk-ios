@@ -130,8 +130,8 @@ SOURCE_RULES = (
 SOURCE_FOLDERS = ("Sources", "ThirdParty")
 # The package manifests, read with SOURCE_RULES too.
 MANIFESTS = "Package*.swift"
-# Where a target's sources may live.
-TARGET_FOLDERS = ("Sources/", "Tests/", "ThirdParty/")
+# Where each kind of target's sources may live: shipped code only where the source rules read it.
+TARGET_FOLDERS = {"regular": SOURCE_FOLDERS, "test": ("Tests",)}
 # SwiftPM reads a manifest once, on one machine; a manifest that branches on where it runs can build something else
 # elsewhere.
 BRANCHES = re.compile(r"\bProcessInfo\b|\bContext\s*\.|#\s*if\b|\bgetenv\b")
@@ -285,9 +285,10 @@ def manifest_problems(root: Path) -> list[str]:
                             "read")
         # Resolved first, so `Sources/../Other` or a link under `Sources/` is read where it leads.
         place = (root / target["path"]).resolve() if target.get("path") else None
-        if place and not any(place.is_relative_to((root / folder).resolve()) for folder in TARGET_FOLDERS):
+        folders = TARGET_FOLDERS.get(kind, ())
+        if place and not any(place.is_relative_to((root / folder).resolve()) for folder in folders):
             problems.append(f"Package.swift: error: {name} is compiled from {target['path']}, outside "
-                            f"{', '.join(TARGET_FOLDERS)}")
+                            f"{', '.join(folders) or 'any folder'}")
         if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
             problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
     return problems

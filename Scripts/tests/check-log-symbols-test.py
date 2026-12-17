@@ -41,6 +41,7 @@ UNSAFE = "passes unsafe compiler flags"
 UNREADABLE = "SwiftPM could not read it"
 ELSEWHERE = "is compiled from Other, outside"
 CLIMBS = "is compiled from Sources/../Unscanned, outside"
+SHIPPED_IN_TESTS = "is compiled from Tests/Production, outside"
 BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
@@ -721,6 +722,12 @@ TREE_CASES = [
     TreeCase("refuses a target whose path climbs out of the source folders", CLIMBS, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
                     'path: "Sources/../Unscanned")])\n'),
+    TreeCase("refuses a source target under the tests folder", SHIPPED_IN_TESTS, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
+                    'path: "Tests/Production")])\n'),
+    TreeCase("allows a test target under the tests folder", None, source_path="Package.swift",
+             source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.testTarget(name: "PTests", '
+                    'path: "Tests/PTests")])\n'),
     TreeCase("allows a target under the source folders", None, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
                     'path: "Sources/P")])\n'),
@@ -1063,6 +1070,9 @@ MUTATIONS = [
     ("a one-line string ends at its line break", ''' or (quote == '"' and char == "\\n")''', ""),
     ("a target's path is resolved before it is compared",
      '(root / target["path"]).resolve() if', '(root / target["path"]) if'),
+    ("a source target may not live under Tests", '"regular": SOURCE_FOLDERS,',
+     '"regular": (*SOURCE_FOLDERS, "Tests"),'),
+    ("a test target may live under Tests", '"test": ("Tests",)}', '"test": ()}'),
     ("a target outside the source folders is refused",
      "        if place and not any(", "        if False and not any("),
     ("a manifest that branches is refused", "            for match in BRANCHES.finditer(code):",
