@@ -43,7 +43,8 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         PayabliLogMessage(unchecked: lhs.unchecked + rhs.unchecked)
     }
 
-    /// Compares two messages by the text the sink would write.
+    /// Compares two messages by the text the sink would write, so two records built from different values that are
+    /// written alike, two card numbers each written `[REDACTED]`, are equal. Only tests compare records.
     ///
     /// - Parameter lhs: one message.
     /// - Parameter rhs: the other message.
