@@ -29,11 +29,9 @@ final class CredentialDescriptionTests: XCTestCase {
     func testTheConfigurationPrintsHowManyCredentialsItCarriesAndNoValue() {
         let config = TTPConfig(providerCredentials: ["secretKey": "secret-sentinel", "apiKey": "api-sentinel"])
 
-        XCTAssertEqual(String(describing: config), "TTPConfig(credentials: 2)")
-        for rendering in Self.renderings(of: config) {
-            XCTAssertTrue(rendering.contains("2"), rendering)
-            XCTAssertFalse(rendering.contains("sentinel"), rendering)
-        }
+        XCTAssertEqual(Self.renderings(of: config), [
+            "TTPConfig(credentials: 2)", "TTPConfig(credentials: 2)", "▿ TTPConfig(credentials: 2)\n  - credentials: 2\n"
+        ])
     }
 
     /// - Parameter value: the value to print.
