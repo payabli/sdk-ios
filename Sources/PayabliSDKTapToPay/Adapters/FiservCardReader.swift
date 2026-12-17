@@ -111,6 +111,11 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// build, where the vendored reader is constructed instead.
     private var injectedReaderFactory: ((Credentials) throws -> ReaderSetup)?
 
+    #if canImport(PayabliCardReaderCore)
+        /// Builds the reader `prepareReader()` drives and charges on. Set only by a test; `nil` in every shipped build.
+        private var injectedChargingReaderFactory: ((Credentials) throws -> ReaderSetup & ReaderCharging)?
+    #endif
+
     /// Set only by a test, so the platform's own support answer is reachable without reader
     /// hardware. `checkEligibility()` never assigns it, so the shipped path always asks the platform.
     private var injectedPlatformSupport: Bool?
@@ -142,6 +147,13 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     #if canImport(PayabliCardReaderCore)
+        /// Injects a reader `prepareReader()` drives and then charges on. Tests only.
+        ///
+        /// - Parameter make: builds that reader from the credentials, or `nil` to build the vendored one.
+        func setChargingReaderFactory(_ make: ((Credentials) throws -> ReaderSetup & ReaderCharging)?) {
+            lock.withLock { injectedChargingReaderFactory = make }
+        }
+
         /// Injects the reader `startReading()` charges on. Tests only.
         ///
         /// - Parameter charging: the reader to charge on, or `nil` for none.
@@ -309,14 +321,24 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func prepareReader(onReaderEvent: @escaping @MainActor @Sendable (TapToPayReaderEvent) -> Void) async throws {
         #if canImport(PayabliCardReaderCore)
             let creds = try requireCredentials()
-            let injected = lock.withLock { injectedReaderFactory }
-            let newReader: ReaderSetup = try injected.map { try $0(creds) }
-                ?? buildReader(credentials: creds)
+            let (injected, injectedCharging) = lock.withLock { (injectedReaderFactory, injectedChargingReaderFactory) }
+            let newReader: ReaderSetup
+            let charging: ReaderCharging?
+            if let injected, injectedCharging == nil {
+                (newReader, charging) = (try injected(creds), nil)
+            } else {
+                let made = try injectedCharging?(creds) ?? buildReader(credentials: creds)
+                (newReader, charging) = (made, made)
+            }
 
             // Credentials now live inside `newReader`, so this copy is dropped: they're held at runtime only.
+            // A charge runs on the reader just built, armed in the currency of its credentials.
             lock.withLock {
                 preparedReader = newReader
                 credentials = nil
+                if let charging {
+                    arm(charging, with: creds)
+                }
             }
 
             logger.info("[fiserv.prepare] → requesting session")
@@ -498,8 +520,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         /// Tears down the previous instance first — Apple's `PaymentCardReader`
         /// allows only one per process.
         ///
-        /// - Parameter creds: the credentials the reader is armed with, as its vendor configuration.
-        /// - Returns: the new reader, already stored as the adapter's `reader`.
+        /// - Parameter creds: the credentials the reader is built with, as its vendor configuration.
+        /// - Returns: the new reader.
         private func buildReader(credentials creds: Credentials) throws -> FiservTTPCardReader {
             lock.lock()
             reader?.finalize()
@@ -520,13 +542,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 terminalProfileId: creds.terminalProfileId
             )
 
-            let newReader = FiservTTPCardReader(configuration: config)
-
-            lock.lock()
-            arm(newReader, with: creds)
-            lock.unlock()
-
-            return newReader
+            return FiservTTPCardReader(configuration: config)
         }
 
         private static func encode(_ value: some Encodable) throws -> Data {

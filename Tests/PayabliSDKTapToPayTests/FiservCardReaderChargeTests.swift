@@ -80,6 +80,30 @@ import XCTest
             }
         }
 
+        /// A reader `prepareReader()` builds is the one a charge runs on, armed in the currency of its credentials.
+        func testAPreparedReaderChargesInTheCurrencyOfItsCredentials() async throws {
+            for (code, written) in [("USD", "currency=USD"), ("EUR", "currency=[unexpected]")] {
+                let sink = LogLineSink()
+                let reader = FiservCardReader(logger: sink.logger)
+                let stub = StubPreparedReader(answer: try JSONDecoder().decode(
+                    Models.CommerceHubResponse.self,
+                    from: Data(#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#.utf8)
+                ))
+                reader.setCredentials(.init(
+                    secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: code,
+                    merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+                    merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+                ))
+                reader.setChargingReaderFactory { _ in stub }
+
+                try await reader.prepareReader { _ in }
+                _ = try await reader.startReading(CardReadRequest(amount: 1, merchantTransactionId: "tx", loggedTransactionId: nil))
+
+                XCTAssertEqual(stub.charges, 1)
+                XCTAssertTrue(sink.lines.contains("[fiserv.charges] → amount=1 \(written) txn=<nil>"), "\(sink.lines)")
+            }
+        }
+
         /// The state the answer line writes and the outcome the charge returns are read from one spelling.
         func testTheAnswerLineNamesTheStateTheOutcomeIsDecidedBy() async throws {
             let rows: [(state: String, written: String, outcome: CardReadOutcome)] = [
@@ -164,6 +188,45 @@ import XCTest
 
             XCTAssertEqual(stub.finalizeCalls, 1)
         }
+    }
+
+    /// Sets up and charges in place of a reader, which needs hardware for both, and counts the charges.
+    private final class StubPreparedReader: ReaderSetup, ReaderCharging {
+        private let lock = NSLock()
+        private let answer: Models.CommerceHubResponse
+        private var chargeCount = 0
+
+        var charges: Int {
+            lock.withLock { chargeCount }
+        }
+
+        init(answer: Models.CommerceHubResponse) {
+            self.answer = answer
+        }
+
+        func requestSessionToken(clientRequestId _: String) async throws {}
+
+        func initializeSession(onReaderEvent _: @escaping @MainActor (TapToPayReaderEvent) -> Void) async throws {}
+
+        func isAccountLinked() async throws -> Bool {
+            true
+        }
+
+        func linkAccount() async throws {}
+
+        func charges(
+            clientRequestId _: String,
+            amount _: Decimal,
+            transactionType _: PaymentTransactionType,
+            transactionDetailsRequest _: Models.TransactionDetailsRequest,
+            referenceTransactionDetailsRequest _: Models.ReferenceTransactionDetailsRequest?,
+            paymentTokenSourceRequest _: Models.PaymentTokenSourceRequest?
+        ) async throws -> Models.CommerceHubResponse {
+            lock.withLock { chargeCount += 1 }
+            return answer
+        }
+
+        func finalize() {}
     }
 
     /// Charges in place of a reader, which cannot read a card without hardware, and records what each charge carried.
