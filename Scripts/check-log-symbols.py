@@ -897,6 +897,15 @@ def is_storage(node: Node) -> bool:
     return variable is not None and bool(variable.children) and variable.children[0].kind == "Module"
 
 
+def listed(demangled: str) -> bool:
+    """Return whether VOCABULARY_DEFINITIONS lists a symbol, read without a private name's file discriminator.
+
+    - Parameter demangled: the symbol, demangled.
+    - Returns: whether the list holds it whole.
+    """
+    return DISCRIMINATOR.sub(r"(\g<name> in _)", demangled) in VOCABULARY_DEFINITIONS
+
+
 def unlisted_closure(demangled: str, inside: list[tuple[str, Node]]) -> str | None:
     """Return why a vocabulary file may not define a closure or a local function, read by its own type, when
     VOCABULARY_DEFINITIONS does not list it whole: one whose own type names an interpolation or the message, or takes
@@ -912,7 +921,7 @@ def unlisted_closure(demangled: str, inside: list[tuple[str, Node]]) -> str | No
         record = "appendInterpolation" in text or MESSAGE_NAME.search(text)
         if not (record or hides_value(node)):
             continue
-        if DISCRIMINATOR.sub(r"(\g<name> in _)", demangled) in VOCABULARY_DEFINITIONS:
+        if listed(demangled):
             return None
         if record:
             return "A closure's own type names a log record, which is made only by its literal and its interpolations"
@@ -940,7 +949,7 @@ def unlisted_definition(demangled: str, tree: Node) -> str | None:
     mention, hidden, shared = LISTED_MENTION.search(demangled), own and hides_value(node), own and is_storage(node)
     if not (mention or hidden or shared):
         return None
-    if DISCRIMINATOR.sub(r"(\g<name> in _)", demangled) in VOCABULARY_DEFINITIONS:
+    if listed(demangled):
         return None
     if "appendInterpolation" in demangled:
         return "An interpolation INTERPOLATIONS in this check does not list"
