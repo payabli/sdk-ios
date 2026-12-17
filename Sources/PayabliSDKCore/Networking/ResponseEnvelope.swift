@@ -88,7 +88,6 @@ package enum PayabliEnvelope {
 /// request reuses the access token held by `PayabliAuth`.
 package struct PayabliV2Envelope<Data: Decodable>: Decodable {
     package let code: String
-    /// The same code as a record may show it.
     package let loggedCode: ResponseCode
     package let reason: String?
     package let explanation: String?

@@ -46,7 +46,6 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// The one currency a reader is armed in.
     static let armedCurrency = PayabliCurrency.usd
 
-    /// The armed currency's code, as the configuration route sends it.
     static let readerCurrency = armedCurrency.code
 
     /// `/config` `credentials` block — maps 1:1 to `FiservTTPConfig`.
@@ -457,7 +456,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     /// A held device auth and a settled sale are both approvals. Anything the gateway has not named as one
-    /// or the other, a missing state included, is neither. The state is read as the answer line names it.
+    /// or the other, a missing state included, is neither. A charge's outcome and its answer line read the state
+    /// through one parse; an answer to another request is indeterminate whatever state its line names.
     ///
     /// - Parameter state: the gateway's transaction state, as the provider response carried it.
     /// - Returns: the outcome the state names, `indeterminate` where it names none.
