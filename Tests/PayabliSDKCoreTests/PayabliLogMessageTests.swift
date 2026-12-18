@@ -156,30 +156,6 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("code=\(identifier: nil)").rendered, "code=<nil>")
     }
 
-    func testATransactionIdIsWrittenOnlyInTheFormTheServiceMints() {
-        let written = [
-            "123-4111111111111111aaaaaaaaaaaaaaaa", "1-0123456789abcdef0123456789abcdef",
-            "1234567890-3f9a2b1c-4d5e-6f70-8192-a3b4c5d6e7f8"
-        ]
-        for value in written {
-            XCTAssertEqual(PayabliLogMessage("id=\(transactionId: value)").rendered, "id=\(value)", value)
-        }
-
-        let refused = [
-            "", "4111111111111111", "TXN-LOG-CONTENT", "123-4111111111111111AAAAAAAAAAAAAAAA",
-            "123-4111111111111111aaaaaaaaaaaaaaa", "123-4111111111111111aaaaaaaaaaaaaaaaa",
-            "12345678901-0123456789abcdef0123456789abcdef", "-0123456789abcdef0123456789abcdef",
-            "1a-0123456789abcdef0123456789abcdef", "123-0123456789abcdef0123456789abcdef-",
-            "123-3f9a2b1c-4d5e-6f70-8192a3b4c5d6e7f8", "123-3f9a2b1c4d5e-6f70-8192-a3b4c5d6e7f8",
-            "123-0123456789abcdef0123456789abcdeg", "123 0123456789abcdef0123456789abcdef"
-        ]
-        for value in refused {
-            XCTAssertEqual(PayabliLogMessage("id=\(transactionId: value)").rendered, "id=[unexpected]", value)
-        }
-
-        XCTAssertEqual(PayabliLogMessage("id=\(transactionId: nil)").rendered, "id=<nil>")
-    }
-
     // MARK: - No card number reaches the sink
 
     /// One row per way a run of digits can enter a record. Each sentinel's last four digits appear nowhere else in its

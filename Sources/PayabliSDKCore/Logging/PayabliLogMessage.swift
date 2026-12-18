@@ -156,24 +156,6 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         return value
     }
 
-    /// A transaction id has a fixed form, and its hex part can hold a 12-digit run, so the form is checked instead.
-    ///
-    /// - Parameter value: a transaction id the service minted, or nil.
-    /// - Returns: the value when it is `<paypoint number>-<32 lowercase hex>` or has the hex in a UUID's dashed groups,
-    ///   `"<nil>"` when there is none, and `"[unexpected]"` otherwise.
-    package static func loggableTransactionId(_ value: String?) -> String {
-        guard let value else { return "<nil>" }
-        let groups = value.split(separator: "-", omittingEmptySubsequences: false).map { Array($0.unicodeScalars) }
-        let digits = Array("0123456789".unicodeScalars)
-        let hex = Array("0123456789abcdef".unicodeScalars)
-        let paypoint = groups[0]
-        let rest = groups.dropFirst()
-        let isTransactionId = (1 ... 10).contains(paypoint.count) && paypoint.allSatisfy { digits.contains($0) }
-            && [[32], [8, 4, 4, 4, 12]].contains(rest.map(\.count))
-            && rest.allSatisfy { group in group.allSatisfy { hex.contains($0) } }
-        return isTransactionId ? value : "[unexpected]"
-    }
-
     package struct StringInterpolation: StringInterpolationProtocol {
         fileprivate var unchecked = ""
 
@@ -233,12 +215,6 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
         ///   hold text a person typed. It is written as `PayabliLogMessage.loggableIdentifier(_:)` returns it.
         package mutating func appendInterpolation(identifier value: String?) {
             unchecked += PayabliLogMessage.loggableIdentifier(value)
-        }
-
-        /// - Parameter value: a transaction id the service minted. It is written as
-        ///   `PayabliLogMessage.loggableTransactionId(_:)` returns it.
-        package mutating func appendInterpolation(transactionId value: String?) {
-            unchecked += PayabliLogMessage.loggableTransactionId(value)
         }
     }
 }
