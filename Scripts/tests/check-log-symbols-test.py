@@ -281,10 +281,11 @@ import os
 public struct UnifiedLogSink {
     public init() {}
     public func write(_ message: PayabliLogMessage, category: PayabliLogger.Category = .core) {
+        let logger = Logger(subsystem: "sdk", category: category.rawValue)
         #if DEBUG
-        Logger(subsystem: "sdk", category: category.rawValue).info("\\(message.rendered, privacy: .public)")
+        logger.info("\\(message.rendered, privacy: .public)")
         #else
-        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .private)")
+        logger.info("\\(message.rendered, privacy: .private)")
         #endif
     }
 }
