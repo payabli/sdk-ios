@@ -7,7 +7,7 @@ import XCTest
 #endif
 
 /// A refusal of the key an opening carried keeps a resent key held and its clock unchanged.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 extension TTPChargeKeyTests {
     /// JSON refusals that name no earlier payment.
