@@ -134,8 +134,9 @@ WORDS = ("token", "assertion", "attestation", "challenge", "credential", "creds"
 # What the bearer's provider is not: a call of it, and a longer name holding what it returned.
 CALLED = ("try await tokenProvider()", "tokenProvider?()", "tokenProvider!()", "tokenProvider ()",
           "tokenProviderResult", "accessTokenProvider()", "headers", 'request.headers["Authorization"]', "cookies",
-          "JWT", "expMonths")
-PROVIDER = r"(?!Provider(?![\w(?!]|\s*\())"
+          "JWT", "expMonths", "(tokenProvider)()", "((accessTokenProvider))()", "tokenProvider.callAsFunction()",
+          "accessTokenProvider . callAsFunction()")
+PROVIDER = r"(?!Provider(?![\w(?!]|[\s)]*\(|\s*\.\s*callAsFunction))"
 # Spellings each rule must report, one per probe.
 PROBES = ("refreshToken", 'token ?? ""', "token!", "token.value", "token.prefix(8)", "token, privacy: .private",
           "expiry", "wireExpiry", "submittedExpiry", "wire.cardexp", "wire.cardcvv", "wire.cardzip", "postalCode",
@@ -492,7 +493,13 @@ MUTATIONS = [
     *((f"a token provider force-called is a token ({rule})", f"token{PROVIDER}|",
        f"token{PROVIDER.replace('(?!]', '(?]')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
     *((f"a token provider called after a space is a token ({rule})", f"token{PROVIDER}|",
-       f"token{PROVIDER.replace('|' + chr(92) + 's*' + chr(92) + '(', '')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
+       f"token{PROVIDER.replace('|[' + chr(92) + 's)]*' + chr(92) + '(', '')}|", rule) for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a parenthesized token provider called is a token ({rule})", f"token{PROVIDER}|",
+       f"token{PROVIDER.replace('[' + chr(92) + 's)]*', chr(92) + 's*')}|", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a token provider called as a function is a token ({rule})", f"token{PROVIDER}|",
+       f"token{PROVIDER.replace('|' + chr(92) + 's*' + chr(92) + '.' + chr(92) + 's*callAsFunction', '')}|", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
     ("an access token provider called is a token", f"accessToken{PROVIDER}|", "accessToken(?!Provider)|", SENSITIVE),
     ("an access token provider is not an access token", f"accessToken{PROVIDER}|", "accessToken|", SENSITIVE),
     *((f"a word starts a word or a capitalised part ({rule})", f"{WORD_START}(?i:token", "(?i:token", rule)
