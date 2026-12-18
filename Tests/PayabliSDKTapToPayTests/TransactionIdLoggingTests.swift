@@ -3,8 +3,8 @@ import Foundation
 @testable import PayabliSDKTapToPay
 import XCTest
 
-/// A transaction id reaches a record only as read from the service's answer, written `paypoint=<digits> txn=<hex>`, and
-/// the record's digit check still applies to each part: a run of 12 digits in the hex is written `[REDACTED]`.
+/// A transaction id reaches a record only as read from the service's answer, written `paypoint=<digits> txn=<hex>`. The
+/// paypoint and the hex's leading digits are counted as one run, and the record's digit check still applies to the hex.
 @available(iOS 18.0, *)
 final class TransactionIdLoggingTests: XCTestCase {
     private static let hex = "3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"
@@ -16,10 +16,12 @@ final class TransactionIdLoggingTests: XCTestCase {
     }
 
     func testLeadingZerosInTheGuidAreKept() throws {
-        let guid = "000000000000000000000000000abcde"
+        let guid = "0000000a\(String(repeating: "0", count: 19))abcde"
+        let zeroLow = "0000a\(String(repeating: "0", count: 27))"
 
         XCTAssertEqual(try Self.logged("3040-\(guid)"), "paypoint=3040 txn=\(guid)")
-        XCTAssertEqual(try Self.logged("7-00000000000000000000000000000000"), "paypoint=7 txn=00000000000000000000000000000000")
+        XCTAssertEqual(try Self.logged("7-\(zeroLow)"), "paypoint=7 txn=\(zeroLow)")
+        XCTAssertEqual(try Self.logged("7-\(String(repeating: "0", count: 32))"), "paypoint=7 txn=[REDACTED]")
     }
 
     func testUppercaseHexIsWrittenLowercase() throws {
@@ -57,13 +59,27 @@ final class TransactionIdLoggingTests: XCTestCase {
         }
     }
 
-    /// The letters of `txn` end the paypoint's digit run, so the paypoint never joins a run the hex opens with.
-    func testThePaypointAndTheHexAreCheckedApart() throws {
-        let hexRun = try Self.decoded("3040-12345678ab\(String(repeating: "c", count: 22))")
-        let split = try Self.decoded("4111111111-111111\(String(repeating: "a", count: 26))")
+    /// The paypoint and the digits the hex opens with are one run of the id: at 12 or more, the hex's digits are replaced.
+    func testThePaypointAndTheHexsLeadingDigitsAreCountedAsOneRun() throws {
+        let rows: [(paypoint: String, lead: String, written: String)] = [
+            ("4111111111", "111111", "[REDACTED]"),
+            ("1234567890", "12", "[REDACTED]"),
+            ("1234567890", "1", "1"),
+            ("3040", "12345678", "[REDACTED]"),
+            ("3040", "1234567", "1234567"),
+            ("7", "12345678901", "[REDACTED]"),
+            ("7", "1234567890", "1234567890")
+        ]
+        for row in rows {
+            let rest = String(repeating: "a", count: 32 - row.lead.count)
+            let id = try Self.decoded("\(row.paypoint)-\(row.lead)\(rest)")
 
-        XCTAssertEqual(PayabliLogMessage("\(hexRun)").rendered, "paypoint=3040 txn=12345678ab\(String(repeating: "c", count: 22))")
-        XCTAssertEqual(PayabliLogMessage("\(split)").rendered, "paypoint=4111111111 txn=111111\(String(repeating: "a", count: 26))")
+            XCTAssertEqual(
+                PayabliLogMessage("\(id)").rendered,
+                "paypoint=\(row.paypoint) txn=\(row.written)\(rest)",
+                "\(row.paypoint)-\(row.lead)"
+            )
+        }
     }
 
     func testTheInitiateAnswerIsLoggedWithItsIdAndCode() async throws {

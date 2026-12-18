@@ -111,9 +111,9 @@ struct CustomerFieldPresence: Sendable, PayabliLoggable {
     }
 }
 
-/// A Payabli transaction id read from the service's answer: 1 to 10 ASCII digits, `-`, then 32 hex digits. It is held as
-/// numbers and written `paypoint=<digits> txn=<lowercase hex>`, so the letters of `txn` end the paypoint's digit run
-/// before the hex. Any other text is written `txn=[unexpected]`. Only decoding an answer makes one.
+/// A Payabli transaction id that only decoding the service's answer makes: 1 to 10 ASCII digits, `-`, then 32 hex digits,
+/// written `paypoint=<digits> txn=<lowercase hex>`, or `txn=[unexpected]` for any other text. When the paypoint and the
+/// hex's leading digits make 12 or more, those leading digits are written `[REDACTED]`.
 package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     /// The paypoint number before the `-`, or -1 when the text had another shape.
     private let paypoint: Int
@@ -174,11 +174,16 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
 
     package var logDescription: String {
         guard paypoint >= 0 else { return "txn=[unexpected]" }
+        // The fewest digits that make a run a card number's length, as the record's digit check counts them.
+        let cardNumberLength = 12
         let hex = { (half: Int) in
             let text = String(UInt64(UInt(bitPattern: half)), radix: 16)
             return String(repeating: "0", count: 16 - text.count) + text
         }
-        return "paypoint=\(paypoint) txn=" + hex(high) + hex(low)
+        let guid = hex(high) + hex(low)
+        let lead = guid.prefix { ("0" ... "9").contains($0) }
+        guard String(paypoint).count + lead.count >= cardNumberLength else { return "paypoint=\(paypoint) txn=" + guid }
+        return "paypoint=\(paypoint) txn=[REDACTED]" + guid.dropFirst(lead.count)
     }
 }
 
