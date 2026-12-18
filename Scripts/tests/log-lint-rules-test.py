@@ -5,14 +5,16 @@
 what may be logged, whatever comes before or after the name. The literal, stored-description and interpolation
 rules each refuse what they name and allow the spellings the SDK uses.
 
-Each case lints one file at its path in a copy of the configuration, with its rule alone. With `--mutate`, each edit
-below breaks a rule and needs a case to fail.
+Each case puts one file at its path, under a folder of its own, beside a copy of the configuration. One SwiftLint run
+of the cases' rules lints them all, and a case reads only its own rule's violations in its own file. With `--mutate`,
+each edit below breaks a rule and needs a case to fail.
 
     python3 Scripts/tests/log-lint-rules-test.py [--mutate]
 """
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -537,29 +539,43 @@ MUTATIONS = [
 ]
 
 
-def lint(config: str, case: Case) -> tuple[bool, str]:
-    """Lint one case's file with `config` and return whether the rule answered as the case expects.
+def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
+    """Lint every case's file with `config` in one SwiftLint run of the cases' rules, each file under its own folder at
+    the case's path, and read each case's answer from its own rule's violations in its own file.
 
     - Parameter config: the text of .swiftlint.yml.
-    - Parameter case: the file, its path and the expected answer.
-    - Returns: whether the answer was right, and SwiftLint's output.
+    - Parameter cases: the files, their paths and the expected answers.
+    - Returns: per case, whether its rule answered as the case expects, and what SwiftLint said of its file.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         (root / ".swiftlint.yml").write_text(config, encoding="utf-8")
-        (root / case.path).parent.mkdir(parents=True)
-        (root / case.path).write_text(case.text, encoding="utf-8")
-        run = subprocess.run(["swiftlint", "lint", "--quiet", "--only-rule", case.rule, case.path], cwd=root,
-                             capture_output=True, text=True, check=False, timeout=300)
-    output = run.stdout + run.stderr
-    if run.returncode not in (0, 2):
-        return False, f"swiftlint exited {run.returncode}\n{output}"
-    return (f"({case.rule})" in output) == case.refused, output
+        paths = [f"case{index:04}/{case.path}" for index, case in enumerate(cases)]
+        for case, path in zip(cases, paths):
+            (root / path).parent.mkdir(parents=True)
+            (root / path).write_text(case.text, encoding="utf-8")
+        rules = [argument for rule in sorted({case.rule for case in cases}) for argument in ("--only-rule", rule)]
+        run = subprocess.run(["swiftlint", "lint", "--quiet", "--no-cache", "--reporter", "json", *rules, *paths],
+                             cwd=root, capture_output=True, text=True, check=False, timeout=300)
+    try:
+        violations = json.loads(run.stdout) if run.returncode in (0, 2) else None
+    except json.JSONDecodeError:
+        violations = None
+    if not isinstance(violations, list):
+        return [(False, f"swiftlint exited {run.returncode}\n{run.stdout}{run.stderr}")] * len(cases)
+    found: dict[tuple[str, str], list[str]] = {}
+    for violation in violations:
+        path = Path(violation["file"]).resolve().relative_to(root).as_posix()
+        found.setdefault((path, violation["rule_id"]), []).append(f"{violation['line']}: {violation['reason']}")
+    results = []
+    for case, path in zip(cases, paths):
+        reasons = found.get((path, case.rule), [])
+        results.append((bool(reasons) == case.refused, "\n".join(reasons) or "no violation"))
+    return results
 
 
 def run_cases(config: str) -> list[tuple[Case, bool, str]]:
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda case: (case, *lint(config, case)), CASES))
+    results = [(case, *answer) for case, answer in zip(CASES, lint(config, CASES))]
     logged, interpolated = names_of(config, SENSITIVE), names_of(config, INTERPOLATED)
     same = Case("the interpolation rule names the log rule's fields", "", rule=INTERPOLATED)
     return results + [(same, bool(logged) and logged == interpolated, f"{SENSITIVE}: {logged}\n{INTERPOLATED}: "
@@ -594,15 +610,16 @@ def main() -> int:
     if "--mutate" not in sys.argv[1:]:
         return 0
     survived = 0
-    for proof, old, new, *rule in MUTATIONS:
-        changed = mutated(config, old, new, rule[0] if rule else None)
-        if changed is None:
-            print(f"MUTATION NOT APPLIED {proof}: the rule no longer contains {old!r} once")
-            survived += 1
-            continue
-        if all(ok for _, ok, _ in run_cases(changed)):
-            print(f"SURVIVED {proof}: no case noticed")
-            survived += 1
+    changes = [mutated(config, old, new, rule[0] if rule else None) for _, old, new, *rule in MUTATIONS]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        answers = pool.map(lambda changed: None if changed is None else run_cases(changed), changes)
+        for (proof, old, *_), results in zip(MUTATIONS, answers):
+            if results is None:
+                print(f"MUTATION NOT APPLIED {proof}: the rule no longer contains {old!r} once")
+                survived += 1
+            elif all(ok for _, ok, _ in results):
+                print(f"SURVIVED {proof}: no case noticed")
+                survived += 1
     print(f"{len(MUTATIONS) - survived} of {len(MUTATIONS)} mutations caught")
     return 1 if survived else 0
 
