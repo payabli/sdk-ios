@@ -13,8 +13,7 @@ final class ChargeLogContentTests: XCTestCase {
     private static let invoiceNumber = "SENTINEL-INVOICE-QJVK"
     private static let merchantOrderId = "SENTINEL-ORDERID-QPLM"
     private static let firstName = "SENTINEL-NAME-QRTY"
-    /// A real id's form whose hex part holds a 16-digit run, as about 1 charge in 29 does.
-    private static let paymentTransId = "123-4111111111111111aaaaaaaaaaaaaaaa"
+    private static let paymentTransId = "3040-3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"
 
     override func tearDown() {
         StubURLProtocol.handler = nil
@@ -37,17 +36,19 @@ final class ChargeLogContentTests: XCTestCase {
         assertNoneLogged([Self.orderDescription, Self.invoiceNumber, Self.firstName], in: sink)
     }
 
-    func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() {
+    func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() throws {
+        let answer = try JSONSerialization.data(withJSONObject: ["paymentTransId": Self.paymentTransId])
         let request = CardReadRequest(
             amount: 12.5,
             merchantTransactionId: Self.paymentTransId,
+            loggedTransactionId: try JSONDecoder().decode(InitiateData.self, from: answer).loggedTransId,
             merchantOrderId: Self.merchantOrderId,
             merchantInvoiceNumber: Self.invoiceNumber
         )
 
         let line = FiservCardReader.chargeLine(for: request, currency: .usd).rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=123-4111111111111111aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=\(Self.paymentTransId)")
         for value in [Self.merchantOrderId, Self.invoiceNumber] {
             XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
         }
@@ -75,7 +76,7 @@ final class ChargeLogContentTests: XCTestCase {
 
         let line = FiservCardReader.chargeLine(for: request, currency: nil).rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> merchantTxId=TXN-LOG-CONTENT")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> merchantTxId=<nil>")
     }
 
     // MARK: - Fixture

@@ -241,7 +241,7 @@ extension PayabliTTP {
         progress: ChargeProgress
     ) async throws -> TransactionResult {
         // Step 1 — backend mints the paymentTransId.
-        let paymentTransId = try await PayabliSendMark.$current.withValue(mark) {
+        let openedPayment = try await PayabliSendMark.$current.withValue(mark) {
             try await transactionClient.initiate(
                 entryPoint: entryPoint,
                 deviceId: deviceId,
@@ -252,6 +252,7 @@ extension PayabliTTP {
                 orderDescription: context.orderDescription
             )
         }
+        let paymentTransId = openedPayment.id
         opened(paymentTransId, progress: progress)
 
         // Again here, because a replacement can land while the payment opens, and by then the reader may be armed
@@ -264,6 +265,7 @@ extension PayabliTTP {
         let readRequest = CardReadRequest(
             amount: context.paymentDetails.amount,
             merchantTransactionId: paymentTransId,
+            loggedTransactionId: openedPayment.loggedId,
             merchantOrderId: paymentTransId,
             merchantInvoiceNumber: context.invoice.invoiceNumber,
             customer: context.customer,

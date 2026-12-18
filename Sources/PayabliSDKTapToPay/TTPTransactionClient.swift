@@ -39,7 +39,7 @@ package final class TTPTransactionClient: Sendable {
     /// - Parameter customer: the customer attached to the transaction, empty for an anonymous payor.
     /// - Parameter invoice: the invoice attached, its number when one is given.
     /// - Parameter orderDescription: an order description, sent as an empty string where none is given.
-    /// - Returns: the `paymentTransId` the backend minted.
+    /// - Returns: the `paymentTransId` the backend minted, with the same id as a record may show it.
     package func initiate(
         entryPoint: String,
         deviceId: String,
@@ -48,7 +48,7 @@ package final class TTPTransactionClient: Sendable {
         customer: PayabliTTPCustomerData = PayabliTTPCustomerData(),
         invoice: PayabliTTPInvoiceData = PayabliTTPInvoiceData(),
         orderDescription: String? = nil
-    ) async throws -> String {
+    ) async throws -> OpenedPayment {
         let body = InitiateRequest(
             entryPoint: entryPoint,
             orderDescription: orderDescription ?? "",
@@ -90,11 +90,8 @@ package final class TTPTransactionClient: Sendable {
             throw error
         }
 
-        logger
-            .info(
-                "[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) " +
-                    "paymentTransId=\(transactionId: envelope.data?.paymentTransId)"
-            )
+        let loggedId: PayabliLogMessage = envelope.data.map { "\($0.loggedTransId)" } ?? "<nil>"
+        logger.info("[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) paymentTransId=\(loggedId)")
 
         guard envelope.isApproved else {
             throw PayabliTTPError.paymentNotOpened(
@@ -109,7 +106,7 @@ package final class TTPTransactionClient: Sendable {
             let reason = "The opening was approved with no payment"
             throw TapToPayError(type: .decodingError, reason: reason, detail: nil, httpStatus: status, rawCode: envelope.code)
         }
-        return data.paymentTransId
+        return OpenedPayment(id: data.paymentTransId, loggedId: data.loggedTransId)
     }
 
     /// Whether `paymentTransId` names a payment the close can address. `.` and `..` pass percent-encoding unchanged

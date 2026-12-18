@@ -100,3 +100,69 @@ enum LoggedCustomerField: Sendable, PayabliLoggable {
         }
     }
 }
+
+/// A Payabli transaction id read from the service's answer: 1 to 10 ASCII digits, `-`, then 32 hex digits. It is held as
+/// numbers and written with lowercase hex, and any other text is written `[unexpected]`. Only decoding an answer makes
+/// one, and a record's digit check still applies to what it writes.
+package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
+    /// The paypoint number before the `-`, or -1 when the text had another shape.
+    private let paypoint: Int
+    private let high: Int
+    private let low: Int
+
+    /// Reads the id as the service sends it.
+    ///
+    /// - Parameter decoder: the decoder positioned at the id's value.
+    package init(from decoder: any Decoder) throws {
+        self.init(text: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    /// Parses the text byte by byte, so only ASCII digits, `-` and hex digits are read.
+    ///
+    /// - Parameter text: the id as the answer carried it.
+    private init(text: String) {
+        let bytes = Array(text.utf8)
+        let dash = bytes.firstIndex(of: 0x2D) ?? bytes.endIndex
+        let head = bytes[..<dash]
+        let guid = bytes.dropFirst(dash + 1)
+        let isDigit = { (byte: UInt8) in (0x30 ... 0x39).contains(byte) }
+        guard (1 ... 10).contains(head.count), head.allSatisfy(isDigit), dash < bytes.endIndex, guid.count == 32,
+              let halves = Self.hexHalves(of: Array(guid))
+        else {
+            paypoint = -1
+            high = 0
+            low = 0
+            return
+        }
+        paypoint = head.reduce(0) { $0 * 10 + Int($1 - 0x30) }
+        high = Int(bitPattern: UInt(halves.high))
+        low = Int(bitPattern: UInt(halves.low))
+    }
+
+    /// Reads 32 ASCII hex digits, either case, as two 64-bit halves.
+    ///
+    /// - Parameter bytes: exactly 32 bytes.
+    /// - Returns: the halves, or nil when a byte is not a hex digit.
+    private static func hexHalves(of bytes: [UInt8]) -> (high: UInt64, low: UInt64)? {
+        var values: [UInt64] = []
+        for byte in bytes {
+            switch byte {
+            case 0x30 ... 0x39: values.append(UInt64(byte - 0x30))
+            case 0x41 ... 0x46: values.append(UInt64(byte - 0x41 + 10))
+            case 0x61 ... 0x66: values.append(UInt64(byte - 0x61 + 10))
+            default: return nil
+            }
+        }
+        let fold = { (digits: ArraySlice<UInt64>) in digits.reduce(UInt64(0)) { $0 << 4 | $1 } }
+        return (fold(values[0 ..< 16]), fold(values[16 ..< 32]))
+    }
+
+    package var logDescription: String {
+        guard paypoint >= 0 else { return "[unexpected]" }
+        let hex = { (half: Int) in
+            let text = String(UInt64(UInt(bitPattern: half)), radix: 16)
+            return String(repeating: "0", count: 16 - text.count) + text
+        }
+        return "\(paypoint)-" + hex(high) + hex(low)
+    }
+}
