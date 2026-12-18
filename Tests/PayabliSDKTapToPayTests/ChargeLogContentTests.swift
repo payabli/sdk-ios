@@ -13,8 +13,7 @@ final class ChargeLogContentTests: XCTestCase {
     private static let invoiceNumber = "SENTINEL-INVOICE-QJVK"
     private static let merchantOrderId = "SENTINEL-ORDERID-QPLM"
     private static let firstName = "SENTINEL-NAME-QRTY"
-    /// A real id's form whose hex part holds a 16-digit run, as about 1 charge in 29 does.
-    private static let paymentTransId = "123-4111111111111111aaaaaaaaaaaaaaaa"
+    private static let paymentTransId = "3040-3a7f21c9e0b84d5f9a6e2c1b7d0f4e38"
 
     override func tearDown() {
         StubURLProtocol.handler = nil
@@ -37,27 +36,109 @@ final class ChargeLogContentTests: XCTestCase {
         assertNoneLogged([Self.orderDescription, Self.invoiceNumber, Self.firstName], in: sink)
     }
 
-    func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() {
+    func testTheChargeHandsTheReaderTheIdAsReadFromTheInitiateAnswer() async throws {
+        let provider = MockTapToPayProvider()
+        let ttp = try await makeReadyTTP(logging: LogLineSink(), provider: provider)
+        let answer = try JSONSerialization.data(withJSONObject: ["paymentTransId": Self.paymentTransId])
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd))
+
+        let request = try XCTUnwrap(provider.lastReadRequest)
+        XCTAssertEqual(request.merchantTransactionId, Self.paymentTransId)
+        XCTAssertEqual(request.loggedTransactionId, try JSONDecoder().decode(InitiateData.self, from: answer).loggedTransId)
+    }
+
+    func testTheReadersChargeLineNamesTheTransactionAndNoneOfTheMerchantsText() throws {
+        let answer = try JSONSerialization.data(withJSONObject: ["paymentTransId": Self.paymentTransId])
         let request = CardReadRequest(
             amount: 12.5,
             merchantTransactionId: Self.paymentTransId,
+            loggedTransactionId: try JSONDecoder().decode(InitiateData.self, from: answer).loggedTransId,
             merchantOrderId: Self.merchantOrderId,
             merchantInvoiceNumber: Self.invoiceNumber
         )
 
-        let line = FiservCardReader.chargeLine(for: request, currency: "USD").rendered
+        let line = FiservCardReader.chargeLine(for: request, currency: .usd).rendered
 
-        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD merchantTxId=123-4111111111111111aaaaaaaaaaaaaaaa")
+        XCTAssertEqual(line, "[fiserv.charges] → amount=12.5 currency=USD paypoint=3040 txn=3a7f21c9e0b84d5f9a6e2c1b7d0f4e38")
         for value in [Self.merchantOrderId, Self.invoiceNumber] {
             XCTAssertFalse(line.contains(value), "\(value) reached the reader's charge line")
         }
     }
 
+    /// `Decimal(19.99)` is built from a binary `Double` and holds `19.989999999999997952`. The charge record writes the
+    /// amount as it is charged, at two places.
+    func testAHostsBinaryAmountIsLoggedAsItIsCharged() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: Decimal(19.99), currency: .usd))
+
+        assertLineLogged("[charge] → amount=19.99 serviceFee=0 currency=USD", in: sink)
+        XCTAssertFalse(sink.lines.contains { $0.contains("[REDACTED]") }, "\(sink.lines)")
+    }
+
+    /// The opening request sends the fee unrounded, so the charge record writes it as sent: 0.499, never 0.5.
+    func testTheServiceFeeIsLoggedAsTheOpeningRequestSendsIt() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+        let opening = SentBodies()
+        StubURLProtocol.handler = { request in
+            if request.url?.path.hasSuffix("/MoneyIn/initiate") == true {
+                opening.keep(request.payabliTestBody)
+            }
+            return try Self.stubHandler(request)
+        }
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(
+            amount: 12.5,
+            serviceFee: try XCTUnwrap(Decimal(string: "0.499")),
+            currency: .usd
+        ))
+
+        let body = try XCTUnwrap(String(bytes: XCTUnwrap(opening.first), encoding: .utf8))
+        let field = try XCTUnwrap(body.range(of: #""serviceFee":[^,}]+"#, options: .regularExpression), body)
+        let sent = body[field].dropFirst(#""serviceFee":"#.count)
+        XCTAssertEqual(sent, "0.499")
+        assertLineLogged("[charge] → amount=12.5 serviceFee=\(sent) currency=USD", in: sink)
+    }
+
+    func testTheReadersChargeLineBeforeTheReaderIsConfiguredNamesNoCurrency() {
+        let request = CardReadRequest(
+            amount: Decimal(19.99),
+            merchantTransactionId: Self.paymentTransId,
+            loggedTransactionId: nil,
+            merchantOrderId: nil,
+            merchantInvoiceNumber: nil
+        )
+
+        let line = FiservCardReader.chargeLine(for: request, currency: nil).rendered
+
+        XCTAssertEqual(line, "[fiserv.charges] → amount=19.99 currency=<nil> txn=<nil>")
+    }
+
     // MARK: - Fixture
 
-    private func makeReadyTTP(logging sink: LogLineSink) async throws -> PayabliTTP {
+    /// The bodies of the requests a test's handler kept, read on the loader's thread and asserted on the test's.
+    private final class SentBodies: @unchecked Sendable {
+        private let lock = NSLock()
+        private var bodies: [Data] = []
+
+        var first: Data? {
+            lock.withLock { bodies.first }
+        }
+
+        /// - Parameter body: a request's body, or nil when it had none.
+        func keep(_ body: Data?) {
+            lock.withLock { bodies.append(body ?? Data()) }
+        }
+    }
+
+    private func makeReadyTTP(
+        logging sink: LogLineSink,
+        provider: MockTapToPayProvider = MockTapToPayProvider()
+    ) async throws -> PayabliTTP {
         StubURLProtocol.handler = Self.stubHandler
-        let provider = MockTapToPayProvider()
         provider.readingResult = .success(CardReadResult(provider: "mock", encryptedPayload: Data(), outcome: .approved))
         let ttp = PayabliTTP(
             config: try PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "seed_token" }),

@@ -10,6 +10,8 @@ package struct CardReadRequest: Sendable {
     /// Payabli-generated `paymentTransId` from `/initiate`. Sent to the
     /// processor SDK as its primary merchant-side correlation identifier.
     package let merchantTransactionId: String
+    /// The same id as a record may show it, or nil when the caller holds none.
+    package let loggedTransactionId: TransactionId?
     package let merchantOrderId: String?
     package let merchantInvoiceNumber: String?
     /// Structured customer data as provided to `PayabliTTP.charge(..., customer:)`.
@@ -23,6 +25,7 @@ package struct CardReadRequest: Sendable {
     package init(
         amount: Decimal,
         merchantTransactionId: String,
+        loggedTransactionId: TransactionId?,
         merchantOrderId: String? = nil,
         merchantInvoiceNumber: String? = nil,
         customer: PayabliTTPCustomerData = PayabliTTPCustomerData(),
@@ -30,6 +33,7 @@ package struct CardReadRequest: Sendable {
     ) {
         self.amount = amount
         self.merchantTransactionId = merchantTransactionId
+        self.loggedTransactionId = loggedTransactionId
         self.merchantOrderId = merchantOrderId
         self.merchantInvoiceNumber = merchantInvoiceNumber
         self.customer = customer

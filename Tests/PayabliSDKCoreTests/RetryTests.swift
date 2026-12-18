@@ -127,6 +127,23 @@ final class RetryTests: XCTestCase {
         XCTAssertTrue(sink.records.contains { $0.message.contains("retry-after exceeds the ceiling") })
     }
 
+    func testARetryLogsItsWaitInSecondsToThreePlaces() async throws {
+        let counter = AttemptCounter()
+        let sink = RecordingLogSink()
+
+        _ = try await Retry.run(policy: .test(), logger: logger(sink), clock: FakeRetryClock()) { _ in
+            if await counter.next() == 1 {
+                throw TestHintedFailure(type: .rateLimited, retryAfter: 1.5)
+            }
+            return 1
+        }
+
+        XCTAssertEqual(
+            sink.records.map(\.message),
+            ["attempt 1 failed with \(PayabliErrorType.rateLimited.rawValue); retrying in 1.500s"]
+        )
+    }
+
     // MARK: - Classification
 
     func testADeclineIsNeverRetried() async {

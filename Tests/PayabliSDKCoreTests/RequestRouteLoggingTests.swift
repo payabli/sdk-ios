@@ -7,7 +7,7 @@ import XCTest
 final class RequestRouteLoggingTests: XCTestCase {
     /// Its last four characters appear in no anchor, so the tail sweep cannot match a template.
     private static let identifier = "SENTINEL-TRANSID-7Q9Z"
-    private static let template = "/api/v2/MoneyIn/update/{transId}"
+    private static let template: RouteTemplate = "/api/v2/MoneyIn/update/{transId}"
 
     func testASendAndItsAnswerAreLoggedByTheTemplateAndNeverByThePath() async throws {
         let stub = RecordingStub(status: 200)
@@ -18,8 +18,8 @@ final class RequestRouteLoggingTests: XCTestCase {
         _ = try await makeTransport(sink: sink).perform(Self.request(route: Self.template))
 
         XCTAssertEqual(stub.count, 1, "the request reached the network, so there was a path to leak")
-        assertLogged("→ PATCH \(Self.template)", in: sink, category: .network)
-        assertLogged("← PATCH \(Self.template) [200]", in: sink, category: .network)
+        assertLogged("→ PATCH \(Self.template.path)", in: sink, category: .network)
+        assertLogged("← PATCH \(Self.template.path) [200]", in: sink, category: .network)
         assertNeverLogged([Self.identifier], in: [sink])
     }
 
@@ -43,8 +43,19 @@ final class RequestRouteLoggingTests: XCTestCase {
             XCTAssertEqual(error.type, .networkError)
         }
 
-        assertLogged("Network error on \(Self.template): NSURLErrorDomain -1003", in: sink, category: .network)
+        assertLogged("Network error on \(Self.template.path): NSURLErrorDomain -1003", in: sink, category: .network)
         assertNeverLogged([Self.identifier], in: [sink])
+    }
+
+    func testANetworkFailureFromAnUnlistedDomainIsLoggedOther() async {
+        StubURLProtocol.handler = { _ in throw NSError(domain: "Jane Smith", code: 9) }
+        defer { StubURLProtocol.handler = nil }
+        let sink = RecordingLogSink()
+
+        _ = try? await makeTransport(sink: sink).perform(Self.request(route: Self.template))
+
+        assertLogged("Network error on \(Self.template.path): other 9", in: sink, category: .network)
+        assertNeverLogged(["Jane Smith"], in: [sink])
     }
 
     func testARequestWithoutATemplateIsLoggedRedacted() async throws {
@@ -86,10 +97,10 @@ final class RequestRouteLoggingTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private static func request(route: String?) -> PayabliRequest {
+    private static func request(route: RouteTemplate?) -> PayabliRequest {
         PayabliRequest(
             method: .patch,
-            path: PercentEncoding.path(from: template, segment: PercentEncoding.segment(identifier)),
+            path: PercentEncoding.path(from: template.path, segment: PercentEncoding.segment(identifier)),
             route: route
         )
     }

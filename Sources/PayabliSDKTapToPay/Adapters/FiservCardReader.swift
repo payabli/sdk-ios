@@ -5,6 +5,30 @@ import PayabliSDKCore
     import ProximityReader
 #endif
 
+/// A key of the reader credentials the configuration route sends, by the name it sends it under.
+enum ReaderCredentialKey: String, CaseIterable, Sendable {
+    case secretKey
+    case apiKey
+    case merchantId
+    case terminalId
+    case environment
+    case currencyCode
+    case appleTtpMerchantId
+    case merchantName
+    case merchantCategoryCode
+    case terminalProfileId
+}
+
+private extension [String: String] {
+    /// Reads a credential by its key.
+    ///
+    /// - Parameter key: the credential to read.
+    /// - Returns: its value, or nil when the configuration has none.
+    subscript(key: ReaderCredentialKey) -> String? {
+        self[key.rawValue]
+    }
+}
+
 /// `TapToPayProvider` adapter over the vendored `PayabliCardReaderCore`. `charges(amount:)` reads and charges
 /// in one call, so `startReading` returns the processor response as `providerResponseJSON`, forwarded verbatim.
 /// `/config` credentials live in RAM only, dropped once `buildReader` hands them over; a retry refetches them.
@@ -20,7 +44,9 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     /// The one currency a reader is armed in.
-    static let readerCurrency = "USD"
+    static let armedCurrency = PayabliCurrency.usd
+
+    static let readerCurrency = armedCurrency.code
 
     /// `/config` `credentials` block — maps 1:1 to `FiservTTPConfig`.
     struct Credentials: Sendable {
@@ -66,6 +92,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
     #if canImport(PayabliCardReaderCore)
         private var reader: ReaderCharging?
+        /// The currency `reader` was armed in, as a charge record names it.
+        private var chargeCurrency: LoggedCurrency?
     #endif
 
     /// Set only by a test, so the linked, unlinked and platform-error answers are
@@ -81,6 +109,11 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// Builds the reader `prepareReader()` drives. Set only by a test; `nil` in every shipped
     /// build, where the vendored reader is constructed instead.
     private var injectedReaderFactory: ((Credentials) throws -> ReaderSetup)?
+
+    #if canImport(PayabliCardReaderCore)
+        /// Builds the reader `prepareReader()` drives and charges on. Set only by a test; `nil` in every shipped build.
+        private var injectedChargingReaderFactory: ((Credentials) throws -> ReaderSetup & ReaderCharging)?
+    #endif
 
     /// Set only by a test, so the platform's own support answer is reachable without reader
     /// hardware. `checkEligibility()` never assigns it, so the shipped path always asks the platform.
@@ -113,11 +146,29 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     #if canImport(PayabliCardReaderCore)
+        /// Injects a reader `prepareReader()` drives and then charges on. Tests only.
+        ///
+        /// - Parameter make: builds that reader from the credentials, or `nil` to build the one ``setReaderFactory(_:)``
+        ///   injects, which is never charged on, or else the vendored one.
+        func setChargingReaderFactory(_ make: ((Credentials) throws -> ReaderSetup & ReaderCharging)?) {
+            lock.withLock { injectedChargingReaderFactory = make }
+        }
+
         /// Injects the reader `startReading()` charges on. Tests only.
         ///
         /// - Parameter charging: the reader to charge on, or `nil` for none.
-        func setReader(_ charging: ReaderCharging?) {
-            lock.withLock { reader = charging }
+        /// - Parameter creds: the credentials it stands armed with, or `nil` for none.
+        func setReader(_ charging: ReaderCharging?, armedWith creds: Credentials? = nil) {
+            lock.withLock { arm(charging, with: creds) }
+        }
+
+        /// Stores the reader `startReading()` charges on and the currency it is armed in. The caller holds the lock.
+        ///
+        /// - Parameter charging: the reader to charge on, or `nil` for none.
+        /// - Parameter creds: the credentials it is armed with, or `nil` for none.
+        private func arm(_ charging: ReaderCharging?, with creds: Credentials?) {
+            reader = charging
+            chargeCurrency = creds.map { Self.loggedCurrency(code: $0.currencyCode) }
         }
     #endif
 
@@ -138,11 +189,31 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// The record a charge opens with. It leaves out the invoice number, which is the merchant's own text, and the order id.
     ///
     /// - Parameter request: the charge being sent to the processor.
-    /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
+    /// - Parameter currency: the currency the reader is armed in, or nil when no reader is armed.
     /// - Returns: the amount as charged, the currency and the Payabli transaction id.
-    static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
-        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(identifier: currency) " +
-            "merchantTxId=\(transactionId: request.merchantTransactionId)"
+    static func chargeLine(for request: CardReadRequest, currency: LoggedCurrency?) -> PayabliLogMessage {
+        let armed: PayabliLogMessage = currency.map { "\($0)" } ?? "<nil>"
+        let transaction: PayabliLogMessage = request.loggedTransactionId.map { "\($0)" } ?? "txn=<nil>"
+        return "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(armed) \(transaction)"
+    }
+
+    /// The record a charge's answer closes with. `CommerceHubResponse` carries `paymentTokens.tokenData` and the
+    /// card's expiry, so the record gets the shape of the response.
+    ///
+    /// - Parameter result: the read result made from the answer.
+    /// - Parameter elapsedMs: how long the charge took, in milliseconds.
+    /// - Returns: the time, the response's size, and the card network and state as closed sets name them.
+    static func answerLine(for result: CardReadResult, elapsedMs: Int) -> PayabliLogMessage {
+        "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
+            "cardNetwork=\(CardNetwork(parsing: result.cardNetwork)) state=\(ReaderTransactionState(parsing: result.providerState))"
+    }
+
+    /// Names the currency a reader is armed in.
+    ///
+    /// - Parameter code: the currency code the reader's configuration carries.
+    /// - Returns: the currency whose code it is, or `.unexpected` when no currency here has that code.
+    static func loggedCurrency(code: String) -> LoggedCurrency {
+        PayabliCurrency.allCases.first { $0.code == code }?.logged ?? .unexpected
     }
 
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.
@@ -164,14 +235,14 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     // MARK: - TapToPayProvider
 
     /// Keys that must be present and non-empty in the `/config` dict.
-    static let requiredCredentialKeys: [String] = [
-        "secretKey", "apiKey", "merchantId", "terminalId", "environment", "currencyCode"
+    static let requiredCredentialKeys: [ReaderCredentialKey] = [
+        .secretKey, .apiKey, .merchantId, .terminalId, .environment, .currencyCode
     ]
 
     /// Keys that fall back to safe defaults; `configure` logs a warning for
     /// each one missing.
-    static let optionalCredentialKeys: [String] = [
-        "appleTtpMerchantId", "merchantName", "merchantCategoryCode", "terminalProfileId"
+    static let optionalCredentialKeys: [ReaderCredentialKey] = [
+        .appleTtpMerchantId, .merchantName, .merchantCategoryCode, .terminalProfileId
     ]
 
     /// Validates the `/config` `providerCredentials` dict and stores it as `Credentials`.
@@ -182,14 +253,14 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func configure(credentials raw: [String: String]) throws {
         let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0]).isEmpty }
         guard missing.isEmpty else {
-            logger.warning("[fiserv.configure] required credentials blank: \(safe: missing.joined(separator: ", "))")
+            logger.warning("[fiserv.configure] required credentials blank: \(missing)")
             throw PayabliTTPError.readerCredentialsUnusable
         }
-        guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw["environment"]).lowercased()) else {
+        guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw[.environment]).lowercased()) else {
             logger.warning("[fiserv.configure] environment is not one the reader knows")
             throw PayabliTTPError.readerCredentialsUnusable
         }
-        guard Self.trimmed(raw["currencyCode"]).uppercased() == Self.readerCurrency else {
+        guard Self.trimmed(raw[.currencyCode]).uppercased() == Self.readerCurrency else {
             logger.warning("[fiserv.configure] currencyCode is not one the reader is armed in")
             throw PayabliTTPError.readerCredentialsUnusable
         }
@@ -197,22 +268,22 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         let missingOptional = Self.optionalCredentialKeys.filter { raw[$0]?.isEmpty != false }
         if !missingOptional.isEmpty {
             logger.warning(
-                "[fiserv.configure] optional credentials missing, using defaults: \(safe: missingOptional.joined(separator: ", "))"
+                "[fiserv.configure] optional credentials missing, using defaults: \(missingOptional)"
             )
         }
 
         setCredentials(
             Credentials(
-                secretKey: Self.trimmed(raw["secretKey"]),
-                apiKey: Self.trimmed(raw["apiKey"]),
+                secretKey: Self.trimmed(raw[.secretKey]),
+                apiKey: Self.trimmed(raw[.apiKey]),
                 environment: environment,
                 currencyCode: Self.readerCurrency,
-                merchantId: Self.trimmed(raw["merchantId"]),
-                appleTtpMerchantId: raw["appleTtpMerchantId"] ?? "",
-                merchantName: raw["merchantName"] ?? "",
-                merchantCategoryCode: raw["merchantCategoryCode"] ?? "",
-                terminalId: Self.trimmed(raw["terminalId"]),
-                terminalProfileId: raw["terminalProfileId"] ?? ""
+                merchantId: Self.trimmed(raw[.merchantId]),
+                appleTtpMerchantId: raw[.appleTtpMerchantId] ?? "",
+                merchantName: raw[.merchantName] ?? "",
+                merchantCategoryCode: raw[.merchantCategoryCode] ?? "",
+                terminalId: Self.trimmed(raw[.terminalId]),
+                terminalProfileId: raw[.terminalProfileId] ?? ""
             )
         )
     }
@@ -250,14 +321,16 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func prepareReader(onReaderEvent: @escaping @MainActor @Sendable (TapToPayReaderEvent) -> Void) async throws {
         #if canImport(PayabliCardReaderCore)
             let creds = try requireCredentials()
-            let injected = lock.withLock { injectedReaderFactory }
-            let newReader: ReaderSetup = try injected.map { try $0(creds) }
-                ?? buildReader(credentials: creds)
+            let (newReader, charging) = try readerMaker()(creds)
 
             // Credentials now live inside `newReader`, so this copy is dropped: they're held at runtime only.
+            // A charge runs on the reader just built, armed in the currency of its credentials.
             lock.withLock {
                 preparedReader = newReader
                 credentials = nil
+                if let charging {
+                    arm(charging, with: creds)
+                }
             }
 
             logger.info("[fiserv.prepare] → requesting session")
@@ -333,6 +406,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         #if canImport(PayabliCardReaderCore)
             lock.lock()
             let activeReader = reader
+            let currency = chargeCurrency
             lock.unlock()
             guard let reader = activeReader else {
                 // A charge starts only from a ready session, so no reader here means that session ended, not a fault.
@@ -348,7 +422,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 createToken: false
             )
 
-            logger.info(Self.chargeLine(for: request, currency: credentials?.currencyCode))
+            logger.info(Self.chargeLine(for: request, currency: currency))
 
             let started = Date()
             let response: Models.CommerceHubResponse
@@ -367,12 +441,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
             let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
             let result = try Self.readResult(from: response)
-            // `CommerceHubResponse` carries `paymentTokens.tokenData` and the
-            // card's expiry, so the log gets the shape of the response.
-            logger.info(
-                "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(identifier: result.cardNetwork) state=\(identifier: result.providerState)"
-            )
+            logger.info(Self.answerLine(for: result, elapsedMs: elapsedMs))
             return result
         #else
             throw PayabliTTPError.nfcFailed(reason: "Tap to Pay is iOS-only")
@@ -380,18 +449,19 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     }
 
     /// A held device auth and a settled sale are both approvals. Anything the gateway has not named as one
-    /// or the other, a missing state included, is neither.
+    /// or the other, a missing state included, is neither. A charge's outcome and its answer line read the state
+    /// through one parse.
     ///
     /// - Parameter state: the gateway's transaction state, as the provider response carried it.
     /// - Returns: the outcome the state names, `indeterminate` where it names none.
     static func outcome(ofGatewayState state: String?) -> CardReadOutcome {
-        switch state?.uppercased() {
-        case "AUTHORIZED", "CAPTURED":
-            return .approved
-        case "DECLINED":
-            return .declined
-        default:
-            return .indeterminate
+        switch ReaderTransactionState(parsing: state) {
+        case .authorized, .captured:
+            .approved
+        case .declined:
+            .declined
+        case .voided, .waiting, .other, .absent:
+            .indeterminate
         }
     }
 
@@ -415,6 +485,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         #if canImport(PayabliCardReaderCore)
             reader?.finalize()
             reader = nil
+            chargeCurrency = nil
         #endif
         preparedReader = nil
         credentials = nil
@@ -438,16 +509,33 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
+        /// Chooses how `prepareReader()` builds its reader.
+        ///
+        /// - Returns: a function from the credentials to the reader and the reader a charge runs on, which is that same
+        ///   reader unless a test injected one through ``setReaderFactory(_:)`` alone, which nothing charges on.
+        private func readerMaker() -> (Credentials) throws -> (setup: ReaderSetup, charging: ReaderCharging?) {
+            let (setupOnly, injectedCharging) = lock.withLock { (injectedReaderFactory, injectedChargingReaderFactory) }
+            if let setupOnly, injectedCharging == nil {
+                return { (try setupOnly($0), nil) }
+            }
+            let make = injectedCharging ?? { try self.buildReader(credentials: $0) }
+            return { creds in
+                let made = try make(creds)
+                return (made, made)
+            }
+        }
+
         /// Builds a fresh `FiservTTPCardReader` (vendored from PayabliCardReaderCore).
         /// Tears down the previous instance first — Apple's `PaymentCardReader`
         /// allows only one per process.
         ///
-        /// - Parameter creds: the credentials the reader is armed with, as its vendor configuration.
-        /// - Returns: the new reader, already stored as the adapter's `reader`.
+        /// - Parameter creds: the credentials the reader is built with, as its vendor configuration.
+        /// - Returns: the new reader.
         private func buildReader(credentials creds: Credentials) throws -> FiservTTPCardReader {
             lock.lock()
             reader?.finalize()
             reader = nil
+            chargeCurrency = nil
             lock.unlock()
 
             let config = FiservTTPConfig(
@@ -463,13 +551,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 terminalProfileId: creds.terminalProfileId
             )
 
-            let newReader = FiservTTPCardReader(configuration: config)
-
-            lock.lock()
-            reader = newReader
-            lock.unlock()
-
-            return newReader
+            return FiservTTPCardReader(configuration: config)
         }
 
         private static func encode(_ value: some Encodable) throws -> Data {
@@ -483,8 +565,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         }
 
         /// Reads the reader's answer to a charge. Only an answer whose type is the charge's own names the charge's
-        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, names none
-        /// whatever its state: a declined cancel is a refused void, and the sale may have captured.
+        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, is indeterminate
+        /// whatever state its line names: a declined cancel is a refused void, and the sale may have captured.
         ///
         /// - Parameter response: the reader's answer, the charge's or another transaction's.
         /// - Returns: the read result, with the response forwarded as it came.
@@ -523,4 +605,18 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             return nil
         }
     #endif
+}
+
+@available(iOS 18.0, *)
+extension FiservCardReader.Credentials: CustomStringConvertible, CustomReflectable {
+    /// The environment only. The keys, and the merchant's and terminal's identifiers, are left out, because this type
+    /// reaches assertion failures and crash reports without passing the logger.
+    var description: String {
+        "Credentials(environment: \(environment.rawValue))"
+    }
+
+    /// What `dump` and `po` show: the environment only.
+    var customMirror: Mirror {
+        Mirror(self, children: ["environment": environment.rawValue], displayStyle: .struct)
+    }
 }

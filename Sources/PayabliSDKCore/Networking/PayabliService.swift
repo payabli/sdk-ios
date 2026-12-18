@@ -125,8 +125,8 @@ package final class PayabliService: PayabliTransport, Sendable {
         // First statement, so no path through this method skips decoration.
         let decorated = try await PayabliSendMark.$current.withValue(nil) { try await decorations.applyTo(request) }
         let urlRequest = try buildURLRequest(decorated)
-        let route = decorated.route ?? "[REDACTED]"
-        logger.debug("→ \(decorated.method) \(safe: route)")
+        let route: RouteTemplate = decorated.route ?? "[REDACTED]"
+        logger.debug("→ \(decorated.method) \(route)")
         try Task.checkCancellation()
         PayabliSendMark.current?.set()
 
@@ -140,7 +140,7 @@ package final class PayabliService: PayabliTransport, Sendable {
             }
 
             let headers = (http.allHeaderFields as? [String: String]) ?? [:]
-            logger.debug("← \(decorated.method) \(safe: route) [\(http.statusCode)]")
+            logger.debug("← \(decorated.method) \(route) [\(http.statusCode)]")
 
             return PayabliResponse(
                 statusCode: http.statusCode,
@@ -159,7 +159,7 @@ package final class PayabliService: PayabliTransport, Sendable {
         } catch {
             // The domain and code only: a description is system wording and can quote the failing URL.
             let failure = error as NSError
-            logger.error("Network error on \(safe: route): \(identifier: failure.domain) \(failure.code)")
+            logger.error("Network error on \(route): \(ErrorDomain(of: error)) \(failure.code)")
             throw PayabliGenericError(
                 type: .networkError,
                 reason: "Network request failed",
@@ -259,7 +259,8 @@ package func mapPayabliHTTPError(
     case 402:
         let decline = (try? decoder.decode(PayabliDeclineError.self, from: response.body))
             ?? PayabliDeclineError()
-        throw PayabliPaymentError.decline(decline.carrying(httpStatus: status, rawCode: rawCode))
+        let loggedCode = (try? decoder.decode(ErrorCodeBody.self, from: response.body))?.logged
+        throw PayabliPaymentError.decline(decline.carrying(httpStatus: status, rawCode: rawCode, loggedCode: loggedCode))
 
     case 403:
         throw PayabliGenericError(type: .permissionDenied, reason: "Forbidden (403)", httpStatus: status, rawCode: rawCode)
@@ -379,9 +380,11 @@ package func isOpenOutcomeAnswered401(_ response: PayabliResponse) -> Bool {
 }
 
 /// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer
-/// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
+/// `responseCode`, quoted or not, as text. `logged` is read from the same field and form as `code`, and is nil where
+/// that form writes `code` differently from the answer's text, so a record never names a code other than `code`.
 private struct ErrorCodeBody: Decodable {
     let code: String?
+    let logged: ResponseCode?
 
     private enum CodingKeys: String, CodingKey {
         case code
@@ -390,9 +393,20 @@ private struct ErrorCodeBody: Decodable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let named = (try? container.decodeIfPresent(String.self, forKey: .code)) ?? nil
-        let legacy = (try? container.decodeIfPresent(Int.self, forKey: .responseCode))
-            ?? (try? container.decodeIfPresent(String.self, forKey: .responseCode)).flatMap { Int($0) }
-        code = named ?? legacy.map(String.init)
+        if let named = (try? container.decodeIfPresent(String.self, forKey: .code)) ?? nil {
+            code = named
+            logged = try? container.decode(ResponseCode.self, forKey: .code)
+        } else if let number = (try? container.decodeIfPresent(Int.self, forKey: .responseCode)) ?? nil {
+            code = String(number)
+            logged = try? container.decode(ResponseCode.self, forKey: .responseCode)
+        } else if let quoted = (try? container.decodeIfPresent(String.self, forKey: .responseCode)) ?? nil,
+                  let number = Int(quoted)
+        {
+            code = String(number)
+            logged = String(number) == quoted ? try? container.decode(ResponseCode.self, forKey: .responseCode) : nil
+        } else {
+            code = nil
+            logged = nil
+        }
     }
 }

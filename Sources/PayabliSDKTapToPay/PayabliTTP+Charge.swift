@@ -239,7 +239,7 @@ extension PayabliTTP {
         progress: ChargeProgress
     ) async throws -> TransactionResult {
         // Step 1 — backend mints the paymentTransId.
-        let paymentTransId = try await PayabliSendMark.$current.withValue(mark) {
+        let openedPayment = try await PayabliSendMark.$current.withValue(mark) {
             try await transactionClient.initiate(
                 entryPoint: entryPoint,
                 deviceId: deviceId,
@@ -250,6 +250,7 @@ extension PayabliTTP {
                 orderDescription: context.orderDescription
             )
         }
+        let paymentTransId = openedPayment.id
         opened(paymentTransId, progress: progress)
 
         // Again here, because a replacement can land while the payment opens, and by then the reader may be armed
@@ -259,14 +260,7 @@ extension PayabliTTP {
         }
 
         // Step 2 — NFC tap.
-        let readRequest = CardReadRequest(
-            amount: context.paymentDetails.amount,
-            merchantTransactionId: paymentTransId,
-            merchantOrderId: paymentTransId,
-            merchantInvoiceNumber: context.invoice.invoiceNumber,
-            customer: context.customer,
-            invoice: context.invoice
-        )
+        let readRequest = Self.readRequest(context, payment: openedPayment)
         let readResult: CardReadResult
         let generation = SessionSetupGate.shared.readerGeneration
         // Set before the reader is asked, not after it answers: the processor can take the sale before the
@@ -320,6 +314,23 @@ extension PayabliTTP {
 
         recordChargeActivity(.closing, for: charge)
         return try await runSuccessUpdate(paymentTransId: paymentTransId, readResult: readResult, reservation: reservation)
+    }
+
+    /// The reader's parameters for the payment the opening returned.
+    ///
+    /// - Parameter context: the charge's amounts, customer and invoice.
+    /// - Parameter payment: the payment the opening minted.
+    /// - Returns: the request the reader is asked with.
+    private static func readRequest(_ context: TTPTransactionContext, payment: OpenedPayment) -> CardReadRequest {
+        CardReadRequest(
+            amount: context.paymentDetails.amount,
+            merchantTransactionId: payment.id,
+            loggedTransactionId: payment.loggedId,
+            merchantOrderId: payment.id,
+            merchantInvoiceNumber: context.invoice.invoiceNumber,
+            customer: context.customer,
+            invoice: context.invoice
+        )
     }
 
     /// Records the payment this charge opened. Only the newest payment on an entry point can be closed from what is
@@ -665,51 +676,46 @@ extension PayabliTTP {
     /// - Parameter paymentDetails: the amounts and currency the summary line logs.
     /// - Parameter customer: the customer whose set fields the second line names.
     private func logChargeStart(paymentDetails: PayabliTTPPaymentDetails, customer: PayabliTTPCustomerData) {
-        // The invoice number and order description are the merchant's own text, so the line names neither.
+        // The invoice number and order description are the merchant's own text, so the line names neither. The amount
+        // is written as the reader charges it, and the fee as the opening request sends it.
         logger.info(
-            "[charge] → amount=\(paymentDetails.amount) serviceFee=\(paymentDetails.serviceFee) " +
-                "currency=\(safe: paymentDetails.currency.asSent.code)"
+            "[charge] → amount=\(paymentDetails.amount.roundedAsCharged) " +
+                "serviceFee=\(paymentDetails.serviceFee) " +
+                "currency=\(paymentDetails.currency.asSent.logged)"
         )
 
         guard !customer.isEmpty else { return }
-        logger.info("[charge] customer \(safe: customer.redactedFieldSummary)")
+        logger.info("[charge] customer \(customer.redactedFieldSummary)")
     }
 }
 
 extension PayabliTTPCustomerData {
-    /// Which fields the caller set, never what they hold: each renders
-    /// `[REDACTED]` when set and `[nil]` when not.
-    ///
-    /// `.private` redacts a value in a shared log and still delivers it to a
-    /// local stream and to a sysdiagnose, so a cardholder name has no privacy
-    /// level it may be logged at. The same holds for the contact and address
-    /// fields beside it.
-    var redactedFieldSummary: String {
-        let fields: [(String, String?)] = [
-            ("firstName", firstName),
-            ("lastName", lastName),
-            ("customerNumber", customerNumber),
-            ("customerId", customerId.map(String.init)),
-            ("company", company),
-            ("email", email),
-            ("phone", phone),
-            ("billing.address1", billingAddress1),
-            ("billing.address2", billingAddress2),
-            ("billing.city", billingCity),
-            ("billing.state", billingState),
-            ("billing.zip", billingZip),
-            ("billing.country", billingCountry),
-            ("billing.email", billingEmail),
-            ("billing.phone", billingPhone),
-            ("shipping.address1", shippingAddress1),
-            ("shipping.address2", shippingAddress2),
-            ("shipping.city", shippingCity),
-            ("shipping.state", shippingState),
-            ("shipping.zip", shippingZip),
-            ("shipping.country", shippingCountry)
+    /// Which fields the caller set, never what they hold: each is written `field=[REDACTED]` when set and
+    /// `field=[nil]` when not. A customer's text has no privacy level it may be logged at.
+    var redactedFieldSummary: PayabliLogMessage {
+        let fields = [
+            CustomerFieldPresence(field: .firstName, isSet: firstName != nil),
+            CustomerFieldPresence(field: .lastName, isSet: lastName != nil),
+            CustomerFieldPresence(field: .customerNumber, isSet: customerNumber != nil),
+            CustomerFieldPresence(field: .customerId, isSet: customerId != nil),
+            CustomerFieldPresence(field: .company, isSet: company != nil),
+            CustomerFieldPresence(field: .email, isSet: email != nil),
+            CustomerFieldPresence(field: .phone, isSet: phone != nil),
+            CustomerFieldPresence(field: .billingAddress1, isSet: billingAddress1 != nil),
+            CustomerFieldPresence(field: .billingAddress2, isSet: billingAddress2 != nil),
+            CustomerFieldPresence(field: .billingCity, isSet: billingCity != nil),
+            CustomerFieldPresence(field: .billingState, isSet: billingState != nil),
+            CustomerFieldPresence(field: .billingZip, isSet: billingZip != nil),
+            CustomerFieldPresence(field: .billingCountry, isSet: billingCountry != nil),
+            CustomerFieldPresence(field: .billingEmail, isSet: billingEmail != nil),
+            CustomerFieldPresence(field: .billingPhone, isSet: billingPhone != nil),
+            CustomerFieldPresence(field: .shippingAddress1, isSet: shippingAddress1 != nil),
+            CustomerFieldPresence(field: .shippingAddress2, isSet: shippingAddress2 != nil),
+            CustomerFieldPresence(field: .shippingCity, isSet: shippingCity != nil),
+            CustomerFieldPresence(field: .shippingState, isSet: shippingState != nil),
+            CustomerFieldPresence(field: .shippingZip, isSet: shippingZip != nil),
+            CustomerFieldPresence(field: .shippingCountry, isSet: shippingCountry != nil)
         ]
-        return fields
-            .map { "\($0.0)=\(PayabliLogger.redactFully($0.1))" }
-            .joined(separator: " ")
+        return "\(fields)"
     }
 }
