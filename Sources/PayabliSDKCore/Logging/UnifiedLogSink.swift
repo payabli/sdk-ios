@@ -4,7 +4,7 @@ import os
 /// A Debug build writes each record in the clear and a release build writes it `.private`.
 struct UnifiedLogSink: LogSink {
     func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
-        let logger = Logger(subsystem: PayabliLogger.subsystem, category: category.rawValue)
+        let logger = Logger(subsystem: "com.payabli.sdk", category: category.rawValue)
         #if DEBUG
             switch level {
             case .debug:

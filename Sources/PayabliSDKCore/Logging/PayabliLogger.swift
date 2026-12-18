@@ -7,8 +7,6 @@ package struct PayabliLogger: Sendable {
     private let sink: any LogSink
     private let category: Category
 
-    package static let subsystem = "com.payabli.sdk"
-
     package enum Category: String, Sendable, CaseIterable {
         case core
         case auth
