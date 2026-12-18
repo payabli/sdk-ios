@@ -66,9 +66,9 @@ and refuses those lookups there), JSON a file DECODER_RULES lists builds itself 
 declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, a value a vocabulary file
 decodes from a decoder it builds itself, text a vocabulary file reads from the system (the environment, user
 defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that adds a target in
-another language, a `typealias` another file declares for a literal type, which compiles to no symbol, a target
-TEST_ONLY reads as a test (one under `Tests/`, say) that a product links, the text of a GENERATED source, code
-compiled only for x86_64, and what an edit to the message's file does: the pin says only that it changed.
+another language, a `typealias` another file declares for a literal type, which compiles to no symbol, the fixtures
+target TEST_ONLY skips, if a product linked it, the text of a GENERATED source, code compiled only for x86_64, and
+what an edit to the message's file does: the pin says only that it changed.
 
 Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
 cannot pin; a `ResponseCode` or `TransactionId` decoded that way still holds only numbers and is written through its

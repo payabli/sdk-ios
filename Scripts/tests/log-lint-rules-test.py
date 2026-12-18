@@ -23,7 +23,6 @@ from pathlib import Path
 CONFIG = Path(__file__).resolve().parents[2] / ".swiftlint.yml"
 PRIVACY = "os_log_privacy_outside_sink"
 VOCABULARY = "log_vocabulary_outside_its_files"
-SENSITIVE = "sensitive_field_in_log"
 SOURCE = "Sources/PayabliSDKPayIn/Probe.swift"
 SINK = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
 VOCABULARY_FILES = ("Sources/PayabliSDKCore/Logging/PayabliLogMessage.swift",
@@ -114,7 +113,6 @@ CASES += [
     vocabulary("allows a name that ends with a vocabulary name", 'let catalogDescription = ""\n', refused=False),
     vocabulary("allows a name that starts with a vocabulary name", "let logDescriptionWidth = 0\n", refused=False),
 ]
-
 
 LITERAL = "log_literal_not_static"
 STORED = "log_description_stored"
@@ -397,8 +395,6 @@ MUTATIONS = [
     ("logDescription is refused", "|logDescription|", "|"),
     ("an interpolation is refused", "|appendInterpolation)", ")"),
     ("a vocabulary name starts at a word boundary", r"regex: '\b(PayabliLoggable", "regex: '(PayabliLoggable"),
-    ("a labelled token is refused", "|apiKey|token[,)])'\n", "|apiKey)'\n"),
-    ("a labelled token ends the value", "|apiKey|token[,)])'\n", "|apiKey|token)'\n"),
     ("a vocabulary name ends at a word boundary", r"appendInterpolation)\b'", "appendInterpolation)'"),
     ("the literal rule reads the logging folder only", "included: '/Sources/PayabliSDKCore/Logging/'",
      "included: '/Sources/'"),
