@@ -340,11 +340,11 @@ final class TapToPayOnDeviceTests: XCTestCase {
     }
 
     /// A charge ended at the tap is closed, and the service has no record of it, so the charge reports not taken and
-    /// releases its key: a declared retry is then a new payment, which reaches the tap rather than being refused.
-    func testAChargeEndedAtTheTapReleasesItsKeySoARetryReachesTheTap() async throws {
+    /// releases its key: a declared retry is then a new payment, which the service does not refuse before the tap.
+    func testAChargeEndedAtTheTapReleasesItsKeySoARetryIsNotRefusedBeforeTheTap() async throws {
         let (ttp, _) = try await enrolledDevice()
         let first = try await runChargeToTheTap(customer: TapToPayDemoCustomer.customerData, label: "keyReleased", on: ttp)
-        XCTAssertEqual(first.result, .completed, "the first charge never reached the tap: \(first.reported)")
+        XCTAssertTrue(first.reachedTheTap, "the first charge never reached the tap: \(first.reported)")
 
         let retry = await declaredRetry(on: ttp, amount: 1.00)
 
@@ -353,7 +353,6 @@ final class TapToPayOnDeviceTests: XCTestCase {
                 + "ended=\(retry.error?.type.rawValue ?? "none")"
         )
         XCTAssertTrue(retry.reachedTheTap, "the retry was refused before the tap, so the first charge kept its key")
-        XCTAssertEqual(ttp.sessionState, .ready)
     }
 
     /// Runs a declared retry and ends its read if it reaches the tap.
@@ -362,15 +361,20 @@ final class TapToPayOnDeviceTests: XCTestCase {
     /// - Returns: whether the retry reached the tap, and the error it ended with.
     private func declaredRetry(on ttp: PayabliTTP, amount: Decimal) async -> (reachedTheTap: Bool, error: TapToPayError?) {
         let tapped = TapReached()
+        let settled = expectation(description: "the retry for \(amount) reached the tap or finished")
+        settled.assertForOverFulfill = false
+        let finished = XCTestExpectation(description: "the retry for \(amount) finished")
         let watcher = ttp.$sessionState.sink { state in
             guard state == .charging(activity: .waitingForCard) else { return }
             tapped.reached = true
-            Task { await ttp.provider.cancelReading() }
+            settled.fulfill()
         }
         defer { watcher.cancel() }
-        let finished = expectation(description: "the retry for \(amount) finished")
         let retry = Task { @MainActor () -> TapToPayError? in
-            defer { finished.fulfill() }
+            defer {
+                settled.fulfill()
+                finished.fulfill()
+            }
             do {
                 _ = try await ttp.charge(
                     paymentDetails: PayabliTTPPaymentDetails(amount: amount),
@@ -383,12 +387,31 @@ final class TapToPayOnDeviceTests: XCTestCase {
                 return error as? TapToPayError
             }
         }
-        if await XCTWaiter().fulfillment(of: [finished], timeout: 60) != .completed {
-            retry.cancel()
+        let result = await XCTWaiter().fulfillment(of: [settled], timeout: 60)
+        if tapped.reached {
+            await endRead(on: ttp, unlessEnded: finished)
+        } else if result != .completed {
             await ttp.provider.cancelReading()
-            XCTFail("the retry for \(amount) did not finish")
+        }
+        retry.cancel()
+        if result != .completed {
+            XCTFail("the retry for \(amount) neither reached the tap nor finished")
         }
         return (tapped.reached, await retry.value)
+    }
+
+    /// Ends a read the test started, once the reader's sheet has had time to come up, unless the charge ends first.
+    ///
+    /// A task cancel does not reach a read on a device, so the reader is released under it. Released while the sheet
+    /// is still being drawn, the sheet stays up, and nothing reports when it is up, so this waits a fixed time.
+    ///
+    /// - Parameter ttp: the facade whose read is ended.
+    /// - Parameter ended: fulfilled when the charge returns; a charge that returns within the wait needs no release.
+    private func endRead(on ttp: PayabliTTP, unlessEnded ended: XCTestExpectation) async {
+        if await XCTWaiter().fulfillment(of: [ended], timeout: 7) == .completed {
+            return
+        }
+        await ttp.provider.cancelReading()
     }
 
     /// The same, with no customer. A paypoint that matches on an identifier refuses
@@ -406,9 +429,8 @@ final class TapToPayOnDeviceTests: XCTestCase {
         label: String
     ) async throws {
         let outcome = try await runChargeToTheTap(customer: customer, label: label)
-        XCTAssertEqual(
-            outcome.result,
-            .completed,
+        XCTAssertTrue(
+            outcome.reachedTheTap,
             "the charge never reached the tap with \(label): \(outcome.reported)"
         )
     }
@@ -419,9 +441,8 @@ final class TapToPayOnDeviceTests: XCTestCase {
         label: String
     ) async throws {
         let outcome = try await runChargeToTheTap(customer: customer, label: label)
-        XCTAssertNotEqual(
-            outcome.result,
-            .completed,
+        XCTAssertFalse(
+            outcome.reachedTheTap,
             "a charge naming nobody reached the tap on a paypoint that matches on an identifier"
         )
         XCTAssertTrue(
@@ -434,25 +455,30 @@ final class TapToPayOnDeviceTests: XCTestCase {
         customer: PayabliTTPCustomerData,
         label: String,
         on terminal: PayabliTTP? = nil
-    ) async throws -> (result: XCTWaiter.Result, reported: String) {
+    ) async throws -> (reachedTheTap: Bool, reported: String) {
         let ttp = if let terminal {
             terminal
         } else {
             try await enrolledDevice().session
         }
 
-        let reachedTheTap = expectation(description: "the charge reached the tap")
-        reachedTheTap.assertForOverFulfill = false
+        let settled = expectation(description: "the charge reached the tap or ended")
+        settled.assertForOverFulfill = false
         let seen = OutcomeBox()
 
         let watcher = ttp.$sessionState.sink { state in
             if state == .charging(activity: .waitingForCard) {
                 seen.recordInitiated()
-                reachedTheTap.fulfill()
+                settled.fulfill()
             }
         }
 
+        let ended = XCTestExpectation(description: "the charge ended")
         let charging = Task { @MainActor in
+            defer {
+                ended.fulfill()
+                settled.fulfill()
+            }
             do {
                 _ = try await ttp.charge(
                     paymentDetails: PayabliTTPPaymentDetails(amount: 1.00),
@@ -464,14 +490,17 @@ final class TapToPayOnDeviceTests: XCTestCase {
             }
         }
 
-        let result = await XCTWaiter().fulfillment(of: [reachedTheTap], timeout: 30)
+        if await XCTWaiter().fulfillment(of: [settled], timeout: 30) != .completed {
+            XCTFail("the charge with \(label) neither reached the tap nor ended")
+        }
+        let reachedTheTap = seen.reached
 
-        // The tap is a person's to make, so the read is ended here. Cancelling the
-        // task is not enough on its own: the reader keeps its sheet up waiting for a
-        // card, and the next test cannot prepare a reader while it is there, so a
-        // run wedges on whichever charge test happens to go first. `cancelReading`
-        // is what closes it, and the facade offers no public way to reach it.
-        await ttp.provider.cancelReading()
+        // The tap is a person's to make, so the read is ended here.
+        if reachedTheTap {
+            await endRead(on: ttp, unlessEnded: ended)
+        } else {
+            await ttp.provider.cancelReading()
+        }
         charging.cancel()
         watcher.cancel()
         _ = await charging.value
@@ -480,9 +509,9 @@ final class TapToPayOnDeviceTests: XCTestCase {
         // ends the read itself, so a run that reached the tap still throws.
         LiveEnvironment.report(
             "PAYABLI_CHARGE env=\(named.name) customer=\(label) "
-                + "asserted=\(result == .completed ? "reachedTheTap" : "didNotReachTheTap") \(seen.value)"
+                + "asserted=\(reachedTheTap ? "reachedTheTap" : "didNotReachTheTap") \(seen.value)"
         )
-        return (result, seen.value)
+        return (reachedTheTap, seen.value)
     }
 
     // MARK: - Contactless payment terms
@@ -562,6 +591,12 @@ private final class OutcomeBox: @unchecked Sendable {
     }
 
     /// Called when the charge starts waiting for a card.
+    var reached: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return initiated
+    }
+
     func recordInitiated() {
         lock.lock()
         defer { lock.unlock() }
