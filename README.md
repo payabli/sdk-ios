@@ -464,8 +464,7 @@ A value that's missing, blank or isn't printable ASCII is left out. The header c
 
 - **Depend on the latest version** as [Installation](#installation) describes. Each version and its
   notes are on the [Releases](https://github.com/payabli/sdk-ios/releases) page.
-- **`main` holds the latest release.** Work toward the next release isn't published for integration; depend on a
-  released version.
+- **Depend on a tagged version, not a branch.** Branches carry unreleased work.
 - **When a stable version is released,** this section says so.
 
 ## Support
