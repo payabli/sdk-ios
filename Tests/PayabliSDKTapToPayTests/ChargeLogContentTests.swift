@@ -78,6 +78,31 @@ final class ChargeLogContentTests: XCTestCase {
         XCTAssertFalse(sink.lines.contains { $0.contains("[REDACTED]") }, "\(sink.lines)")
     }
 
+    /// The opening request sends the fee unrounded, so the charge record writes it as sent: 0.499, never 0.5.
+    func testTheServiceFeeIsLoggedAsTheOpeningRequestSendsIt() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+        let opening = SentBodies()
+        StubURLProtocol.handler = { request in
+            if request.url?.path.hasSuffix("/MoneyIn/initiate") == true {
+                opening.keep(request.payabliTestBody)
+            }
+            return try Self.stubHandler(request)
+        }
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(
+            amount: 12.5,
+            serviceFee: try XCTUnwrap(Decimal(string: "0.499")),
+            currency: .usd
+        ))
+
+        let body = try XCTUnwrap(String(bytes: XCTUnwrap(opening.first), encoding: .utf8))
+        let field = try XCTUnwrap(body.range(of: #""serviceFee":[^,}]+"#, options: .regularExpression), body)
+        let sent = body[field].dropFirst(#""serviceFee":"#.count)
+        XCTAssertEqual(sent, "0.499")
+        assertLineLogged("[charge] → amount=12.5 serviceFee=\(sent) currency=USD", in: sink)
+    }
+
     func testTheReadersChargeLineBeforeTheReaderIsConfiguredNamesNoCurrency() {
         let request = CardReadRequest(
             amount: Decimal(19.99),
@@ -93,6 +118,21 @@ final class ChargeLogContentTests: XCTestCase {
     }
 
     // MARK: - Fixture
+
+    /// The bodies of the requests a test's handler kept, read on the loader's thread and asserted on the test's.
+    private final class SentBodies: @unchecked Sendable {
+        private let lock = NSLock()
+        private var bodies: [Data] = []
+
+        var first: Data? {
+            lock.withLock { bodies.first }
+        }
+
+        /// - Parameter body: a request's body, or nil when it had none.
+        func keep(_ body: Data?) {
+            lock.withLock { bodies.append(body ?? Data()) }
+        }
+    }
 
     private func makeReadyTTP(
         logging sink: LogLineSink,
