@@ -78,9 +78,8 @@ have none; they build as dependencies of the products and the test targets.
   type to `PayabliLoggable` only when every value it can hold may be logged, and add it to `LOGGABLE_TYPES` in the
   log symbol check and to `LoggableStorageTests`, which builds every value of each and walks what it stores. A
   loggable type keeps the mirror Swift gives it: the walk and the check both refuse one that is `CustomReflectable`.
-  `UnifiedLogSink` is the one writer to the unified log. A Debug build writes
-  each record in the clear and a release build writes it `.private`, which the check below reads from the
-  Release objects' log formats.
+  `UnifiedLogSink` is the one writer to the unified log. A Debug build writes each record in the clear and a release
+  build writes it `.private`, which the check below reads from the Release objects' log formats.
   `Scripts/check-log-symbols.py` reads the arm64 object files of three builds: the Debug simulator build the
   tests use, and Release builds for a device and the simulator made without optimization, so code only one of
   them compiles is read too. It fails when a file other than the sink calls the unified log or `os`; when any
@@ -117,12 +116,13 @@ have none; they build as dependencies of the products and the test targets.
   (metadata, descriptors, witness tables, caches, the compiler's copies and destroys) is not read, and a closure, a
   local function, a forwarder or a default argument is read as the declaration it is in, and a closure's or a local
   function's own type is read for the message and for an existential, opaque or generic type; when SwiftPM's reading
-  of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe flags, or the manifest names
-  `ProcessInfo`, `Context` or `#if`; when the build's output file map for a shipped target names a Swift source that
-  is not, once its links and `..` are resolved, a file under `Sources/` or `ThirdParty/` the source rules read, or
-  the target's own resource accessor or asset symbols; when the sink's or the message's object is missing or is
-  compiled from any file but the pinned one; and when the sink's text, or `PayabliLogMessage.swift`'s, changes
-  without the check.
+  of `Package.swift` (`swift package dump-package`) shows a dependency, a target that is not source or tests, one with
+  no path or whose path leads outside `Sources/` or `ThirdParty/` (`Tests/` for a test target), a plugin use or unsafe
+  flags, or the manifest names `ProcessInfo`, `Context` or `#if`; when the build's output file map for a shipped
+  target names a Swift source that is not, once its links and `..` are resolved, a file under `Sources/` or
+  `ThirdParty/` the source rules read, or the target's own resource accessor or asset symbols; when the sink's or the
+  message's object is missing or is compiled from any file but the pinned one; and when the sink's text, or
+  `PayabliLogMessage.swift`'s, changes without the check.
   The message's file is pinned because it alone can set the text a record stores, so a record it hands out in a
   type whose symbols never name the message (an enum payload, a `Mirror`, a type-erased box, a closure inside a listed
   declaration) is read by whoever reviews the change to it, not by the symbol rules. Each Swift file is read
@@ -142,9 +142,9 @@ have none; they build as dependencies of the products and the test targets.
   file decodes unless `DECODER_RULES` lists it too, a value a vocabulary file decodes from a decoder it builds itself,
   text a vocabulary file reads from the system (the environment, user defaults, a file), compiler flags passed outside
   the manifest, a manifest that adds a target in another language, a `typealias` another file declares for a literal
-  type, which compiles to no symbol, a target the check reads as a test (`TEST_ONLY`, such as one under `Tests/`)
-  that a product links, code compiled only for x86_64, or what an edit to the message's file does: the pin says only
-  that it changed.
+  type, which compiles to no symbol, `PayabliSDKTestUtils`, which the check skips as a test target, if a product
+  linked it, the text of the resource accessor and asset symbols the build writes, code compiled only for x86_64, or
+  what an edit to the message's file does: the pin says only that it changed.
   At lint time, in `Sources/`, `os_log_privacy_outside_sink` names the common spellings of a `.public` privacy
   outside the sink, `log_vocabulary_outside_its_files` names any mention of `PayabliLoggable`, `logDescription` or
   `appendInterpolation` outside the three vocabulary files (tests for both: `python3
