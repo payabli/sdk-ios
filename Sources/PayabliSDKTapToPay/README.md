@@ -34,6 +34,10 @@ external reader. This guide is part of the [Payabli iOS SDK](../../README.md); s
 
 - A physical iPhone XS or newer on iOS 18.0 or later, in a region where Apple supports Tap to Pay on
   iPhone. The simulator can't take a Tap to Pay payment.
+- To test against sandbox, the phone's main Apple Account (the one at the top of Settings) must be a sandbox test
+  account from App Store Connect, Users and Access, Sandbox. The sandbox account under Settings, Developer is for
+  in-app purchases and doesn't count. Without it the reader fails to start with 3016 and Apple's message "This token
+  requires a sandbox test account".
 
 ### Your account
 
@@ -385,6 +389,7 @@ returned observation when your screen goes away.
 - Apple's entitlement on your release build, with `appattest-environment` set to `production`.
 - Your release bundle ID among your **production** paypoint's authorized apps.
 - Apple's terms accepted by the merchant.
+- The phone is signed in with a real Apple Account, not a sandbox test account.
 - One phone activated and one payment approved end to end, then looked up by its transaction ID.
 
 ## Related docs
