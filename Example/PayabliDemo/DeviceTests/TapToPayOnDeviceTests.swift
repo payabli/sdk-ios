@@ -339,29 +339,28 @@ final class TapToPayOnDeviceTests: XCTestCase {
         XCTAssertTrue(ttp.isReady)
     }
 
-    /// A charge ended at the tap keeps its key: the service refuses a declared retry of it as a repeat before the reader
-    /// opens, and a retry describing another payment is refused on the device.
-    func testARetryOfAChargeEndedAtTheTapIsRefusedAsNotFinished() async throws {
+    /// A charge ended at the tap is closed, and the service has no record of it, so the charge reports not taken and
+    /// releases its key: a declared retry is then a new payment, which reaches the tap rather than being refused.
+    func testAChargeEndedAtTheTapReleasesItsKeySoARetryReachesTheTap() async throws {
         let (ttp, _) = try await enrolledDevice()
-        let first = try await runChargeToTheTap(customer: TapToPayDemoCustomer.customerData, label: "keyHeld", on: ttp)
+        let first = try await runChargeToTheTap(customer: TapToPayDemoCustomer.customerData, label: "keyReleased", on: ttp)
         XCTAssertEqual(first.result, .completed, "the first charge never reached the tap: \(first.reported)")
 
-        let repeated = await retryRefusedBeforeTheTap(on: ttp, amount: 1.00)
-        let other = await retryRefusedBeforeTheTap(on: ttp, amount: 2.00)
+        let retry = await declaredRetry(on: ttp, amount: 1.00)
 
         LiveEnvironment.report(
-            "PAYABLI_RETRY env=\(named.name) repeated=\(repeated?.type.rawValue ?? "none") "
-                + "other=\(other?.type.rawValue ?? "none")"
+            "PAYABLI_RETRY env=\(named.name) reachedTheTap=\(retry.reachedTheTap) "
+                + "ended=\(retry.error?.type.rawValue ?? "none")"
         )
-        XCTAssertEqual(repeated?.type, .chargeNotFinished)
-        XCTAssertEqual(repeated?.capture, .unknown)
-        XCTAssertEqual(other?.type, .retryNotSamePayment)
+        XCTAssertTrue(retry.reachedTheTap, "the retry was refused before the tap, so the first charge kept its key")
         XCTAssertEqual(ttp.sessionState, .ready)
     }
 
-    /// Runs a declared retry and answers what it was refused with. A retry that reaches the tap, which means the
-    /// service did not recognise the key, has its read ended and fails the test, whenever in the charge it gets there.
-    private func retryRefusedBeforeTheTap(on ttp: PayabliTTP, amount: Decimal) async -> TapToPayError? {
+    /// Runs a declared retry and ends its read if it reaches the tap.
+    ///
+    /// - Parameter amount: the retry's amount.
+    /// - Returns: whether the retry reached the tap, and the error it ended with.
+    private func declaredRetry(on ttp: PayabliTTP, amount: Decimal) async -> (reachedTheTap: Bool, error: TapToPayError?) {
         let tapped = TapReached()
         let watcher = ttp.$sessionState.sink { state in
             guard state == .charging(activity: .waitingForCard) else { return }
@@ -389,8 +388,7 @@ final class TapToPayOnDeviceTests: XCTestCase {
             await ttp.provider.cancelReading()
             XCTFail("the retry for \(amount) did not finish")
         }
-        XCTAssertFalse(tapped.reached, "the retry for \(amount) reached the tap")
-        return await retry.value
+        return (tapped.reached, await retry.value)
     }
 
     /// The same, with no customer. A paypoint that matches on an identifier refuses
@@ -538,7 +536,7 @@ final class TapToPayOnDeviceTests: XCTestCase {
             try await ttp.presentTerms()
             XCTFail("presenting without a prepared reader has to say so")
         } catch let error as TapToPayError {
-            XCTAssertEqual(error.type, .unknown)
+            XCTAssertEqual(error.type, .sdkInternalError)
             XCTAssertEqual(error.detail, "Reader not prepared")
         }
     }
