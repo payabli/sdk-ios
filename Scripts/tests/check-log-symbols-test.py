@@ -14,6 +14,7 @@ listed in MUTATIONS, one at a time and in a copy of the check, and fails unless 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -45,10 +46,10 @@ CLIMBS = "is compiled from Sources/../Unscanned, outside"
 SHIPPED_IN_TESTS = "is compiled from Tests/Production, outside"
 NO_PATH = "P names no path"
 TEST_NAMED = "PayabliSDKNewTests is named like a test bundle"
-LEFT_OUT = "which this check pins"
-# A manifest whose core target takes `extra` arguments after its path.
-CORE_TARGET = (MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "PayabliSDKCore", '
-               'path: "Sources/PayabliSDKCore"{extra})])\n')
+MESSAGE_OBJECT = "PayabliSDKCore/PayabliLogMessage.o"
+SINK_OBJECT = "PayabliSDKCore/UnifiedLogSink.o"
+NOT_READ = "which is not a Swift file under Sources, ThirdParty that the source rules read"
+NOT_PINNED = "not from this file, which this check pins"
 BRANCHED = "so it can build something else"
 # How Xcode 26 compiles a message send: through objc_msgSend, with no stub per selector. Its compiler has no flag
 # for it and sends that way already, so the flag goes only to a compiler that lists it.
@@ -279,9 +280,9 @@ import os
 
 public struct UnifiedLogSink {
     public init() {}
-    public func write(_ message: PayabliLogMessage) {
+    public func write(_ message: PayabliLogMessage, category: PayabliLogger.Category = .core) {
         #if DEBUG
-        Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .public)")
+        Logger(subsystem: "sdk", category: category.rawValue).info("\\(message.rendered, privacy: .public)")
         #else
         Logger(subsystem: "sdk", category: "core").info("\\(message.rendered, privacy: .private)")
         #endif
@@ -289,6 +290,12 @@ public struct UnifiedLogSink {
 }
 ''',
     "PayabliLogger.swift": '''
+public struct PayabliLogger {
+    public enum Category: String {
+        case core
+    }
+}
+
 public func logCount(_ count: Int) {
     UnifiedLogSink().write("count \\(count) \\(PayabliErrorType.failed)")
 }
@@ -905,6 +912,14 @@ class TreeCase:
     caller: str | None = None
     caller_file: str = "Caller"
     caller_target: str = "PayabliSDKPayIn"
+    # The source a target's output file map names for an object, as `<target>/<file>.o` and a path under the root,
+    # or under the target's build folder after `DERIVED/`; files and links written under the root; objects left out;
+    # and a target folder written without a map.
+    sources_of: tuple[tuple[str, str], ...] = ()
+    files: tuple[tuple[str, str], ...] = ()
+    links: tuple[tuple[str, str], ...] = ()
+    drop: tuple[str, ...] = ()
+    no_map: str | None = None
 
 
 TREE_CASES = [
@@ -1050,26 +1065,56 @@ TREE_CASES = [
     TreeCase("allows a target under the source folders", None, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target(name: "P", '
                     'path: "Sources/P")])\n'),
-    *(TreeCase(f"refuses a manifest whose core target {label}", LEFT_OUT, source_path="Package.swift",
-               source=CORE_TARGET.replace("{extra}", extra))
-      for label, extra in (
-          ("excludes the message's file", ', exclude: ["Logging/PayabliLogMessage.swift"]'),
-          ("excludes the sink's file", ', exclude: ["Logging/UnifiedLogSink.swift"]'),
-          ("excludes the folder holding the message", ', exclude: ["Logging/"]'),
-          ("excludes the whole target folder", ', exclude: ["."]'),
-          ("lists sources that leave out the message", ', sources: ["Logging/UnifiedLogSink.swift", "Other"]'),
-          ("lists sources that leave out the sink", ', sources: ["Logging/PayabliLogMessage.swift"]'),
-      )),
-    TreeCase("refuses a manifest whose core target at its default path excludes the message's file", LEFT_OUT,
-             source_path="Package.swift", source=MANIFEST_HEAD + 'let package = Package(name: "P", targets: [.target('
-             'name: "PayabliSDKCore", exclude: ["Logging/PayabliLogMessage.swift"])])\n'),
-    TreeCase("allows a manifest whose core target excludes other files and lists the logging folder", None,
-             source_path="Package.swift", source=CORE_TARGET.replace(
-                 "{extra}", ', exclude: ["README.md", "Logging/README.md"], sources: ["Logging", "Models"]')),
-    TreeCase("refuses a second file named as the message under Sources", "2 files named PayabliLogMessage.swift",
-             source_path="Sources/PayabliSDKCore/Other/PayabliLogMessage.swift", source="public struct Other {}\n"),
-    TreeCase("refuses a second file named as the sink under Sources", "2 files named UnifiedLogSink.swift",
-             source_path="Sources/PayabliSDKPayIn/UnifiedLogSink.swift", source="public struct Other {}\n"),
+    TreeCase("refuses the message compiled from a copy in another folder the rules read",
+             f"ThirdParty/Core/Logging/PayabliLogMessage.swift, {NOT_PINNED}",
+             sources_of=((MESSAGE_OBJECT, "ThirdParty/Core/Logging/PayabliLogMessage.swift"),),
+             files=(("ThirdParty/Core/Logging/PayabliLogMessage.swift", "\n"),)),
+    TreeCase("refuses the sink compiled from a folder no rule reads",
+             f"Sources/../Elsewhere/Core/Logging/UnifiedLogSink.swift, {NOT_READ}",
+             sources_of=((SINK_OBJECT, "Sources/../Elsewhere/Core/Logging/UnifiedLogSink.swift"),),
+             files=(("Elsewhere/Core/Logging/UnifiedLogSink.swift", "\n"),)),
+    TreeCase("refuses the message compiled from a second file of its name",
+             f"Other/PayabliLogMessage.swift, {NOT_PINNED}",
+             sources_of=((MESSAGE_OBJECT, "Sources/PayabliSDKCore/Other/PayabliLogMessage.swift"),),
+             files=(("Sources/PayabliSDKCore/Other/PayabliLogMessage.swift", "\n"),)),
+    TreeCase("allows the message's path spelled with a doubled slash", None,
+             sources_of=((MESSAGE_OBJECT, "Sources//PayabliSDKCore/Logging/PayabliLogMessage.swift"),)),
+    TreeCase("allows the sink's path spelled through a parent folder", None,
+             sources_of=((SINK_OBJECT, "Sources/PayabliSDKCore/Models/../Logging/UnifiedLogSink.swift"),)),
+    TreeCase("refuses a build that compiles no message", f"no objects for Debug-iphonesimulator {MESSAGE_OBJECT}",
+             drop=(MESSAGE_OBJECT,)),
+    TreeCase("refuses a source compiled through a linked folder", f"Linked/Hidden.swift, {NOT_READ}",
+             sources_of=(("PayabliSDKPayIn/Form.o", "Sources/PayabliSDKPayIn/Linked/Hidden.swift"),),
+             files=(("Elsewhere/Hidden.swift", "\n"),), links=(("Sources/PayabliSDKPayIn/Linked", "../../Elsewhere"),)),
+    TreeCase("refuses a target with no output file map", "PayabliSDKPayIn has no one readable output file map",
+             no_map="PayabliSDKPayIn-t.build"),
+    TreeCase("allows the build's own resource accessor", None,
+             sources_of=(("PayabliSDKCore/resource_bundle_accessor.o",
+                          "DERIVED/DerivedSources/resource_bundle_accessor.swift"),)),
+    TreeCase("refuses another generated source", f"DerivedSources/Injected.swift, {NOT_READ}",
+             sources_of=(("PayabliSDKCore/Injected.o", "DERIVED/DerivedSources/Injected.swift"),)),
+    TreeCase("refuses another target's resource accessor", f"DerivedSources/resource_bundle_accessor.swift, {NOT_READ}",
+             sources_of=(("PayabliSDKCore/resource_bundle_accessor.o",
+                          "DERIVED/../PayabliSDKPayIn-t.build/DerivedSources/resource_bundle_accessor.swift"),)),
+    TreeCase("refuses a function named as a type's descriptor in the reader's vocabulary file",
+             "LoggableVocabularies.o: error: refers to nominal type descriptor for PayabliSDKCore.Shadow2, which "
+             "PayabliSDKPayIn/Caller.o declares",
+             vocabulary=VOCABULARY_TAIL + '@_silgen_name("$s14PayabliSDKCore7Shadow2VMn")\nfunc shadow() -> Int\n\n'
+             "extension CardNetwork {\n    public var shadowed: Int { shadow() }\n}\n",
+             caller='@_silgen_name("$s14PayabliSDKCore7Shadow2VMn")\npublic func shadow() -> Int { 7 }\n'),
+    TreeCase("refuses the sink calling another file", "UnifiedLogSink.o: error: refers to PayabliSDKCore.logCount",
+             message_file="UnifiedLogSink.swift",
+             message="extension UnifiedLogSink {\n    public func again() { logCount(1) }\n}\n"),
+    TreeCase("refuses the sink calling the decline's file",
+             "UnifiedLogSink.o: error: refers to PayabliSDKCore.PayabliErrorType.number",
+             message_file="UnifiedLogSink.swift",
+             message="extension UnifiedLogSink {\n    public func number() -> Int {\n"
+                     "        PayabliErrorType.failed.number\n    }\n}\n"),
+    TreeCase("refuses the sink calling the catalog's number",
+             "UnifiedLogSink.o: error: refers to PayabliSDKCore.PayabliErrorTypeCode.rawValue",
+             message_file="UnifiedLogSink.swift",
+             message="extension UnifiedLogSink {\n    public func code() -> Int {\n"
+                     "        PayabliErrorTypeCode.failed.rawValue\n    }\n}\n"),
     TreeCase("refuses a manifest that reads its environment", BRANCHED, source_path="Package.swift",
              source=MANIFEST_HEAD + 'let on = ProcessInfo.processInfo.environment["X"] != nil\n'
                     'let package = Package(name: "P", targets: [.target(name: "P")])\n'),
@@ -1462,6 +1507,51 @@ def lay_out(derived: Path, placed: list[tuple[str, str, str, Path]],
             os.symlink(source, target)
 
 
+def write_maps(derived: Path, root: Path, placed: list[tuple[str, str, str, Path]],
+               configurations: tuple[str, ...] = CONFIGURATIONS, only: dict[str, tuple[str, ...]] | None = None,
+               case: TreeCase | None = None) -> None:
+    """Write each objects folder's output file map, naming a source under the root for every object placed there, and
+    an empty file at each such source the root does not hold.
+
+    - Parameter derived: the derived data folder `lay_out` filled.
+    - Parameter root: the repository root.
+    - Parameter placed: what `lay_out` placed.
+    - Parameter configurations: the configurations it filled.
+    - Parameter only: for an object's compiled path, the configurations it alone went in.
+    - Parameter case: the tree case whose sources, files, links and missing map apply.
+    """
+    for path, text in case.files if case else ():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text, encoding="utf-8")
+    for path, target in case.links if case else ():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(target, root / path)
+    named = dict(case.sources_of) if case else {}
+    pinned = {"PayabliSDKCore/UnifiedLogSink.o": SINK_SOURCE, "PayabliSDKCore/PayabliLogMessage.o": MESSAGE_SOURCE}
+    folders: dict[Path, list[str]] = {}
+    for folder, arch, name, compiled in placed:
+        for configuration in (only or {}).get(str(compiled), configurations):
+            objects = derived / INTERMEDIATES / configuration / folder / "Objects-normal" / arch
+            folders.setdefault(objects, []).append(name)
+    for objects, names in folders.items():
+        target = target_name(objects.parents[1].name)
+        names += [key.split("/")[1] for key in named if key.split("/")[0] == target and key.split("/")[1] not in names]
+        entries: dict[str, dict[str, str]] = {"": {"swift-dependencies": str(objects / "module.swiftdeps")}}
+        for name in names:
+            key = f"{target}/{name}"
+            spelled = named.get(key) or pinned.get(key) or f"Sources/{target}/{name[:-2]}.swift"
+            if spelled.startswith("DERIVED/"):
+                source = f"{objects.parents[1]}/{spelled.removeprefix('DERIVED/')}"
+            else:
+                source = f"{root}/{spelled}"
+                if key not in named and key not in pinned and not (root / spelled).exists():
+                    (root / spelled).parent.mkdir(parents=True, exist_ok=True)
+                    (root / spelled).write_text("\n", encoding="utf-8")
+            entries[source] = {"object": str(objects / name)}
+        if not case or case.no_map != objects.parents[1].name:
+            (objects / f"{target}-OutputFileMap.json").write_text(json.dumps(entries), encoding="utf-8")
+
+
 def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list[tuple[str, str, str, Path]]:
     placed = []
     for key, path in objects.items():
@@ -1471,7 +1561,7 @@ def base_objects(objects: dict[str, Path], case: TreeCase | None = None) -> list
         if case and (target == case.omit or (key == "PayabliSDKCore/UnifiedLogSink.o" and case.sink_object != "base")
                      or (key == "PayabliSDKTapToPay/LoggableVocabularies.o" and case.vocabulary is not None)
                      or (case.message is not None and key == f"PayabliSDKCore/{case.message_file[:-6]}.o")
-                     or key.removeprefix("PayabliSDKCore/") in case.message_objects):
+                     or key.removeprefix("PayabliSDKCore/") in case.message_objects or key in case.drop):
             continue
         placed.append((f"{target}-t.build", "arm64", name, path))
     if case and case.vocabulary is not None:
@@ -1539,9 +1629,10 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
     tree = Path(tempfile.mkdtemp(dir=work))
     probes = [(folder_of(case), case.arch, object_of(index, case), objects[f"probe{index:02}"])
               for index, case in enumerate(CASES)]
-    lay_out(tree, base_objects(objects) + probes,
-            only={str(objects[f"probe{index:02}"]): case.configurations for index, case in enumerate(CASES)})
-    _, output = run_check(check, tree, fixture_root(tree / "root"))
+    only = {str(objects[f"probe{index:02}"]): case.configurations for index, case in enumerate(CASES)}
+    lay_out(tree, base_objects(objects) + probes, only=only)
+    write_maps(tree, fixture_root(tree / "root"), base_objects(objects) + probes, only=only)
+    _, output = run_check(check, tree, tree / "root")
     lines = output.splitlines()
     results = []
     for index, case in enumerate(CASES):
@@ -1579,6 +1670,7 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
         if case.source is not None:
             (root / case.source_path).parent.mkdir(parents=True, exist_ok=True)
             (root / case.source_path).write_text(case.source, encoding="utf-8")
+        write_maps(tree / "derived", root, base_objects(objects, case), case.configurations, case=case)
         env = None
         if case.xcrun:
             (tree / "bin").mkdir()
@@ -1730,16 +1822,27 @@ MUTATIONS = [
      '        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):',
      "        if False:"),
     ("a vocabulary object's references are read",
-     "problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())",
-     "pass"),
-    ("another file's symbol is refused", "        if others and demangled not in NUMBER_CALLS and \\",
-     "        if False and \\"),
+     "problems |= set(foreign_references(name, undefined[path], owners, context)\n", "problems |= set(()\n"),
+    ("the sink's references are read", "                        if name in VOCABULARY or name == SINK else ())",
+     "                        if name in VOCABULARY else ())"),
+    ("another file's symbol is refused", "        if others and demangled not in (SINK_CALLS",
+     "        if False and demangled not in (SINK_CALLS"),
+    ("the sink may call the category's raw value",
+     'SINK_CALLS = {"PayabliSDKCore.PayabliLogger.Category.rawValue.getter : Swift.String"}', "SINK_CALLS = set()"),
+    ("the sink calls nothing the others may", "(SINK_CALLS if name == SINK else NUMBER_CALLS)",
+     "(SINK_CALLS | NUMBER_CALLS)"),
+    ("a descriptor defined as code is not trusted", "                raw not in context.code and tree and",
+     "                tree and"),
+    ("code is read from the code section", 'code = symbols(paths, ["-U", "-s", "__TEXT", "__text"])',
+     'code = symbols(paths, ["-U"])'),
     ("another vocabulary file's symbol is refused", "        for raw, _ in defined[path]:\n            owners",
      "        for raw, _ in defined[path] if name not in VOCABULARY else ():\n            owners"),
-    ("the message refers to no other vocabulary file", "({name} if name == MESSAGE_OBJECT else VOCABULARY)",
-     "VOCABULARY"),
-    ("another vocabulary file may refer to a vocabulary file", "({name} if name == MESSAGE_OBJECT else VOCABULARY)",
-     "{name}"),
+    ("the message refers to no other vocabulary file",
+     "({name} if name in (MESSAGE_OBJECT, SINK) else VOCABULARY)", "({name} if name == SINK else VOCABULARY)"),
+    ("the sink refers to no vocabulary file", "({name} if name in (MESSAGE_OBJECT, SINK) else VOCABULARY)",
+     "({name} if name == MESSAGE_OBJECT else VOCABULARY)"),
+    ("another vocabulary file may refer to a vocabulary file",
+     "({name} if name in (MESSAGE_OBJECT, SINK) else VOCABULARY)", "{name}"),
     ("a type's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}', '{"ProtocolDescriptor"}'),
     ("a protocol's descriptor may be named", '{"NominalTypeDescriptor", "ProtocolDescriptor"}',
      '{"NominalTypeDescriptor"}'),
@@ -1774,17 +1877,20 @@ MUTATIONS = [
     ("a string's slashes are not a comment", "        elif char == '\"':", "        elif False:"),
     ("a name in backticks is read", r"\.\s*`?(?:package|macro|plugin)`?\s*\(", r"\.\s*(?:package|macro|plugin)\s*\("),
     ("the manifest is read through SwiftPM", "    for problem in manifest_problems(root):", "    for problem in ():"),
-    ("each target's pinned files are read", "        problems += pinned_source_problems(name, target)",
-     "        problems += []"),
-    ("an exclude holding a pinned file is refused",
-     '        if any(holds(entry) for entry in target.get("exclude") or []):', "        if False:"),
-    ("a sources list leaving out a pinned file is refused",
-     '        if target.get("sources") is not None and not any(', "        if False and not any("),
-    ("a folder entry holds the files in it", ' or inside.startswith(entry + "/")', ""),
-    ("the target's own folder holds every file", 'entry in ("", ".") or ', ""),
-    ("a target without a path is read at its default", 'or f"Sources/{name}").strip', 'or "").strip'),
-    ("a second file of a pinned name is refused", "        if named != [root / relative] and named:",
-     "        if False:"),
+    ("the compiled sources are read", "    for problem in compiled_source_problems(folders, root,",
+     "    for problem in [] or compiled_source_problems({}, root,"),
+    ("a target without one output file map is refused", "        if not isinstance(entries, dict):\n",
+     "        if not isinstance(entries, dict):\n            entries = {}\n        if False:\n"),
+    ("every compiled source is one the source rules read", "            if real not in read and not (",
+     "            if False and not ("),
+    ("a compiled path is read once resolved", "os.path.realpath(source) if os.path.isabs(source) else source",
+     "source"),
+    ("a generated source is the target's own", "not (os.path.dirname(real) == generated and ", "not ("),
+    ("only the generated names pass", "os.path.basename(real) in GENERATED", "True"),
+    ("a pinned object is compiled from its pinned file",
+     "and compiled.get(object_name) != os.path.realpath(root / relative):", "and False:"),
+    ("the message's object is required", "for pinned in (SINK, MESSAGE_OBJECT) if pinned not in names]",
+     "for pinned in (SINK,) if pinned not in names]"),
     ("a dependency is refused", '                for _ in package.get("dependencies", [])]',
      "                for _ in ()]"),
     ("a target that is not source or tests is refused", 'if kind not in ("regular", "test"):', "if False:"),

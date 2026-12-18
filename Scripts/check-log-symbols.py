@@ -25,6 +25,8 @@ The checks:
     one of them; and those files refer to nothing another SDK file defines, and the message's file to nothing another
     vocabulary file defines either, but a type's or a protocol's descriptor and the numbers in NUMBER_CALLS, so what
     they log is written in them and what the pinned message runs is in its pinned text;
+  * the sink refers to nothing another SDK file defines but a descriptor and the category's raw value in SINK_CALLS,
+    a descriptor counting only when no object defines its symbol as code;
   * every other file calls only the `PayabliLogMessage` members ALLOWED_MEMBERS lists whole: the ones a literal with
     interpolation compiles to, and `+`;
   * no file calls, and no vocabulary file defines, an interpolation of the message in any form (one that throws, is
@@ -45,8 +47,10 @@ The checks:
     local function, a forwarder or a default argument is read as the declaration it is in;
   * no other file calls a symbol a vocabulary file defines that names the message, unless it is a member of the
     message ALLOWED_MEMBERS lists, so a function or an extension of another type cannot make a record from text;
-  * the sink's text, and the message's, is the one this check was last changed against; no target's `exclude` or
-    `sources` leaves either file out, and `Sources/` holds no other file of either name. The message's file alone can
+  * every Swift source a shipped target's output file map names is, once its links and `..` are resolved, a file
+    under SOURCE_FOLDERS the source rules read, or one of the target's own GENERATED sources; and the sink's and the
+    message's objects are compiled from the pinned files;
+  * the sink's text, and the message's, is the one this check was last changed against. The message's file alone can
     reach the text a record stores, so a record it hands out in a type whose symbols never name the message (an enum
     payload, a `Mirror`, a type-erased box, a closure inside a listed declaration) is read by whoever reviews the
     change to it, not by the symbol rules.
@@ -61,9 +65,10 @@ for a type the file names (no code here does that today; a later change narrows 
 and refuses those lookups there), JSON a file DECODER_RULES lists builds itself and then decodes, a type such a file
 declares around a pinned value and another file decodes, unless DECODER_RULES lists it too, a value a vocabulary file
 decodes from a decoder it builds itself, text a vocabulary file reads from the system (the environment, user
-defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that adds a target
-outside SOURCE_FOLDERS or in another language, code compiled only for
-x86_64, and what an edit to the message's file does: the pin says only that it changed.
+defaults, a file) into a value it logs, compiler flags passed outside the manifest, a manifest that adds a target in
+another language, a `typealias` another file declares for a literal type, which compiles to no symbol, a target
+TEST_ONLY reads as a test (one under `Tests/`, say) that a product links, the text of a GENERATED source, code
+compiled only for x86_64, and what an edit to the message's file does: the pin says only that it changed.
 
 Nor does it see a type found to be decodable while the code runs (`as? any Decodable.Type`), which DECODER_RULES
 cannot pin; a `ResponseCode` or `TransactionId` decoded that way still holds only numbers and is written through its
@@ -94,6 +99,8 @@ PINNED_SOURCES = (
     (MESSAGE_SOURCE, MESSAGE_SHA256, "MESSAGE_SHA256"),
 )
 SINK = "PayabliSDKCore/UnifiedLogSink.o"
+# The other file's code the sink calls: the category's raw value, which names the record's category.
+SINK_CALLS = {"PayabliSDKCore.PayabliLogger.Category.rawValue.getter : Swift.String"}
 # The pinned message's object, which refers to nothing another SDK file defines, the other vocabulary files included.
 MESSAGE_OBJECT = "PayabliSDKCore/PayabliLogMessage.o"
 VOCABULARY = {MESSAGE_OBJECT, "PayabliSDKCore/PayabliError.o",
@@ -103,6 +110,11 @@ SHIPPED = {"PayabliCardReaderCore", "PayabliSDKCore", "PayabliSDKPayIn", "Payabl
 # than framework code inlined into them. Only arm64 is read: an x86_64 object names no selector in its calls.
 CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
 OBJECTS = "Build/Intermediates.noindex/*.build/{configuration}/*.build/Objects-normal/arm64/*.o"
+# Beside a target's objects, the build's map from each Swift source it compiled to that source's object.
+OUTPUT_FILE_MAP = "*-OutputFileMap.json"
+# The sources the build writes into a target's own DerivedSources folder: the resource bundle's accessor and the
+# asset catalog's symbols.
+GENERATED = {"resource_bundle_accessor.swift", "GeneratedAssetSymbols.swift"}
 BUILDS = (
     "xcodebuild build-for-testing -scheme PayabliSDK-Package -destination 'platform=iOS Simulator,name=<device>' "
     "-derivedDataPath <path>, and for each of 'generic/platform=iOS' and 'generic/platform=iOS Simulator': "
@@ -674,34 +686,48 @@ def manifest_problems(root: Path) -> list[str]:
                             f"{', '.join(folders) or 'any folder'}")
         if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
             problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
-        problems += pinned_source_problems(name, target)
     return problems
 
 
-def pinned_source_problems(name: str, target: dict) -> list[str]:
-    """Return why a target does not compile a pinned file: an `exclude` entry that holds it, or a `sources` list
-    that does not.
+def compiled_source_problems(folders: dict[str, Path], root: Path, read: set[str]) -> list[str]:
+    """Return why the Swift a build compiled is not what the source rules read and the pins cover.
 
-    - Parameter name: the target's name.
-    - Parameter target: the target as SwiftPM reads it.
-    - Returns: one error line per pinned file the target leaves out.
+    - Parameter folders: each shipped target's objects folder, by `<configuration> <target>`.
+    - Parameter root: the repository root.
+    - Parameter read: the real path of every file the source rules read.
+    - Returns: one error line for each folder without one readable output file map, each source it compiled that is
+      neither in `read` nor one of the target's own GENERATED sources, and each pinned object compiled from another
+      file, a path being compared once its links, `..` and doubled slashes are resolved.
     """
-    folder = (target.get("path") or f"Sources/{name}").strip("/")
+    pinned = {SINK: SINK_SOURCE, MESSAGE_OBJECT: MESSAGE_SOURCE}
     problems = []
-    for relative, _, _ in PINNED_SOURCES:
-        if not relative.startswith(folder + "/"):
+    for label, folder in sorted(folders.items()):
+        maps = sorted(folder.glob(OUTPUT_FILE_MAP))
+        try:
+            entries = json.loads(maps[0].read_text(encoding="utf-8")) if len(maps) == 1 else None
+        except (OSError, ValueError):
+            entries = None
+        if not isinstance(entries, dict):
+            problems.append(f"error: {label} has no one readable output file map beside its objects, so which source "
+                            "each object is compiled from is unknown")
             continue
-        inside = relative[len(folder) + 1:]
-
-        def holds(entry: str, inside: str = inside) -> bool:
-            entry = entry.strip("/")
-            return entry in ("", ".") or inside == entry or inside.startswith(entry + "/")
-
-        if any(holds(entry) for entry in target.get("exclude") or []):
-            problems.append(f"Package.swift: error: {name} excludes {relative}, which this check pins")
-        if target.get("sources") is not None and not any(holds(entry) for entry in target["sources"]):
-            problems.append(f"Package.swift: error: {name} lists sources that leave out {relative}, which this check "
-                            "pins")
+        generated = os.path.realpath(folder.parents[1] / "DerivedSources")
+        compiled: dict[str, str] = {}
+        for source, outputs in entries.items():
+            if not source:
+                continue
+            real = os.path.realpath(source) if os.path.isabs(source) else source
+            if real not in read and not (os.path.dirname(real) == generated and os.path.basename(real) in GENERATED):
+                problems.append(f"error: {label} compiles {source}, which is not a Swift file under "
+                                f"{', '.join(SOURCE_FOLDERS)} that the source rules read")
+            if isinstance(outputs, dict) and isinstance(outputs.get("object"), str):
+                compiled[Path(outputs["object"]).name] = real
+        for name, relative in pinned.items():
+            target, object_name = name.split("/")
+            if label.split()[1] == target and compiled.get(object_name) != os.path.realpath(root / relative):
+                problems.append(f"{relative}: error: {label} compiles {object_name} from "
+                                f"{compiled.get(object_name, 'no source its output file map names')}, not from this "
+                                "file, which this check pins")
     return problems
 
 
@@ -1141,22 +1167,24 @@ def requirement_names(node: Node) -> set[str]:
 
 def foreign_references(name: str, undefined: list[tuple[str, str]], owners: dict[str, set[str]],
                        context: Context) -> list[str]:
-    """Return what a vocabulary object refers to that another SDK file defines, past what its declarations need: for the
-    message's object, any other file, vocabulary files included; for the others, any file outside the vocabulary.
+    """Return what a vocabulary object or the sink refers to that another SDK file defines, past what its declarations
+    need: for the message's object and the sink, any other file, vocabulary files included; for the others, any file
+    outside the vocabulary.
 
-    - Parameter name: the vocabulary object, as `<target>/<file>.o`.
+    - Parameter name: the object, as `<target>/<file>.o`.
     - Parameter undefined: the symbols it refers to and does not define, raw and demangled.
     - Parameter owners: for each symbol a shipped object defines, those objects.
-    - Parameter context: the trees of the symbols the SDK defines.
-    - Returns: one refusal for each symbol another file defines, unless it is a descriptor in DESCRIPTOR_KINDS or a
-      function in NUMBER_CALLS. A call, a key path, a function value, a conformance and a global all name one.
+    - Parameter context: the trees of the symbols the SDK defines, and which of them are code.
+    - Returns: one refusal for each symbol another file defines, unless it is a descriptor in DESCRIPTOR_KINDS that no
+      object defines as code, or a function in SINK_CALLS for the sink and NUMBER_CALLS for the others. A call, a key
+      path, a function value, a conformance and a global all name one.
     """
     problems = []
     for raw, demangled in undefined:
         tree = context.trees.get(raw)
-        others = owners.get(raw, set()) - ({name} if name == MESSAGE_OBJECT else VOCABULARY)
-        if others and demangled not in NUMBER_CALLS and \
-                not (tree and tree.children and tree.children[0].kind in DESCRIPTOR_KINDS):
+        others = owners.get(raw, set()) - ({name} if name in (MESSAGE_OBJECT, SINK) else VOCABULARY)
+        if others and demangled not in (SINK_CALLS if name == SINK else NUMBER_CALLS) and not (
+                raw not in context.code and tree and tree.children and tree.children[0].kind in DESCRIPTOR_KINDS):
             problems.append(f"{name}: error: refers to {demangled}, which {', '.join(sorted(others))} declares. "
                             "Write what a log record holds in the vocabulary files")
     return problems
@@ -1177,14 +1205,15 @@ def declares_vocabulary(tree: Node | None) -> bool:
 @dataclass(frozen=True)
 class Context:
     """What `object_problems` reads besides the symbols: the allowed symbols, the modules each Swift symbol it calls
-    names, the SDK's own modules, the tree of each Swift symbol the SDK defines, and the symbols the vocabulary files
-    define."""
+    names, the SDK's own modules, the tree of each Swift symbol the SDK defines, the symbols the vocabulary files
+    define, and the symbols the SDK defines in its code section."""
 
     allowed: frozenset[str]
     modules: dict[str, set[str]]
     own: frozenset[str]
     trees: dict[str, Node]
     vocabulary: frozenset[str]
+    code: frozenset[str]
 
 
 def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[tuple[str, str]],
@@ -1238,12 +1267,6 @@ def main() -> int:
             print(f"{relative}: error: its text is not the one this check was last changed against. Review the "
                   f"change, then set {constant} in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
             failed = True
-    for relative, _, _ in PINNED_SOURCES:
-        named = sorted((root / "Sources").rglob(Path(relative).name))
-        if named != [root / relative] and named:
-            print(f"{relative}: error: Sources/ holds {len(named)} files named {Path(relative).name}, and this check "
-                  "pins one", file=sys.stderr)
-            failed = True
     sources = [source for folder in SOURCE_FOLDERS for source in sorted((root / folder).rglob("*.swift"))]
     for problem in manifest_problems(root):
         print(problem, file=sys.stderr)
@@ -1278,13 +1301,15 @@ def main() -> int:
 
     shipped: list[tuple[str, Path]] = []
     missing: list[str] = []
+    folders: dict[str, Path] = {}
     for configuration in CONFIGURATIONS:
         found = [(f"{TARGET.fullmatch(path.parents[2].name)['name']}/{path.name}", path)
                  for path in sorted(derived.glob(OBJECTS.format(configuration=configuration)))
                  if not TEST_ONLY.fullmatch(path.parents[2].name)]
         names = {name for name, _ in found}
         missing += [f"{configuration} {target}" for target in sorted(SHIPPED - {name.split("/")[0] for name in names})]
-        missing += [f"{configuration} {SINK}"] if SINK not in names else []
+        missing += [f"{configuration} {pinned}" for pinned in (SINK, MESSAGE_OBJECT) if pinned not in names]
+        folders |= {f"{configuration} {name.split('/')[0]}": path.parent for name, path in found}
         shipped += found
     if missing:
         layout = OBJECTS.format(configuration="*").removesuffix("/Objects-normal/arm64/*.o")
@@ -1292,6 +1317,10 @@ def main() -> int:
         print(f"error: no objects for {'; '.join(missing)} under {derived}. Build them first: {BUILDS}. Target "
               f"folders found: {', '.join(folders) or 'none'}", file=sys.stderr)
         return 1
+
+    for problem in compiled_source_problems(folders, root, {os.path.realpath(source) for source in sources}):
+        print(problem, file=sys.stderr)
+        failed = True
 
     allowed_file = root / ALLOWED_FILE
     if not allowed_file.is_file():
@@ -1301,6 +1330,8 @@ def main() -> int:
                         if line.strip() and not line.startswith("#"))
     paths = [path for _, path in shipped]
     undefined, defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])
+    # What each object defines in its code section, which a descriptor never is.
+    code = symbols(paths, ["-U", "-s", "__TEXT", "__text"])
     unread: set[Path] = set()
     for path, names in selectors(paths).items():
         if not names and any(raw.startswith("_objc_msgSendSuper") for raw, _ in undefined[path]):
@@ -1314,7 +1345,8 @@ def main() -> int:
     context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
                       frozenset(name.split("/")[0] for name, _ in shipped),
                       trees([raw for path in paths for raw, _ in defined[path]]),
-                      frozenset(raw for name, path in shipped if name in VOCABULARY for raw, _ in defined[path]))
+                      frozenset(raw for name, path in shipped if name in VOCABULARY for raw, _ in defined[path]),
+                      frozenset(raw for path in paths for raw, _ in code[path]))
     owners: dict[str, set[str]] = {}
     for name, path in shipped:
         for raw, _ in defined[path]:
@@ -1334,7 +1366,8 @@ def main() -> int:
                              "writes was not read")
         problems |= {f"{name}: error: {problem}" for problem in object_problems(name, undefined[path], defined[path],
                                                                                 context)}
-        problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())
+        problems |= set(foreign_references(name, undefined[path], owners, context)
+                        if name in VOCABULARY or name == SINK else ())
     for problem in sorted(problems):
         print(problem, file=sys.stderr)
     return 1 if problems or failed else 0
