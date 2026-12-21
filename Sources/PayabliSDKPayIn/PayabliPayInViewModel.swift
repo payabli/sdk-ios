@@ -105,9 +105,10 @@ final class PayabliPayInViewModel: ObservableObject {
     private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
-    /// While the form is skipped because another drew its flow when it appeared or submitted: it draws nothing, takes
-    /// no input and submits nothing.
+    /// While the form is skipped because another draws its flow: it draws nothing, takes no input and submits nothing.
     @Published private(set) var isInert = false
+    /// While another form has the flow and the update that may free it is not applied yet: the form tells the host nothing.
+    @Published private(set) var isUndecided = false
     /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
     @Published var isExpirationPickerPresented = false
     /// Whether the form's sheet started closing since the form last appeared.
@@ -659,7 +660,7 @@ extension PayabliPayInViewModel {
         seat.holdsFlow
     }
 
-    /// Takes the flow when the form appears and reports it presented, or skips the form when another draws the flow.
+    /// Takes the flow when the form appears and reports it presented, or puts the decision off while another draws it.
     func appeared() {
         isClosed = false
         seat.appear()
@@ -668,9 +669,9 @@ extension PayabliPayInViewModel {
 
     /// The method to tell the host: the drawn one when it differs from the one the host was last told.
     ///
-    /// - Returns: the method to report, or nil when the host already has it or the form is skipped.
+    /// - Returns: the method to report, or nil when the host already has it or the form is skipped or undecided.
     func methodToTell() -> PayabliPayInMethodType? {
-        guard !isInert, methodOnScreen != methodToldToHost else { return nil }
+        guard !isInert, !isUndecided, methodOnScreen != methodToldToHost else { return nil }
         methodToldToHost = methodOnScreen
         return methodOnScreen
     }
@@ -699,7 +700,7 @@ extension PayabliPayInViewModel {
         showSeat()
     }
 
-    /// Gives the old flow back and, on screen, takes the new one or is skipped.
+    /// Gives the old flow back and, on screen, decides on the new one.
     ///
     /// - Parameter flow: the flow the form is handed.
     private func moveLease(to flow: PayabliPayIn) {
@@ -714,6 +715,9 @@ extension PayabliPayInViewModel {
         if isInert != inert {
             isInert = inert
         }
+        if isUndecided != seat.isUndecided {
+            isUndecided = seat.isUndecided
+        }
         if inert, isExpirationPickerPresented {
             isExpirationPickerPresented = false
         }
@@ -726,6 +730,7 @@ extension PayabliPayInViewModel {
         seat.tookFlow = { [unowned self] in
             seatFlow.formReports.presented(step: operation.kind.step)
         }
+        seat.decided = { [unowned self] in showSeat() }
         return seat
     }
 }

@@ -2,13 +2,13 @@ import Foundation
 
 /// Which form draws a flow: one at a time, taken when it appears and given back only when it leaves.
 ///
-/// A form that appears while another draws the flow is a second form: it draws nothing, and a debug build stops.
+/// A form shown while another still draws the flow is a second form: it draws nothing, and a debug build stops.
 @MainActor
 final class PayInFormLease {
     /// Weak, so a holder that is gone without leaving frees the flow for the next form that appears.
     private weak var holding: AnyObject?
 
-    /// Called when a second form appears; tests replace it to count instead of stopping.
+    /// Called when a second form is found; tests replace it to count instead of stopping.
     var secondFormFound: @MainActor () -> Void = {
         assertionFailure(
             "One PayabliPayIn is drawn by two PayabliPayInForms. A flow is drawn by one form at a time; give each form its own."
