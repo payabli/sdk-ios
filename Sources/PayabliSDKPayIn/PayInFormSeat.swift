@@ -2,9 +2,8 @@ import Foundation
 
 /// One form's place at the lease of its flow: off screen, drawing it, or skipped.
 ///
-/// The form holds the flow from its appearance until it leaves; a success does not free it. A form that appears while
-/// another draws the flow decides once the update that brought it in is applied, so it takes the flow from a form that
-/// update removed, and is otherwise skipped on that flow until it is handed another.
+/// The form holds the flow until it leaves, after a success too. One that finds the flow held decides once the update
+/// that brought it in is applied: it takes a flow that update freed, or is skipped on it until handed another.
 @MainActor
 final class PayInFormSeat {
     private(set) var isShown = false
