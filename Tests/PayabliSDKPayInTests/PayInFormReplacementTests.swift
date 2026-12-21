@@ -72,6 +72,31 @@ final class PayInFormReplacementTests: PayInFormLeaseTestCase {
         XCTAssertTrue(swap.replacingHolds)
     }
 
+    func testAFormPushedWithoutAnimationTakesTheFlowAndTheRootIsASecondFormOnTheWayBack() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = countSecondForms(on: payIn)
+        let root = cardForm(on: payIn)
+        let pushed = cardForm(on: payIn)
+        let navigation = Navigation(root: form(root, LeaseCallbacks()), pushed: form(pushed, LeaseCallbacks()))
+        let host = PayInUIKitHostingSupport.host(navigation)
+        renderUntil(in: host) { payIn.formLease.isHeld(by: root) }
+
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+        navigation.route.isPushed = true
+        renderUntil(in: host) { payIn.formLease.isHeld(by: pushed) || found.times > 0 }
+        XCTAssertTrue(payIn.formLease.isHeld(by: pushed), "the root gave the flow back in the update that pushed")
+        XCTAssertEqual(found.times, 0)
+
+        UIView.setAnimationsEnabled(true)
+        navigation.route.isPushed = false
+        renderUntil(in: host, timeout: 3) { payIn.formLease.isFree }
+        XCTAssertEqual(screens(in: host), 1, "the pushed screen was popped")
+        XCTAssertEqual(found.times, 1, "the root appeared while the pushed form still drew the flow")
+        XCTAssertTrue(root.isInert)
+        XCTAssertTrue(payIn.formLease.isFree, "the root stays skipped once the pushed form has left")
+    }
+
     func testAFormThatLeavesBeforeItDecidesNeverTakesTheFlow() {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = countSecondForms(on: payIn)
@@ -133,7 +158,68 @@ final class PayInFormReplacementTests: PayInFormLeaseTestCase {
         XCTAssertEqual(callbacks.methods, [])
     }
 
+    func testAFormThatAppearsTwiceBeforeItDecidesIsFoundOnce() {
+        let (found, took) = appearTwiceBeforeDeciding(holderLeaves: false)
+
+        XCTAssertEqual(found, 1)
+        XCTAssertEqual(took, 0)
+    }
+
+    func testAFormThatAppearsTwiceBeforeItDecidesTakesAFreedFlowOnce() {
+        let (found, took) = appearTwiceBeforeDeciding(holderLeaves: true)
+
+        XCTAssertEqual(found, 0)
+        XCTAssertEqual(took, 1)
+    }
+
+    func testAnUndecidedFormKeepsItsLayoutAndASkippedOneHasNone() {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        _ = countSecondForms(on: payIn)
+        let first = cardForm(on: payIn)
+        let second = cardForm(on: payIn)
+        let host = PayInUIKitHostingSupport.host(form(second, LeaseCallbacks()))
+        renderUntil(in: host) { payIn.formLease.isHeld(by: second) }
+        let drawn = drawnHeight(in: host)
+
+        second.disappeared()
+        first.appeared()
+        second.appeared()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(second.isUndecided)
+        XCTAssertGreaterThan(drawn, 0)
+        XCTAssertEqual(drawnHeight(in: host), drawn, "a form that replaces another does not collapse while it decides")
+        XCTAssertFalse(second.readyToSubmit())
+
+        renderUntil(in: host) { second.isInert }
+        XCTAssertEqual(drawnHeight(in: host), 0)
+    }
+
     // MARK: - Support
+
+    /// Shows a form twice over a held flow before it decides, and lets it decide.
+    ///
+    /// - Parameter holderLeaves: whether the holder gives the flow back before the decision.
+    /// - Returns: how many times a second form was found, and how many times the form took the flow.
+    private func appearTwiceBeforeDeciding(holderLeaves: Bool) -> (found: Int, took: Int) {
+        let lease = PayInFormLease()
+        var found = 0
+        var took = 0
+        lease.secondFormFound = { found += 1 }
+        let holder = Holder()
+        let form = Holder()
+        XCTAssertTrue(lease.take(for: holder))
+        let seat = PayInFormSeat(form: form, lease: lease)
+        seat.tookFlow = { took += 1 }
+
+        seat.appear()
+        seat.appear()
+        if holderLeaves {
+            lease.release(from: holder)
+        }
+        settle()
+        return (found, took)
+    }
 
     /// Hosts a form, replaces it with another over the same flow in one update, and submits the one drawn.
     private func assertReplacementTakesTheFlow(
