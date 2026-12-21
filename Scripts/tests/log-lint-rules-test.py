@@ -259,6 +259,7 @@ CASES += [
     )),
     *(Case(f"refuses {label}", text, rule=SENSITIVE) for label, text in (
         *((name, f'logger.info("v=\\({name})")\n') for name in NEW_NAMES + FIELD_NAMES + WORDS),
+        *((f"{name} outside an interpolation", f"logger.info(message({name}))\n") for name in NEW_NAMES + FIELD_NAMES),
         *((f"the probe {probe}", f'logger.info("v=\\({probe})")\n') for probe in PROBES),
         *((f"the spelling {name}", f'logger.info("v=\\({name})")\n') for name in SUFFIXES),
         *((f"the call or name {name}", f'logger.info("v=\\({name})")\n') for name in CALLED),
