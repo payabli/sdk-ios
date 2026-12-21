@@ -112,17 +112,20 @@ struct CustomerFieldPresence: Sendable, PayabliLoggable {
 }
 
 /// A Payabli transaction id that only decoding the service's answer makes: 1 to 10 ASCII digits, `-`, then 32 hex digits,
-/// written `paypoint=<digits> txn=<lowercase hex>`, or `txn=[unexpected]` for any other text. When the paypoint and the
-/// hex's leading digits make 12 or more, those leading digits are written `[REDACTED]`.
+/// written `paypoint=<digits, zeros kept> txn=<lowercase hex>`, or `txn=[unexpected]` for any other text. When the
+/// paypoint's digits and the hex's leading digits make 12 or more, those leading digits are written `[REDACTED]`.
 package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     /// The paypoint number before the `-`, or -1 when the text had another shape.
     private let paypoint: Int
+    /// How many digits the paypoint was written with, leading zeros included.
+    private let width: Int
     private let high: Int
     private let low: Int
 
     /// A parsed id's numbers: the paypoint, or -1 for another shape, and the hex halves' bit patterns.
     private struct Parts {
         let paypoint: Int
+        let width: Int
         let high: Int
         let low: Int
     }
@@ -133,6 +136,7 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
     package init(from decoder: any Decoder) throws {
         let parts = Self.parts(of: try decoder.singleValueContainer().decode(String.self))
         paypoint = parts.paypoint
+        width = parts.width
         high = parts.high
         low = parts.low
     }
@@ -149,9 +153,14 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
         let isDigit = { (byte: UInt8) in (0x30 ... 0x39).contains(byte) }
         guard (1 ... 10).contains(head.count), head.allSatisfy(isDigit), dash < bytes.endIndex, guid.count == 32,
               let halves = hexHalves(of: Array(guid))
-        else { return Parts(paypoint: -1, high: 0, low: 0) }
+        else { return Parts(paypoint: -1, width: 0, high: 0, low: 0) }
         let paypoint = head.reduce(0) { $0 * 10 + Int($1 - 0x30) }
-        return Parts(paypoint: paypoint, high: Int(bitPattern: UInt(halves.high)), low: Int(bitPattern: UInt(halves.low)))
+        return Parts(
+            paypoint: paypoint,
+            width: head.count,
+            high: Int(bitPattern: UInt(halves.high)),
+            low: Int(bitPattern: UInt(halves.low))
+        )
     }
 
     /// Reads 32 ASCII hex digits, either case, as two 64-bit halves.
@@ -180,10 +189,12 @@ package struct TransactionId: Sendable, Equatable, Decodable, PayabliLoggable {
             let text = String(UInt64(UInt(bitPattern: half)), radix: 16)
             return String(repeating: "0", count: 16 - text.count) + text
         }
+        let digits = String(paypoint)
+        let written = "paypoint=" + String(repeating: "0", count: width - digits.count) + digits
         let guid = hex(high) + hex(low)
         let lead = guid.prefix { ("0" ... "9").contains($0) }
-        guard String(paypoint).count + lead.count >= cardNumberLength else { return "paypoint=\(paypoint) txn=" + guid }
-        return "paypoint=\(paypoint) txn=[REDACTED]" + guid.dropFirst(lead.count)
+        guard width + lead.count >= cardNumberLength else { return written + " txn=" + guid }
+        return written + " txn=[REDACTED]" + guid.dropFirst(lead.count)
     }
 }
 

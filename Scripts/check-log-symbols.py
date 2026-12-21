@@ -467,13 +467,15 @@ DEFINED = frozenset({
     "PayabliSDKCore.RouteTemplate.logDescription.getter : Swift.String",
     "PayabliSDKCore.RouteTemplate.path.getter : Swift.String",
     "PayabliSDKTapToPay.TransactionId.(Parts in _).high.getter : Swift.Int",
-    "PayabliSDKTapToPay.TransactionId.(Parts in _).init(paypoint: Swift.Int, high: Swift.Int, low: Swift.Int) -> "
-    "PayabliSDKTapToPay.TransactionId.(Parts in _)",
+    "PayabliSDKTapToPay.TransactionId.(Parts in _).init(paypoint: Swift.Int, width: Swift.Int, high: Swift.Int, low: "
+    "Swift.Int) -> PayabliSDKTapToPay.TransactionId.(Parts in _)",
     "PayabliSDKTapToPay.TransactionId.(Parts in _).low.getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.(Parts in _).paypoint.getter : Swift.Int",
+    "PayabliSDKTapToPay.TransactionId.(Parts in _).width.getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.(high in _).getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.(low in _).getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.(paypoint in _).getter : Swift.Int",
+    "PayabliSDKTapToPay.TransactionId.(width in _).getter : Swift.Int",
     "PayabliSDKTapToPay.TransactionId.logDescription.getter : Swift.String",
     "key path getter for PayabliSDKCore.PayabliLoggable.logDescription : Swift.String : <A where A: "
     "PayabliSDKCore.PayabliLoggable>A",

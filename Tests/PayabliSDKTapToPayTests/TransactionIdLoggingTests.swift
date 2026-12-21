@@ -24,6 +24,18 @@ final class TransactionIdLoggingTests: XCTestCase {
         XCTAssertEqual(try Self.logged("7-\(String(repeating: "0", count: 32))"), "paypoint=7 txn=[REDACTED]")
     }
 
+    /// A paypoint's leading zeros are written, so two ids that differ only in them write different lines, and they count
+    /// toward the run the paypoint and the hex's leading digits make.
+    func testLeadingZerosInThePaypointAreKept() throws {
+        XCTAssertEqual(try Self.logged("0007-\(Self.hex)"), "paypoint=0007 txn=\(Self.hex)")
+        XCTAssertEqual(try Self.logged("0-\(Self.hex)"), "paypoint=0 txn=\(Self.hex)")
+        XCTAssertNotEqual(try Self.logged("0007-\(Self.hex)"), try Self.logged("7-\(Self.hex)"))
+
+        let rest = String(repeating: "a", count: 30)
+        XCTAssertEqual(try Self.logged("0000000007-12\(rest)"), "paypoint=0000000007 txn=[REDACTED]\(rest)")
+        XCTAssertEqual(try Self.logged("0000000007-1a\(rest)"), "paypoint=0000000007 txn=1a\(rest)")
+    }
+
     func testUppercaseHexIsWrittenLowercase() throws {
         XCTAssertEqual(try Self.logged("3040-\(Self.hex.uppercased())"), "paypoint=3040 txn=\(Self.hex)")
     }
