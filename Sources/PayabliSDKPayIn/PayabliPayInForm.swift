@@ -48,7 +48,8 @@ public struct PayabliPayInForm: View {
     /// appears while another draws the same component draws and sends nothing while it is in the host's UI, covered by
     /// another screen or not; a debug build stops there. A form the host removes and shows again is a new form. A form
     /// that replaces another on the same component in one SwiftUI update, by a new `id` or an `if`/`else`, takes the
-    /// component from it. A form in `payabliPayInSheet` leaves as the sheet starts closing.
+    /// component from it, unless the update is animated: the old form is then on screen until its transition ends. A
+    /// form in `payabliPayInSheet` leaves as the sheet starts closing.
     ///
     /// - Parameters:
     ///   - payIn: the component the form submits through.

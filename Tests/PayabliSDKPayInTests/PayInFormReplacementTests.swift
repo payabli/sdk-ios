@@ -58,6 +58,20 @@ final class PayInFormReplacementTests: PayInFormLeaseTestCase {
         XCTAssertEqual(found.times, 0)
     }
 
+    func testAFormSwappedInAnAnimatedUpdateIsASecondForm() {
+        let swap = swapInAnAnimatedUpdate(unanimated: false)
+
+        XCTAssertEqual(swap.found, 1, "the replaced form is on screen until its transition ends")
+        XCTAssertFalse(swap.replacingHolds)
+    }
+
+    func testAFormSwappedInAnAnimatedUpdateTakesTheFlowWhenTheViewAroundItIsNotAnimated() {
+        let swap = swapInAnAnimatedUpdate(unanimated: true)
+
+        XCTAssertEqual(swap.found, 0)
+        XCTAssertTrue(swap.replacingHolds)
+    }
+
     func testAFormThatLeavesBeforeItDecidesNeverTakesTheFlow() {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
         let found = countSecondForms(on: payIn)
@@ -152,6 +166,31 @@ final class PayInFormReplacementTests: PayInFormLeaseTestCase {
         XCTAssertEqual(presented.count, 2, "once for each form", line: line)
     }
 
+    /// Swaps one form for another over the same flow inside `withAnimation`.
+    ///
+    /// - Parameter unanimated: whether the view around the forms takes the animation off.
+    /// - Returns: how many second forms were found, and whether the new form holds the flow.
+    private func swapInAnAnimatedUpdate(unanimated: Bool) -> (found: Int, replacingHolds: Bool) {
+        let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
+        let found = countSecondForms(on: payIn)
+        let replaced = cardForm(on: payIn)
+        let replacing = cardForm(on: payIn)
+        let swap = Swap()
+        let host = PayInUIKitHostingSupport.host(Swapped(
+            swap: swap,
+            unanimated: unanimated,
+            before: form(replaced, LeaseCallbacks()),
+            after: form(replacing, LeaseCallbacks())
+        ))
+        renderUntil(in: host) { payIn.formLease.isHeld(by: replaced) }
+
+        withAnimation(.linear(duration: 0.3)) { swap.isSwapped = true }
+        renderUntil(in: host) { payIn.formLease.isHeld(by: replacing) || found.times > 0 }
+        renderUntil(in: host) { !payIn.formLease.isHeld(by: replaced) }
+        settle()
+        return (found.times, payIn.formLease.isHeld(by: replacing))
+    }
+
     /// Moves a form's method while it waits to decide, then lets it take the flow or be skipped.
     private func moveMethodWhileUndecided(firstLeaves: Bool) -> (LeaseCallbacks, PayabliPayInViewModel) {
         let payIn = flow(MockPaymentCaptureTransport(responseBody: "{}"))
@@ -207,6 +246,34 @@ private struct TwoForms: View {
         VStack {
             first
             second
+        }
+    }
+}
+
+/// Whether the host swapped its form.
+private final class Swap: ObservableObject {
+    @Published var isSwapped = false
+}
+
+/// A form the host swaps for another with an `if`/`else`, animated unless the view around it takes the animation off.
+private struct Swapped: View {
+    @ObservedObject var swap: Swap
+    let unanimated: Bool
+    let before: PayabliPayInForm
+    let after: PayabliPayInForm
+
+    var body: some View {
+        Group {
+            if swap.isSwapped {
+                after
+            } else {
+                before
+            }
+        }
+        .transaction { transaction in
+            if unanimated {
+                transaction.animation = nil
+            }
         }
     }
 }
