@@ -539,6 +539,10 @@ MUTATIONS = [
 ]
 
 
+class LintRunError(Exception):
+    """SwiftLint did not answer: it exited with an error status or printed no JSON list, so no rule's answer is known."""
+
+
 def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
     """Lint every case's file with `config` in one SwiftLint run of the cases' rules, each file under its own folder at
     the case's path, and read each case's answer from its own rule's violations in its own file.
@@ -546,6 +550,7 @@ def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
     - Parameter config: the text of .swiftlint.yml.
     - Parameter cases: the files, their paths and the expected answers.
     - Returns: per case, whether its rule answered as the case expects, and what SwiftLint said of its file.
+    - Throws: `LintRunError` when SwiftLint gave no answer to read.
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -562,7 +567,7 @@ def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
     except json.JSONDecodeError:
         violations = None
     if not isinstance(violations, list):
-        return [(False, f"swiftlint exited {run.returncode}\n{run.stdout}{run.stderr}")] * len(cases)
+        raise LintRunError(f"swiftlint exited {run.returncode}\n{run.stdout}{run.stderr}")
     found: dict[tuple[str, str], list[str]] = {}
     for violation in violations:
         path = Path(violation["file"]).resolve().relative_to(root).as_posix()
@@ -598,9 +603,27 @@ def mutated(config: str, old: str, new: str, rule: str | None) -> str | None:
     return config[:start] + config[start:end].replace(old, new) + config[end:]
 
 
+def answered(config: str | None) -> list[tuple[Case, bool, str]] | LintRunError | None:
+    """Run every case against a mutated config.
+
+    - Parameter config: the mutated text, or nil when the mutation did not apply.
+    - Returns: the cases' results, the error when SwiftLint gave no answer, or nil when there was no config.
+    """
+    if config is None:
+        return None
+    try:
+        return run_cases(config)
+    except LintRunError as error:
+        return error
+
+
 def main() -> int:
     config = CONFIG.read_text(encoding="utf-8")
-    results = run_cases(config)
+    try:
+        results = run_cases(config)
+    except LintRunError as error:
+        print(f"FAIL the unmutated rules: {error}")
+        return 1
     failed = [(case, output) for case, ok, output in results if not ok]
     for case, output in failed:
         print(f"FAIL {case.label}\n{output}")
@@ -609,13 +632,20 @@ def main() -> int:
     print(f"{len(results)} cases passed")
     if "--mutate" not in sys.argv[1:]:
         return 0
+    # A config SwiftLint cannot parse must read as no answer, so a mutation that only breaks the run is not caught.
+    if not isinstance(answered(config + "\n  unclosed: [\n"), LintRunError):
+        print("FAIL a run SwiftLint could not answer was read as the rules' answers")
+        return 1
     survived = 0
     changes = [mutated(config, old, new, rule[0] if rule else None) for _, old, new, *rule in MUTATIONS]
     with ThreadPoolExecutor(max_workers=6) as pool:
-        answers = pool.map(lambda changed: None if changed is None else run_cases(changed), changes)
+        answers = pool.map(answered, changes)
         for (proof, old, *_), results in zip(MUTATIONS, answers):
             if results is None:
                 print(f"MUTATION NOT APPLIED {proof}: the rule no longer contains {old!r} once")
+                survived += 1
+            elif isinstance(results, LintRunError):
+                print(f"SURVIVED {proof}: SwiftLint gave no answer, so no rule was read\n{results}")
                 survived += 1
             elif all(ok for _, ok, _ in results):
                 print(f"SURVIVED {proof}: no case noticed")
