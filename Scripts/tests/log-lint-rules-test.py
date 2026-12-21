@@ -474,7 +474,7 @@ MUTATIONS = [
     ("a field matches in any case", "(?i:cardholderName", "(?:cardholderName", SENSITIVE),
     ("a field matches after other letters", "(?=[A-Z]))(?i:cardholderName", r"(?=[A-Z]))\b(?i:cardholderName",
      SENSITIVE),
-    ("a field starts a word or a capitalised part", r"(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:", r"(?:(?:(?i:", SENSITIVE),
+    ("a field starts a word or a capitalised part", r"(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:", r"(?:(?i:", SENSITIVE),
     ("a capitalised part of a name is read", r"(?:(?<![A-Za-z])|(?=[A-Z]))", r"(?:(?<![A-Za-z]))", SENSITIVE),
     ("an IP address is not an address", r"(?<!\bip)address", "address", SENSITIVE),
     ("a field matches before other letters", "|shippingState)|", r"|shippingState)\b|", SENSITIVE),
@@ -574,7 +574,8 @@ MUTATIONS = [
 
 
 class LintRunError(Exception):
-    """SwiftLint did not answer: it exited with an error status or printed no JSON list, so no rule's answer is known."""
+    """SwiftLint did not answer: it exited with an error status, printed no JSON list, or dropped a rule it could not
+    read, so no rule's answer is known."""
 
 
 def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
@@ -602,6 +603,9 @@ def lint(config: str, cases: list[Case]) -> list[tuple[bool, str]]:
         violations = None
     if not isinstance(violations, list):
         raise LintRunError(f"swiftlint exited {run.returncode}\n{run.stdout}{run.stderr}")
+    # SwiftLint drops a rule whose configuration it cannot read, warns, and still exits 0 with that rule silent.
+    if any(warning in run.stderr for warning in ("Invalid configuration for", "is not a valid rule identifier")):
+        raise LintRunError(f"swiftlint dropped a rule\n{run.stderr}")
     found: dict[tuple[str, str], list[str]] = {}
     for violation in violations:
         path = Path(violation["file"]).resolve().relative_to(root).as_posix()
@@ -666,10 +670,13 @@ def main() -> int:
     print(f"{len(results)} cases passed")
     if "--mutate" not in sys.argv[1:]:
         return 0
-    # A config SwiftLint cannot parse must read as no answer, so a mutation that only breaks the run is not caught.
-    if not isinstance(answered(config + "\n  unclosed: [\n"), LintRunError):
-        print("FAIL a run SwiftLint could not answer was read as the rules' answers")
-        return 1
+    # A config SwiftLint cannot parse, or one rule it cannot read, must read as no answer, so a mutation that only
+    # breaks the run is not caught.
+    unread = mutated(config, "|cvc)", "|cvc)(", SENSITIVE)
+    for broken in (config + "\n  unclosed: [\n", unread):
+        if broken is None or not isinstance(answered(broken), LintRunError):
+            print("FAIL a run SwiftLint could not answer was read as the rules' answers")
+            return 1
     survived = 0
     changes = [mutated(config, old, new, rule[0] if rule else None) for _, old, new, *rule in MUTATIONS]
     with ThreadPoolExecutor(max_workers=6) as pool:
