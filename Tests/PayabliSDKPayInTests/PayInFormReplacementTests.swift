@@ -170,7 +170,11 @@ final class PayInFormReplacementTests: PayInFormLeaseTestCase {
         first.appeared()
         second.appeared()
         second.selectedMethod = .bankAccount
-        XCTAssertNil(second.methodToTell(), "an undecided form has no method to tell")
+        // Drawn before the decision, so the method's own change has passed when the form decides.
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        XCTAssertTrue(second.isUndecided)
+        XCTAssertEqual(callbacks.methods, [], "an undecided form tells the host nothing")
         if firstLeaves {
             first.disappeared()
         }
