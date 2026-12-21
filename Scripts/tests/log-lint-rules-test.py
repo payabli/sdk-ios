@@ -352,18 +352,48 @@ CASES += [
 ]
 
 
+def group_at(text: str, start: int) -> str:
+    """Return the regex group that opens at `start`, through its matching parenthesis.
+
+    An escaped character and a character class are read as one unit, so a parenthesis in either does not count.
+
+    - Parameter text: the regex.
+    - Parameter start: the index of the group's `(`.
+    - Returns: the group's text, or an empty string when it never closes.
+    """
+    depth, index = 0, start
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 1
+        elif char == "[":
+            index += 1
+            while index < len(text) and text[index] != "]":
+                index += 2 if text[index] == "\\" else 1
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+        index += 1
+    return ""
+
+
 def names_of(config: str, rule: str) -> str:
-    """Return the field names a sensitive-field rule's regex lists.
+    """Return the two name groups a sensitive-field rule's regex lists, each whole: the fields, and the words.
 
     - Parameter config: the text of .swiftlint.yml.
     - Parameter rule: the rule's name.
-    - Returns: the names, as the regex writes them, or an empty string when the rule has none.
+    - Returns: both groups, as the regex writes them, or an empty string when the rule lacks either.
     """
     start = config.find(f"\n  {rule}:\n")
     block = config[start:config.find("\n\n", start + 1)] if start != -1 else ""
-    begin, end = block.find("(?i:cardholderName"), block.find("|shippingState")
-    words = block.find(f"{WORD_START}(?i:token"), block.find("|cvc)")
-    return f"{block[begin:end]} {block[words[0]:words[1]]}" if -1 not in (begin, end, *words) else ""
+    fields, words = block.find("(?i:cardholderName"), block.find(f"{WORD_START}(?i:token")
+    if -1 in (fields, words):
+        return ""
+    groups = group_at(block, fields), group_at(block, words + len(WORD_START))
+    return " ".join(groups) if all(groups) else ""
 
 # (what it proves, text in the rule, its replacement, and the one rule it is confined to where the text is in two)
 MUTATIONS = [
@@ -522,6 +552,10 @@ MUTATIONS = [
     ("a word is read to its interpolation's end only", r"|\\#*\((?:[^()\n]|", r"|\\#*\((?:[^\n]|", SENSITIVE),
     ("the check number in the signature is allowed", r'|checkNumber \?\? ""|', "|", INTERPOLATED),
     ("an interpolated field names a field the log rule names", "|city|", "|", INTERPOLATED),
+    *((f"a field appended to {rule} alone is in both rules", "|shippingState)", "|shippingState|ssn)", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
+    *((f"a word appended to {rule} alone is in both rules", "|cvc)", "|cvc|ssn)", rule)
+      for rule in (SENSITIVE, INTERPOLATED)),
     ("the credential rule reads the reader's file only",
      r"included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'", "included: '/Sources/'"),
     ("a credential read starts at a word boundary", r"regex: '\braw\s*\[", r"regex: 'raw\s*\["),
