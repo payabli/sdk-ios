@@ -345,6 +345,69 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         }
     }
 
+    /// With no `isSuccess`, an outcome that cannot be read says neither stored nor refused.
+    func testAnOutcomeThatCannotBeReadIsUndecodableNotARefusal() async {
+        let unreadable = [
+            #"{"referenceId":7,"resultCode":1}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"methodReferenceId":7}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"resultText":7}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"explanation":{}}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"todoAction":[]}"#,
+            #""stored-1""#, "[]", "7", "true",
+            #"{"referenceId":"stored-1","resultCode":"x"}"#,
+            #"{"referenceId":"stored-1","resultCode":""}"#,
+            #"{"referenceId":"stored-1","resultCode":true}"#,
+            #"{"referenceId":"stored-1","resultCode":{}}"#
+        ]
+        for responseData in unreadable {
+            let error = await storeFailure(#"{"responseText":"Success","responseData":\#(responseData)}"#)
+            let undecodable = error as? PayabliPayInError.Undecodable
+            XCTAssertNotNil(undecodable, "\(responseData): \(error.map { "\(type(of: $0))" } ?? "stored")")
+            XCTAssertEqual(undecodable?.reason, "The response could not be read.", responseData)
+            XCTAssertEqual(undecodable?.httpStatus, 201, responseData)
+        }
+    }
+
+    /// An answer that can be read and claims no success is a refusal, and so is one that says it refused.
+    func testAReadableAnswerThatClaimsNoSuccessIsStillARefusal() async {
+        let bodies = [
+            #"{"responseText":"Declined"}"#,
+            #"{"responseText":"Declined","responseData":null}"#,
+            #"{"responseText":"Declined","responseData":{}}"#,
+            #"{"responseText":"Declined","responseData":{"referenceId":"stored-1","resultCode":null}}"#,
+            #"{"responseText":"Declined","responseData":{"referenceId":"stored-1","resultCode":2}}"#,
+            #"{"responseText":"Declined","isSuccess":false,"responseData":{"referenceId":7,"resultCode":1}}"#,
+            #"{"responseText":"Declined","isSuccess":false,"responseData":{"resultCode":"x"}}"#
+        ]
+        for body in bodies {
+            let error = await storeFailure(body)
+            XCTAssertTrue(error is PayabliPayInError.Refused, "\(body): \(error.map { "\(type(of: $0))" } ?? "stored")")
+        }
+    }
+
+    func testAResultCodeSentAsTextIsRead() async throws {
+        let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: """
+        {"responseText":"Success","responseData":{"referenceId":"stored-1","resultCode":"1"}}
+        """))
+
+        let stored = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+
+        XCTAssertEqual(stored.storedMethodId, "stored-1")
+    }
+
+    /// - Parameter body: the store's answer, sent with a 201.
+    /// - Returns: what the store threw, or nil when it reported a stored method.
+    private func storeFailure(_ body: String) async -> (any Error)? {
+        let transport = CoverageMockTransport(statusCode: 201, responseBody: body)
+        do {
+            _ = try await PayInPaymentFlowTokenStorageClient(transport: transport)
+                .addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+            return nil
+        } catch {
+            return error
+        }
+    }
+
     /// An identifier of only spaces, tabs or line breaks charges nothing, so it is no identifier.
     func testABlankIdentifierIsNoIdentifier() async throws {
         for blank in ["", "  ", #"\n\t"#] {

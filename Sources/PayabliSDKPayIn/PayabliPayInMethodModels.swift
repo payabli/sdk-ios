@@ -342,6 +342,8 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
     let todoAction: String?
     let customerId: Int64?
     let methodReferenceId: String?
+    /// Whether the answer carried a result code that is not a number.
+    private(set) var isResultCodeUnreadable = false
 
     init(
         referenceId: String? = nil,
@@ -375,6 +377,7 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         referenceId = try c.decodeIfPresent(String.self, forKey: .referenceId)
         resultCode = c.decodeLossyIntIfPresent(forKey: .resultCode)
+        isResultCodeUnreadable = try resultCode == nil && c.contains(.resultCode) && !c.decodeNil(forKey: .resultCode)
         resultText = try c.decodeIfPresent(String.self, forKey: .resultText)
         explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
         todoAction = try c.decodeIfPresent(String.self, forKey: .todoAction)
@@ -388,6 +391,8 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     let responseText: String
     let responseCode: Int?
     let responseData: PayabliPayInTokenStorageAPIResponseData?
+    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read.
+    private(set) var isOutcomeUnreadable = false
 
     init(
         isSuccess: Bool? = nil,
@@ -413,7 +418,13 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
         isSuccess = try c.decodeIfPresent(Bool.self, forKey: .isSuccess)
         responseText = try c.decode(String.self, forKey: .responseText)
         responseCode = c.decodeLossyIntIfPresent(forKey: .responseCode)
-        responseData = try? c.decodeIfPresent(PayabliPayInTokenStorageAPIResponseData.self, forKey: .responseData)
+        do {
+            responseData = try c.decodeIfPresent(PayabliPayInTokenStorageAPIResponseData.self, forKey: .responseData)
+            isOutcomeUnreadable = responseData?.isResultCodeUnreadable == true
+        } catch {
+            responseData = nil
+            isOutcomeUnreadable = true
+        }
     }
 
     /// The refusal this answer describes.
