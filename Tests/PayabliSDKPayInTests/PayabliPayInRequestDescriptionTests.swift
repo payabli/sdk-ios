@@ -150,22 +150,57 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
         }
     }
 
-    func testDescribingAStoredMethodExposesNoIdentifier() {
+    func testNoPrintingRouteShowsAStoredMethodsIdentifiers() throws {
         let stored = PayabliPayInStoredMethod(
             storedMethodId: Self.storedMethodId,
             method: .card,
             methodReferenceId: "ref_8822",
             customerId: 554_433
         )
-        let holders: [Any] = [stored, PayabliPayInResult(storedPaymentMethod: stored), PayabliPayInFormSuccess.method(stored)]
+        let charged = PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: Self.storedMethodId)
+        let holders: [Any] = [
+            stored,
+            PayabliPayInResult(storedPaymentMethod: stored),
+            PayabliPayInFormSuccess.method(stored),
+            PayabliPayInStoredMethodObjC(stored),
+            charged,
+            PayabliPayInPaymentMethod.stored(charged),
+            PayabliPayInRequest(
+                paymentMethod: .stored(charged),
+                options: PayabliPayInRequestConfiguration(paymentDetails: Self.details)
+            ),
+            try XCTUnwrap(PayabliPayInRequestObjC.stored(storedMethodId: Self.storedMethodId, method: "card", totalAmount: 1))
+        ]
 
         for holder in holders {
-            for rendered in [String(describing: holder), String(reflecting: holder)] {
+            var dumped = ""
+            dump(holder, to: &dumped)
+            for (route, rendered) in [
+                ("describing", String(describing: holder)),
+                ("reflecting", String(reflecting: holder)),
+                ("dump", dumped)
+            ] {
                 for value in [Self.storedMethodId, "ref_8822", "554433"] {
-                    XCTAssertFalse(rendered.contains(value), "\(type(of: holder)) prints an identifier")
+                    XCTAssertFalse(rendered.contains(value), "\(route) shows an identifier of \(type(of: holder))")
                 }
             }
         }
+    }
+
+    func testAStoredMethodPrintsItsTypeAloneAndMirrorsNoField() {
+        let stored = PayabliPayInStoredMethod(
+            storedMethodId: Self.storedMethodId,
+            method: .card,
+            methodReferenceId: nil,
+            customerId: nil
+        )
+        let charged = PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: Self.storedMethodId)
+
+        XCTAssertEqual(String(describing: stored), "PayabliPayInStoredMethod")
+        XCTAssertEqual(String(describing: charged), "PayabliPayInPaymentMethod.Stored")
+        XCTAssertEqual(Mirror(reflecting: stored).children.count, 0)
+        XCTAssertEqual(Mirror(reflecting: charged).children.count, 0)
+        XCTAssertEqual(Mirror(reflecting: PayabliPayInStoredMethodObjC(stored)).children.count, 0)
     }
 
     func testDescribingTheOptionsExposesNoPayerValues() {

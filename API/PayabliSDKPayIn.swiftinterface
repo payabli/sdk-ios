@@ -698,6 +698,11 @@ extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Stored : S
     get
   }
 }
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Stored : Swift::CustomReflectable {
+  public var customMirror: Swift::Mirror {
+    get
+  }
+}
 extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::CloudDevice : Swift::CustomStringConvertible {
   public var description: Swift::String {
     get
@@ -710,6 +715,16 @@ extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Check : Sw
 }
 extension PayabliSDKPayIn::PayabliPayInStoredMethod : Swift::CustomStringConvertible {
   public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInStoredMethod : Swift::CustomReflectable {
+  public var customMirror: Swift::Mirror {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInStoredMethodObjC : Swift::CustomReflectable {
+  public var customMirror: Swift::Mirror {
     get
   }
 }

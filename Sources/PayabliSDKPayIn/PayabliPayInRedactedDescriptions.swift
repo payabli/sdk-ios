@@ -82,6 +82,13 @@ extension PayabliPayInPaymentMethod.Stored: CustomStringConvertible {
     }
 }
 
+extension PayabliPayInPaymentMethod.Stored: CustomReflectable {
+    /// No fields, so `dump()` and a `Mirror` walk show no identifier.
+    public var customMirror: Mirror {
+        Mirror(self, children: [], displayStyle: .struct)
+    }
+}
+
 extension PayabliPayInPaymentMethod.CloudDevice: CustomStringConvertible {
     public var description: String {
         "PayabliPayInPaymentMethod.CloudDevice"
@@ -98,6 +105,20 @@ extension PayabliPayInStoredMethod: CustomStringConvertible {
     /// The type alone: its identifiers can charge the method again.
     public var description: String {
         "PayabliPayInStoredMethod"
+    }
+}
+
+extension PayabliPayInStoredMethod: CustomReflectable {
+    /// No fields, so `dump()` and a `Mirror` walk show no identifier.
+    public var customMirror: Mirror {
+        Mirror(self, children: [], displayStyle: .struct)
+    }
+}
+
+extension PayabliPayInStoredMethodObjC: CustomReflectable {
+    /// No fields, so `dump()` and a `Mirror` walk show no identifier.
+    public var customMirror: Mirror {
+        Mirror(self, children: [], displayStyle: .class)
     }
 }
 
