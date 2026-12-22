@@ -388,7 +388,7 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
 
 struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     let isSuccess: Bool?
-    let responseText: String
+    let responseText: String?
     let responseCode: Int?
     let responseData: PayabliPayInTokenStorageAPIResponseData?
     /// Whether the answer carried a `responseData`, or a result code in it, that could not be read.
@@ -396,7 +396,7 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
 
     init(
         isSuccess: Bool? = nil,
-        responseText: String,
+        responseText: String? = nil,
         responseCode: Int? = nil,
         responseData: PayabliPayInTokenStorageAPIResponseData? = nil
     ) {
@@ -416,7 +416,7 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isSuccess = try c.decodeIfPresent(Bool.self, forKey: .isSuccess)
-        responseText = try c.decode(String.self, forKey: .responseText)
+        responseText = try c.decodeIfPresent(String.self, forKey: .responseText)
         responseCode = c.decodeLossyIntIfPresent(forKey: .responseCode)
         do {
             responseData = try c.decodeIfPresent(PayabliPayInTokenStorageAPIResponseData.self, forKey: .responseData)
@@ -436,7 +436,7 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     func failure(httpStatusCode: Int?, code: String? = nil) -> PayabliPayInFailure {
         PayabliPayInFailure(
             code: code,
-            reason: responseData?.resultText?.trimmed.nilIfEmpty ?? responseText.trimmed.nilIfEmpty
+            reason: responseData?.resultText?.trimmed.nilIfEmpty ?? responseText?.trimmed.nilIfEmpty
                 ?? "Unable to save payment method.",
             explanation: responseData?.explanation,
             action: responseData?.todoAction,

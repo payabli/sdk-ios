@@ -137,7 +137,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         return PayabliPaymentError.validation(
             PayabliValidationError(
                 httpStatus: response.statusCode,
-                detail: decoded?.responseText.trimmed.nilIfEmpty,
+                detail: decoded?.responseText?.trimmed.nilIfEmpty,
                 rawCode: code
             )
         )
