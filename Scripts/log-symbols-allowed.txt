@@ -14,6 +14,7 @@ _NSDecimalRound
 _NSFontAttributeName
 _NSForegroundColorAttributeName
 _NSLocalizedDescriptionKey
+_NSRunLoopCommonModes
 _NSUnderlyingErrorKey
 _OBJC_CLASS_$_DCAppAttestService
 _OBJC_CLASS_$_NSAttributedString
@@ -33,6 +34,7 @@ _OBJC_CLASS_$_NSNumberFormatter
 _OBJC_CLASS_$_NSObject
 _OBJC_CLASS_$_NSProcessInfo
 _OBJC_CLASS_$_NSRecursiveLock
+_OBJC_CLASS_$_NSRunLoop
 _OBJC_CLASS_$_NSScanner
 _OBJC_CLASS_$_NSString
 _OBJC_CLASS_$_NSURLSession
@@ -165,7 +167,9 @@ _objc_msgSend$leadingAnchor
 _objc_msgSend$lock
 _objc_msgSend$longLongValue
 _objc_msgSend$mainBundle
+_objc_msgSend$mainRunLoop
 _objc_msgSend$operatingSystemVersion
+_objc_msgSend$performInModes:block:
 _objc_msgSend$placeholderTextColor
 _objc_msgSend$preferredFontForTextStyle:
 _objc_msgSend$processInfo

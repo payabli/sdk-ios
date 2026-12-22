@@ -4,18 +4,10 @@ import PayabliSDKTestUtils
 import SwiftUI
 import XCTest
 
-/// A flow is drawn by one form at a time: a form that appears while another draws the flow is skipped at once, draws
-/// nothing and stays skipped while it is in the host's UI.
+/// A flow is drawn by one form at a time: a form that finds another still drawing once the update that brought
+/// it in is applied is skipped, draws nothing and stays skipped while it is in the host's UI.
 @MainActor
-final class PayInFormLeaseTests: XCTestCase {
-    override func setUp() {
-        super.setUp()
-        PayInKeyStore.process.forgetHeld()
-    }
-
-    private let recorder = InMemoryTelemetryTransport()
-    private var telemetry: TelemetryClient?
-
+final class PayInFormLeaseTests: PayInFormLeaseTestCase {
     func testASecondFormOverADrawnFlowDrawsNothingCallsNothingAndReportsNothing() async throws {
         let transport = MockPaymentCaptureTransport(responseBody: "{}")
         let payIn = flow(transport)
@@ -45,7 +37,7 @@ final class PayInFormLeaseTests: XCTestCase {
         XCTAssertEqual(presented.count, 1, "only the form drawing the flow reports it")
     }
 
-    func testASecondFormIsFoundTheMomentItAppears() {
+    func testASecondFormIsFoundOnceTheUpdateIsApplied() {
         let lease = PayInFormLease()
         let found = FoundCount()
         lease.secondFormFound = { found.times += 1 }
@@ -55,8 +47,10 @@ final class PayInFormLeaseTests: XCTestCase {
         let seat = PayInFormSeat(form: second, lease: lease)
 
         seat.appear()
+        XCTAssertEqual(found.times, 0, "the update that may remove the first form is not applied yet")
+        settle()
 
-        XCTAssertEqual(found.times, 1, "found when it appears, with no wait")
+        XCTAssertEqual(found.times, 1)
         XCTAssertTrue(seat.isSkipped)
         XCTAssertFalse(seat.holdsFlow)
         withExtendedLifetime(holder) {}
@@ -117,10 +111,12 @@ final class PayInFormLeaseTests: XCTestCase {
         let skipped = Holder()
         let seat = PayInFormSeat(form: skipped, lease: lease)
         seat.appear()
+        settle()
         XCTAssertTrue(seat.isSkipped)
 
         lease.release(from: holder)
         seat.appear()
+        settle()
 
         XCTAssertTrue(seat.isSkipped, "a second appear without leaving is not a new appearance")
         XCTAssertFalse(seat.holdsFlow)
@@ -137,11 +133,13 @@ final class PayInFormLeaseTests: XCTestCase {
         let skipped = Holder()
         let seat = PayInFormSeat(form: skipped, lease: lease)
         seat.appear()
+        settle()
         XCTAssertTrue(seat.isSkipped)
 
         seat.leave()
         lease.release(from: holder)
         seat.appear()
+        settle()
 
         XCTAssertTrue(seat.isSkipped, "covered and shown again is the same form")
         XCTAssertFalse(seat.holdsFlow)
@@ -177,6 +175,7 @@ final class PayInFormLeaseTests: XCTestCase {
         renderUntil(in: secondHost) { other.formLease.isHeld(by: second) }
 
         second.update(component: drawn, operation: second.operation, configuration: second.configuration, labels: second.labels)
+        settle()
 
         XCTAssertFalse(other.formLease.isHeld(by: second), "the form gave its old flow back")
         XCTAssertTrue(drawn.formLease.isHeld(by: first))
@@ -198,6 +197,7 @@ final class PayInFormLeaseTests: XCTestCase {
         second.isExpirationPickerPresented = true
 
         second.update(component: drawn, operation: second.operation, configuration: second.configuration, labels: second.labels)
+        settle()
 
         XCTAssertTrue(second.isInert)
         XCTAssertFalse(second.isExpirationPickerPresented, "a skipped form draws nothing, its expiry wheel included")
@@ -339,6 +339,7 @@ final class PayInFormLeaseTests: XCTestCase {
 
         completedForm.submitForOutcome()
         await waitUntil { callbacks.successes == 1 }
+        settle()
 
         XCTAssertTrue(next.isInert, "a form the host shows from onCompleted is a second form")
         XCTAssertEqual(found.times, 1)
@@ -436,254 +437,5 @@ final class PayInFormLeaseTests: XCTestCase {
         let free = lease.take(for: asking)
         lease.release(from: asking)
         return free
-    }
-
-    // MARK: - Support
-
-    private func bankForm(on payIn: PayabliPayIn) -> PayabliPayInViewModel {
-        let viewModel = PayabliPayInViewModel(
-            component: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
-            )),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.bankAccount], defaultMethod: .bankAccount)
-        )
-        fillBank(viewModel)
-        return viewModel
-    }
-
-    private func fillBank(_ viewModel: PayabliPayInViewModel) {
-        viewModel.accountHolder = "Jane Doe"
-        viewModel.routingNumber = "123456780"
-        viewModel.accountNumber = "1111111111111"
-    }
-
-    private static let approvedCaptureBody = """
-    {
-      "code": "A0000",
-      "reason": "Approved",
-      "explanation": "Approved by card network or card issuer.",
-      "action": "No action required.",
-      "data": {
-        "paymentTransId": "3040-transaction",
-        "gatewayTransId": "gateway-transaction",
-        "orderId": "order-123",
-        "method": "ach",
-        "transStatus": 1,
-        "paypointId": 3040,
-        "totalAmount": 12.34,
-        "netAmount": 12.34,
-        "feeAmount": 0,
-        "settlementStatus": 0,
-        "operation": "Sale",
-        "source": "api",
-        "token": null
-      },
-      "token": null
-    }
-    """
-
-    private static let declineBody = """
-    {
-      "code": "D0200",
-      "reason": "Insufficient Funds",
-      "explanation": "The card issuer declined the transaction.",
-      "action": "Ask for a different payment method.",
-      "data": null,
-      "token": null
-    }
-    """
-
-    private func flow(_ transport: any PayabliTransport) -> PayabliPayIn {
-        let telemetry = TelemetryClient(
-            configuration: .init(entry: "entry", environment: "sandbox"),
-            transport: recorder,
-            sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            lifecycle: ManualAppLifecycle(),
-            deviceId: { nil },
-            queued: []
-        )
-        self.telemetry = telemetry
-        TelemetryRecorders.install(telemetry)
-        addTeardownBlock { TelemetryRecorders.clear() }
-        return PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport)
-    }
-
-    private func cardForm(on payIn: PayabliPayIn) -> PayabliPayInViewModel {
-        PayabliPayInViewModel(
-            component: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
-            )),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
-        )
-    }
-
-    /// A card form built the way a host builds one, owning its own state.
-    private func publicForm(on payIn: PayabliPayIn) -> PayabliPayInForm {
-        PayabliPayInForm(
-            payIn: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
-            )),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
-            onCompleted: { _ in },
-            onFailed: { _ in },
-            onMethodChanged: { _ in }
-        )
-    }
-
-    private func form(_ viewModel: PayabliPayInViewModel, _ callbacks: LeaseCallbacks) -> PayabliPayInForm {
-        PayabliPayInForm(
-            viewModel: viewModel,
-            onCompleted: { _ in
-                callbacks.successes += 1
-                callbacks.onSuccess()
-            },
-            onFailed: { _ in callbacks.failures += 1 },
-            onMethodChanged: { callbacks.methods.append($0) }
-        )
-    }
-
-    private func fillCard(_ viewModel: PayabliPayInViewModel) {
-        viewModel.cardholderName = "Jane Doe"
-        viewModel.cardNumber = "4111111111111111"
-        viewModel.cardExpiration = "02/30"
-        viewModel.cardCvv = "123"
-        viewModel.cardZip = "33139"
-    }
-
-    private func events(named name: String) async throws -> [TelemetryEvent] {
-        await TelemetryRecorders.settled()
-        await telemetry?.flush()
-        return await recorder.batches.joined().filter { $0.event == name }
-    }
-
-    /// The height the hosted view takes, without the window's safe area.
-    /// The screens on the navigation stack the host draws, or 0 when it draws none.
-    private func screens(in host: UIViewController) -> Int {
-        if let navigation = host as? UINavigationController {
-            return navigation.viewControllers.count
-        }
-        return host.children.lazy.map { self.screens(in: $0) }.first { $0 > 0 } ?? 0
-    }
-
-    private func drawnHeight(in host: UIHostingController<some View>) -> CGFloat {
-        let insets = host.view.safeAreaInsets
-        return host.sizeThatFits(in: CGSize(width: 390, height: 2000)).height - insets.top - insets.bottom
-    }
-
-    /// Suspends, bounded, until the condition holds or the timeout does, so the task a submission runs can finish.
-    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-    }
-
-    /// Runs the main loop, bounded, until the condition holds or the timeout does.
-    private func renderUntil(
-        in host: UIHostingController<some View>,
-        timeout: TimeInterval = 2,
-        _ condition: () -> Bool
-    ) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            host.view.setNeedsLayout()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        }
-    }
-}
-
-/// A form a test can take off the screen.
-private struct Shown: View {
-    let isShown: Bool
-    let form: PayabliPayInForm
-
-    var body: some View {
-        if isShown {
-            form
-        }
-    }
-}
-
-/// Whether the sheet is presented.
-private final class SheetPresentation: ObservableObject {
-    @Published var isSheetPresented = false
-}
-
-/// The sheet's own content, kept on screen as it is while the sheet closes, told it is closing by `closing` as the
-/// presenting view tells it.
-private struct SheetBody: View {
-    let payIn: PayabliPayIn
-    @ObservedObject var presentation: SheetPresentation
-    let closing: PayInSheetClosing
-
-    var body: some View {
-        PayabliPayInSheetContent(
-            isPresented: $presentation.isSheetPresented,
-            payIn: payIn,
-            operation: .capture(PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34)
-            )),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
-            labels: PayabliPayInFormLabels(),
-            sheetConfiguration: PayabliPayInSheetConfiguration(),
-            style: nil,
-            onCompleted: { _ in },
-            onFailed: { _ in },
-            onMethodChanged: { _ in },
-            closing: closing
-        )
-    }
-}
-
-/// Notes the callbacks the forms under test made.
-private final class LeaseCallbacks {
-    var methods: [PayabliPayInMethodType] = []
-    var successes = 0
-    var failures = 0
-    var onSuccess: @MainActor () -> Void = {}
-
-    var isEmpty: Bool {
-        methods.isEmpty && successes == 0 && failures == 0
-    }
-}
-
-/// Counts the second forms a lease found.
-private final class FoundCount {
-    var times = 0
-}
-
-/// A form, by identity only.
-private final class Holder {}
-
-/// Whether the second screen is pushed.
-private final class Route: ObservableObject {
-    @Published var isPushed = false
-}
-
-/// A form on a root screen, and a screen with no form pushed over it.
-private struct Covering: View {
-    let root: PayabliPayInForm
-    @ObservedObject var route = Route()
-
-    var body: some View {
-        NavigationStack {
-            root.navigationDestination(isPresented: $route.isPushed) { Text("Covering") }
-        }
-    }
-}
-
-/// A form on a root screen and another pushed over it.
-private struct Navigation: View {
-    let root: PayabliPayInForm
-    let pushed: PayabliPayInForm
-    @ObservedObject var route = Route()
-
-    var body: some View {
-        NavigationStack {
-            root.navigationDestination(isPresented: $route.isPushed) { pushed }
-        }
     }
 }
