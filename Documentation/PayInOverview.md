@@ -92,8 +92,8 @@ The hosted SwiftUI form and sheet are recommended for integrations where the
 host app must avoid direct access to clear card data. In hosted form mode:
 
 - the SDK owns card and bank account field state
-- clear PAN is not written into host-visible `UITextField.text`
-- accessibility values do not expose sensitive values
+- every field draws what the payer types, and VoiceOver reads it out
+- nothing the payer types is written to a log or a telemetry event
 - completion callbacks return stored-method or transaction results, not raw
   card or bank data
 

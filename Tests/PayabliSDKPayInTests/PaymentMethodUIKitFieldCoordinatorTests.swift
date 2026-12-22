@@ -108,6 +108,13 @@ final class PaymentMethodUIKitFieldCoordinatorTests: XCTestCase {
             action: .type("2345"),
             after: "4111 1111 1111 1111 112|"
         ),
+        Edit(
+            name: "type a repeated digit at the limit",
+            spaced: true,
+            before: "41|11 1111 1111 1111 111",
+            action: .type("1"),
+            after: "411|1 1111 1111 1111 111"
+        ),
         Edit(name: "type mid number, no spaces", spaced: false, before: "41|11", action: .type("9"), after: "419|11"),
         Edit(name: "delete mid number, no spaces", spaced: false, before: "4123|4567", action: .backspace, after: "412|4567"),
         Edit(name: "paste with spaces, no spaces", spaced: false, before: "41|11", action: .type("2 3"), after: "4123|11")
