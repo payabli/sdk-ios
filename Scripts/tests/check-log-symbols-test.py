@@ -833,6 +833,9 @@ def generated_cases() -> list[Case]:
     cases += [refused(f"refuses {name} outside the sink", bound(name), UNIFIED) for name in UNIFIED_NAMES]
     cases += [Case(f"refuses {name} through {symbol}", named_in_c(symbol), WRITES, language="c")
               for name, symbol in SWIFT_SYMBOLS.items()]
+    # `nm` writes `<object>: <symbol>`, and a symbol may hold `: ` itself, so the refusal must name it whole.
+    cases.append(Case("refuses a symbol holding a colon and a space, named whole", named_in_c("probe: colon"),
+                      "calls _probe: colon, which", language="c"))
     return cases
 
 
@@ -1654,7 +1657,8 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path,
         prefix = f"{target_name(folder_of(case))}/{object_of(index, case)}: error:"
         own = [line for line in lines if line.startswith(prefix)]
         ok = any(case.refused in line for line in own) if case.refused else not own
-        results.append((case.label, ok, "\n".join(own) or output))
+        # A crash is shown to every case, so one with refusals of its own cannot hide it.
+        results.append((case.label, ok, output if CRASHED.search(output) else "\n".join(own) or output))
     if baseline and any(ok != baseline[label] for label, ok, _ in results):
         return results
 
@@ -2049,7 +2053,7 @@ MUTATIONS = [
     ("only a test bundle is skipped", 'r".+Tests(?:-p)?\\.build|', 'r".+Tests(?:-.)?\\.build|'),
     ("the test fixtures are skipped", '|PayabliSDKTestUtils(?:-t)?\\.build")', '")'),
     ("a symbol may hold a colon and a space", '        path, _, symbol = line.partition(": ")',
-     '        path, _, symbol = line.rpartition(": ")'),
+     '        path, _, symbol = line.partition(": ")\n        symbol = symbol.rpartition(": ")[2]'),
     ("private declarations are read", 'defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])',
      'defined = symbols(paths, ["-u"]), symbols(paths, ["-g", "-U"])'),
     ("vocabulary outside its files is refused", "    if name not in VOCABULARY:\n        problems +=",
@@ -2107,9 +2111,6 @@ def listed_types() -> tuple[bool, str]:
     return checked == tested, f"check: {sorted(checked)}\ntest: {sorted(tested)}"
 
 
-# The guarantees whose only failure is a crash: a symbol `nm` prints with a colon and a space in it, such as a string
-# literal's label, is read whole rather than stopping the check.
-CRASH_IS_THE_BREAK = frozenset({"a symbol may hold a colon and a space"})
 # A broken check that crashed or ran out of time refused nothing: every case it fails is a failure to run.
 CRASHED = re.compile(r"^Traceback \(most recent call last\):|^the check ran past \d+ seconds"
                      r"|^the check exited with status", re.MULTILINE)
@@ -2134,7 +2135,7 @@ def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> l
         if all(ok == baseline[label] for label, ok, _ in results):
             return f"{guarantee}: no case noticed"
         crash = next((output for _, _, output in results if CRASHED.search(output)), None)
-        if crash and guarantee not in CRASH_IS_THE_BREAK:
+        if crash:
             return f"{guarantee}: the broken check crashed or timed out rather than refusing a case:\n{crash}"
         return None
 
