@@ -190,7 +190,9 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         await letTheMainQueueRun(hosted)
         XCTAssertFalse(viewModel.canSubmit, cell.name)
 
-        // Read before the refused submit below, which marks the field it names.
+        // Read before the refused submit below. A refusal the form raises itself, for a required field left blank or a
+        // postal code that is not a ZIP, marks no field and puts up the failure message; the card's own refusal of a
+        // blank card postal code marks that field instead.
         let drawnMessages: [(PayabliPayInField, String?)] = [
             (.cardPostalCode, cell.method == .card ? Self.message(for: cell.cardZip) : nil),
             (.billingPostalCode, cell.billing.isShown ? Self.message(for: cell.billing.value) : nil)
@@ -203,6 +205,10 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         } catch is PayabliPayInError.InvalidInput {}
         let count = await transport.count
         XCTAssertEqual(count, 0, cell.name)
+        let formRefuses = (cell.billing.isRequired && cell.billing.value.isEmpty) || drawnMessages.contains { $0.1 != nil }
+        let marked: Set<PayabliPayInField> = !formRefuses && cell.method == .card && cell.cardZip.isEmpty ? [.cardPostalCode] : []
+        XCTAssertEqual(viewModel.rejectedFields, marked, cell.name)
+        XCTAssertEqual(viewModel.failureMessage != nil, marked.isEmpty, "\(cell.name) failure message")
 
         let unblocking = (cell.cardBlocks ? [PayabliPayInField.cardPostalCode] : [])
             + (cell.billingBlocks ? [.billingPostalCode] : [])
