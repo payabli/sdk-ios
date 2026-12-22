@@ -223,10 +223,8 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(cell.name) has no edit that moves it on")
     }
 
-    /// Lets the work the drawn form handed to the main queue run, and draws what it changed. An async test holds the
-    /// main queue between its suspensions, so a write a drawn field hands back to it, such as a stored value cut to
-    /// what the field keeps, waits until the test yields: without this a cell reads a value the form would change a
-    /// turn later.
+    /// Lets the main-queue work the drawn form handed back run, then draws again. An async test holds the main queue
+    /// until it yields, so without this a cell reads a value a drawn field would cut one turn later.
     private func letTheMainQueueRun(_ hosted: HostedPostalForm) async {
         for _ in 0 ..< 2 {
             await Task.yield()

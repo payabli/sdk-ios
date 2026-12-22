@@ -137,10 +137,8 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         }
     }
 
-    /// The card number row holds the space for "Invalid Card Number" only where its label is drawn outside the field:
-    /// there the row keeps its height while the message comes and goes, and with labels inside the fields, or its own
-    /// label hidden, the row holds no space and the message moves the field below it down. Read from where the form
-    /// lays out the field drawn next.
+    /// The card number row holds space for "Invalid Card Number" only while its label is drawn outside the field;
+    /// otherwise the message moves the next field down. Read from where the form lays out that next field.
     func testTheCardNumberRowHoldsItsMessageSpaceOnlyWhileItsLabelIsDrawnOutsideTheField() throws {
         try HostedPostalForm.turnOnAccessibility(for: self)
         let layouts: [(String, PayabliPayInLabelLayout, Set<PayabliPayInField>, holdsSpace: Bool)] = [
@@ -215,8 +213,8 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         }
     }
 
-    /// The form the drawn-element tests call registers the restore on the test it is given: a test run on its own
-    /// leaves the switch as it found it once that test ends, whether it was on or off.
+    /// `turnOnAccessibility(for:)` registers the restore on the test it is given, so the switch holds its earlier
+    /// value, on or off, once that test ends.
     func testTurningOnAccessibilityForATestPutsTheSwitchBackWhenThatTestEnds() throws {
         let accessibility = try ApplicationAccessibilitySwitch()
         let original = accessibility.isEnabled
@@ -348,10 +346,8 @@ final class HostedPostalForm {
         set(field, shows ? "1234" : "")
     }
 
-    /// Turns the app's accessibility on for one test, as an assistive technology would, so SwiftUI builds the
-    /// accessibility elements `drawnMessage(for:)` and `drawnSubmitButton` read. Test code only: the switch is a
-    /// private function of the system's accessibility library, which a simulator test has no other way to reach.
-    /// The value it held before is put back when the test ends, whether it passed or failed.
+    /// Turns app accessibility on for one test, so SwiftUI builds the elements the drawn reads need. Test code only:
+    /// the switch is a private system function with no public way in, and its earlier value is put back at test end.
     ///
     /// - Parameter test: the test that reads the drawn elements.
     /// - Throws: `XCTSkip` when the library or either function is missing from this system.
