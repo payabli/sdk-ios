@@ -78,7 +78,8 @@ final class ChargeLogContentTests: XCTestCase {
         XCTAssertFalse(sink.lines.contains { $0.contains("[REDACTED]") }, "\(sink.lines)")
     }
 
-    /// The opening request sends the fee unrounded, so the charge record writes it as sent: 0.499, never 0.5.
+    /// The opening request sends the fee unrounded, so the charge record writes it as sent, to six places: 0.499,
+    /// never 0.5.
     func testTheServiceFeeIsLoggedAsTheOpeningRequestSendsIt() async throws {
         let sink = LogLineSink()
         let ttp = try await makeReadyTTP(logging: sink)
@@ -112,14 +113,6 @@ final class ChargeLogContentTests: XCTestCase {
         _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 12.5, serviceFee: 0.499, currency: .usd))
 
         assertLineLogged("[charge] → amount=12.5 serviceFee=0.499 currency=USD", in: sink)
-    }
-
-    /// Other fees a `Double` cannot hold exactly, each written as its own digits once rounded for the record.
-    func testFeesMadeFromADoubleAreWrittenAsTheirOwnDigits() {
-        for (fee, written) in [(Decimal(0.07), "0.07"), (Decimal(0.57), "0.57"), (Decimal(3.133), "3.133")] {
-            let record: PayabliLogMessage = "serviceFee=\(fee.roundedForRecord)"
-            XCTAssertEqual(record.rendered, "serviceFee=\(written)")
-        }
     }
 
     func testTheReadersChargeLineBeforeTheReaderIsConfiguredNamesNoCurrency() {

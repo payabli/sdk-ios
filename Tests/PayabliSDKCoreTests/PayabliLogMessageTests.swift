@@ -17,6 +17,20 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertTrue(PayabliLogMessage.StringInterpolation.StringLiteralType.self == StaticString.self)
     }
 
+    /// A `Decimal` made from a `Double` carries binary digits (0.07 is 0.07000000000000001024), so a record writes every
+    /// amount at six places and the digit check does not redact it.
+    func testAnAmountMadeFromADoubleIsWrittenAtSixPlaces() {
+        let cases: [(Decimal, String)] = [
+            (Decimal(0.499), "0.499"), (Decimal(0.07), "0.07"), (Decimal(0.57), "0.57"), (Decimal(3.133), "3.133"),
+            (Decimal(string: "0.1234564")!, "0.123456"), (Decimal(string: "0.1234565")!, "0.123457"),
+            (Decimal(string: "-0.0000005")!, "-0.000001"), (12, "12")
+        ]
+        for (amount, written) in cases {
+            let message: PayabliLogMessage = "amount=\(amount)"
+            XCTAssertEqual(message.rendered, "amount=\(written)")
+        }
+    }
+
     func testJoinedMessagesKeepBothTexts() {
         let message: PayabliLogMessage = "count=\(2)" + " state=\(SdkState.reinitializeRequired)"
 
@@ -162,7 +176,7 @@ final class PayabliLogMessageTests: XCTestCase {
             ("Int", "pan=\(4_111_111_111_117_384)", "4111111111117384", "[REDACTED]"),
             ("negative Int", "pan=\(-4_111_111_111_112_951)", "4111111111112951", "[REDACTED]"),
             ("Int?", "pan=\(optionalPan)", "4111111111113068", "[REDACTED]"),
-            ("Decimal fraction", "a=\(Decimal(string: "0.411111115823")!)", "411111115823", "[REDACTED]"),
+            ("Decimal", "a=\(Decimal(string: "4111111111115823")!)", "4111111111115823", "[REDACTED]"),
             ("dashes", "id=\(LeakingLoggable("4111-1111-1111-6290"))", "4111-1111-1111-6290", "[REDACTED]"),
             ("underscores", "id=\(LeakingLoggable("4111_1111_1111_7012"))", "4111_1111_1111_7012", "[REDACTED]"),
             ("dots", "id=\(LeakingLoggable("4111.1111.1111.7135"))", "4111.1111.1111.7135", "[REDACTED]"),

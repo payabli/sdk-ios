@@ -157,9 +157,13 @@ package struct PayabliLogMessage: ExpressibleByStringInterpolation, Sendable, Eq
             unchecked += String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), value)
         }
 
-        /// - Parameter value: an amount as the SDK holds it.
+        /// - Parameter value: an amount as the SDK holds it, written at six places, rounding half away from zero: one
+        ///   made from a `Double` carries binary digits past them, enough to fill the 12-digit check.
         package mutating func appendInterpolation(_ value: Decimal) {
-            unchecked += "\(value)"
+            var given = value
+            var rounded = Decimal()
+            NSDecimalRound(&rounded, &given, 6, .plain)
+            unchecked += "\(rounded)"
         }
 
         /// - Parameter value: a flag.
