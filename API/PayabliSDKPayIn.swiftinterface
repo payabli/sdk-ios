@@ -708,6 +708,11 @@ extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Check : Sw
     get
   }
 }
+extension PayabliSDKPayIn::PayabliPayInStoredMethod : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
 extension PayabliSDKPayIn::PayabliPayInStoreRequest : Swift::CustomStringConvertible {
   public var description: Swift::String {
     get

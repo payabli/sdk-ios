@@ -94,6 +94,13 @@ extension PayabliPayInPaymentMethod.Check: CustomStringConvertible {
     }
 }
 
+extension PayabliPayInStoredMethod: CustomStringConvertible {
+    /// The type alone: its identifiers can charge the method again.
+    public var description: String {
+        "PayabliPayInStoredMethod"
+    }
+}
+
 extension PayabliPayInStoreRequest: CustomStringConvertible {
     /// The store request, carrying its instrument's kind and nothing else.
     public var description: String {

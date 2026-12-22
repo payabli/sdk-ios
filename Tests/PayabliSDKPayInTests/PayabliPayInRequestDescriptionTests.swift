@@ -150,6 +150,24 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
         }
     }
 
+    func testDescribingAStoredMethodExposesNoIdentifier() {
+        let stored = PayabliPayInStoredMethod(
+            storedMethodId: Self.storedMethodId,
+            method: .card,
+            methodReferenceId: "ref_8822",
+            customerId: 554_433
+        )
+        let holders: [Any] = [stored, PayabliPayInResult(storedPaymentMethod: stored), PayabliPayInFormSuccess.method(stored)]
+
+        for holder in holders {
+            for rendered in [String(describing: holder), String(reflecting: holder)] {
+                for value in [Self.storedMethodId, "ref_8822", "554433"] {
+                    XCTAssertFalse(rendered.contains(value), "\(type(of: holder)) prints an identifier")
+                }
+            }
+        }
+    }
+
     func testDescribingTheOptionsExposesNoPayerValues() {
         for value in Self.payerValues {
             XCTAssertFalse(
