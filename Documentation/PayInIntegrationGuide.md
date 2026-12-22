@@ -47,7 +47,7 @@ access-token provider model as token storage.
 
 ## 3. Choose Hosted UI Or Direct API
 
-Use hosted UI when the app must avoid clear PAN access:
+Use hosted UI when the app should not collect card or bank details itself:
 
 ```swift
 PayabliPayInForm(

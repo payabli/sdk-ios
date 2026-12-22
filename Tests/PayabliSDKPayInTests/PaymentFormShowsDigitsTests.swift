@@ -119,6 +119,12 @@ final class PaymentFormShowsDigitsTests: PayInFormLeaseTestCase {
                     XCTAssertFalse("\(event)".contains(value), "\(event.event) carries a typed value")
                 }
             }
+            for event in sent {
+                // A duration can be any number of milliseconds, the security code's digits included.
+                for (key, value) in event.properties where key != TelemetryProperty.durationMs.rawValue {
+                    XCTAssertFalse(carriesSecurityCode(value), "\(event.event) carries the security code in \(key)")
+                }
+            }
         }
 
         PayabliLogger(category: .core).error("typed values are looked for in the records up to this one")
@@ -133,10 +139,16 @@ final class PaymentFormShowsDigitsTests: PayInFormLeaseTestCase {
         for value in typedValues(Self.card + Self.bank) {
             XCTAssertFalse(records.contains { $0.contains(value) }, "a log record carries a typed value")
         }
+        XCTAssertFalse(records.contains(where: carriesSecurityCode), "a log record carries the security code")
+    }
+
+    /// Whether `text` holds the typed security code on its own, not as part of a longer number or an identifier.
+    private func carriesSecurityCode(_ text: String) -> Bool {
+        text.range(of: "(?<![0-9A-Za-z])987(?![0-9A-Za-z])", options: .regularExpression) != nil
     }
 
     private func typedValues(_ entries: [Entry]) -> Set<String> {
-        // The security code is three digits, short enough to turn up inside a timestamp or an identifier.
+        // The security code is short enough to turn up inside a timestamp or an identifier: `carriesSecurityCode`.
         let entries = (entries + Self.customer).filter { $0.field != .cardSecurityCode }
         return Set(entries.flatMap { [$0.typed, $0.drawn] })
     }

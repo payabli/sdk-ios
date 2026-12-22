@@ -111,6 +111,7 @@ _objc_msgSend$addTarget:action:forControlEvents:
 _objc_msgSend$allHeaderFields
 _objc_msgSend$attestKey:clientDataHash:completionHandler:
 _objc_msgSend$beginBackgroundTaskWithName:expirationHandler:
+_objc_msgSend$beginningOfDocument
 _objc_msgSend$boolValue
 _objc_msgSend$bottomAnchor
 _objc_msgSend$bundleForClass:
@@ -134,8 +135,10 @@ _objc_msgSend$domain
 _objc_msgSend$doubleValue
 _objc_msgSend$editingChanged:
 _objc_msgSend$effectWithStyle:
+_objc_msgSend$end
 _objc_msgSend$endBackgroundTask:
 _objc_msgSend$endEditing
+_objc_msgSend$endOfDocument
 _objc_msgSend$environment
 _objc_msgSend$ephemeralSessionConfiguration
 _objc_msgSend$finishTasksAndInvalidate
@@ -159,6 +162,7 @@ _objc_msgSend$initWithString:attributes:
 _objc_msgSend$initWithURL:
 _objc_msgSend$inputAccessoryView
 _objc_msgSend$integerValue
+_objc_msgSend$isEmpty
 _objc_msgSend$isFirstResponder
 _objc_msgSend$isSupported
 _objc_msgSend$labelColor
@@ -171,6 +175,7 @@ _objc_msgSend$mainRunLoop
 _objc_msgSend$operatingSystemVersion
 _objc_msgSend$performInModes:block:
 _objc_msgSend$placeholderTextColor
+_objc_msgSend$positionFromPosition:offset:
 _objc_msgSend$preferredFontForTextStyle:
 _objc_msgSend$processInfo
 _objc_msgSend$removeObserver:
@@ -180,6 +185,7 @@ _objc_msgSend$scaledFontForFont:
 _objc_msgSend$scanHexLongLong:
 _objc_msgSend$secondaryLabelColor
 _objc_msgSend$secondarySystemBackgroundColor
+_objc_msgSend$selectedTextRange
 _objc_msgSend$separatorColor
 _objc_msgSend$sessionWithConfiguration:
 _objc_msgSend$setAccessibilityHint:
@@ -210,6 +216,7 @@ _objc_msgSend$setMinimumFractionDigits:
 _objc_msgSend$setNumberStyle:
 _objc_msgSend$setRoundingMode:
 _objc_msgSend$setSecureTextEntry:
+_objc_msgSend$setSelectedTextRange:
 _objc_msgSend$setSpellCheckingType:
 _objc_msgSend$setText:
 _objc_msgSend$setTextColor:
@@ -232,6 +239,8 @@ _objc_msgSend$systemImageNamed:
 _objc_msgSend$systemVersion
 _objc_msgSend$tertiarySystemBackgroundColor
 _objc_msgSend$text
+_objc_msgSend$textInRange:
+_objc_msgSend$textRangeFromPosition:toPosition:
 _objc_msgSend$topAnchor
 _objc_msgSend$trailingAnchor
 _objc_msgSend$unlock
