@@ -295,7 +295,8 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
                parent.sanitize(proposedText) == parent.sanitize(currentText)
             {
                 // Only a character the field inserted was deleted, and it would come straight back, so the digit next
-                // to it goes instead. UIKit selects the character first when deleting forward, not for a backspace.
+                // to it goes instead. UIKit selects the character first when deleting forward, not for a backspace, so
+                // deleting a space the payer selected also counts as forward.
                 let deletesForward = textField.selectedTextRange?.isEmpty == false
                 if deletesForward, textRange.upperBound < currentText.endIndex {
                     editedRange = textRange.lowerBound ..< currentText.index(after: textRange.upperBound)
