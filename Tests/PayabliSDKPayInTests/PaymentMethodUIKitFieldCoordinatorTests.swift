@@ -73,6 +73,7 @@ final class PaymentMethodUIKitFieldCoordinatorTests: XCTestCase {
     private enum EditAction {
         case type(String)
         case backspace
+        case forwardDelete
     }
 
     /// One edit: what the field holds with `|` at the cursor or around the selection, what the payer does, and what
@@ -97,7 +98,10 @@ final class PaymentMethodUIKitFieldCoordinatorTests: XCTestCase {
         Edit(name: "delete mid group", spaced: true, before: "4123| 4567", action: .backspace, after: "412|4 567"),
         Edit(name: "delete after a space", spaced: true, before: "4123 |4567", action: .backspace, after: "412|4 567"),
         Edit(name: "delete a selection", spaced: true, before: "41|23 45|67", action: .backspace, after: "41|67"),
-        Edit(name: "delete a selected space", spaced: true, before: "4123| |4567", action: .backspace, after: "412|4 567"),
+        Edit(name: "delete a selected space", spaced: true, before: "4123| |4567", action: .backspace, after: "4123| 567"),
+        Edit(name: "delete forward at a space", spaced: true, before: "4123| 4567", action: .forwardDelete, after: "4123| 567"),
+        Edit(name: "delete forward mid group", spaced: true, before: "41|23 4567", action: .forwardDelete, after: "41|34 567"),
+        Edit(name: "delete forward to the last digit", spaced: true, before: "4123| 4", action: .forwardDelete, after: "4123|"),
         Edit(name: "paste a spaced number", spaced: true, before: "|", action: .type("4111-1111 2222"), after: "4111 1111 2222|"),
         Edit(name: "paste mid number", spaced: true, before: "41|11", action: .type("23 45"), after: "4123 45|11"),
         Edit(name: "paste over a selection", spaced: true, before: "4|111| 2222", action: .type("56"), after: "456|2 222"),
@@ -160,6 +164,8 @@ final class PaymentMethodUIKitFieldCoordinatorTests: XCTestCase {
                 UIKitTyping.type(string, into: textField)
             case .backspace:
                 UIKitTyping.backspace(in: textField)
+            case .forwardDelete:
+                UIKitTyping.forwardDelete(in: textField)
             }
 
             let cursor = UIKitTyping.selection(in: textField)

@@ -291,11 +291,17 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
 
             var editedRange = textRange
             var proposedText = currentText.replacingCharacters(in: editedRange, with: string)
-            if string.isEmpty, currentText[textRange].count == 1, textRange.lowerBound > currentText.startIndex,
+            if string.isEmpty, currentText[textRange].count == 1,
                parent.sanitize(proposedText) == parent.sanitize(currentText)
             {
-                // Only a character the field inserted was deleted, and it would come straight back.
-                editedRange = currentText.index(before: textRange.lowerBound) ..< textRange.upperBound
+                // Only a character the field inserted was deleted, and it would come straight back, so the digit next
+                // to it goes instead. UIKit selects the character first when deleting forward, not for a backspace.
+                let deletesForward = textField.selectedTextRange?.isEmpty == false
+                if deletesForward, textRange.upperBound < currentText.endIndex {
+                    editedRange = textRange.lowerBound ..< currentText.index(after: textRange.upperBound)
+                } else if !deletesForward, textRange.lowerBound > currentText.startIndex {
+                    editedRange = currentText.index(before: textRange.lowerBound) ..< textRange.upperBound
+                }
                 proposedText = currentText.replacingCharacters(in: editedRange, with: string)
             }
 

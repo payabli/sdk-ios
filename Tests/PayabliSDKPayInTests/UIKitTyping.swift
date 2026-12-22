@@ -19,6 +19,18 @@ enum UIKitTyping {
         edit(range, with: "", in: textField)
     }
 
+    /// Deletes the selection, or the character after the cursor. UIKit selects that character before it asks the
+    /// delegate; for a backspace it leaves the cursor as it is.
+    static func forwardDelete(in textField: UITextField) {
+        var range = selection(in: textField)
+        if range.length == 0 {
+            guard range.location < (textField.text ?? "").utf16.count else { return }
+            range = NSRange(location: range.location, length: 1)
+            select(range, in: textField)
+        }
+        edit(range, with: "", in: textField)
+    }
+
     static func select(_ range: NSRange, in textField: UITextField) {
         guard let start = textField.position(from: textField.beginningOfDocument, offset: range.location),
               let end = textField.position(from: start, offset: range.length)
