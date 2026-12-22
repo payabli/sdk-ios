@@ -183,17 +183,22 @@ final class FormCustomizationLiveUITests: XCTestCase {
             ("cardSecurityCode", "999"),
             ("cardPostalCode", "22039")
         ]
+        let numberPadFields = ["cardNumber", "cardSecurityCode"]
         for (field, text) in entries {
             let identifier = "payabli.payIn.field.\(field)"
             let box = app.textFields[identifier]
             XCTAssertTrue(box.waitForExistence(timeout: 10), "the form has no \(field) box")
             box.tap()
-            box.typeText(text)
-            // The bar over a number pad can cover the next box, which then never takes the tap.
-            let keyboardDone = app.buttons["payabli.payIn.control.keyboardDone"]
-            if keyboardDone.exists {
-                keyboardDone.tap()
+            guard numberPadFields.contains(field) else {
+                box.typeText(text)
+                continue
             }
+            // `typeText` drops the pad for a moment and brings it back, which moves Done away from the tap aimed at it.
+            for digit in text {
+                app.keyboards.keys[String(digit)].tap()
+            }
+            // The bar over the pad can cover the next box, which then never takes the tap.
+            app.buttons["payabli.payIn.control.keyboardDone"].tap()
         }
 
         // The wheel opens on the current month, which is still a valid expiry, so accepting it is the whole choice.
