@@ -314,7 +314,9 @@ final class HostedPostalForm {
         field == .cardPostalCode ? viewModel.cardZip : viewModel.billingZip
     }
 
-    /// Writes past the filter, as autofill or a host's own value could.
+    /// Writes the stored value past the filter, which no production path does: the form writes a postal code only
+    /// through the filter, or clears it. A test uses it to put a value in place without typing it, and the drawn
+    /// field then filters it as it would anything else.
     func set(_ field: PayabliPayInField, _ value: String) {
         if field == .cardPostalCode {
             viewModel.cardZipStorage = value

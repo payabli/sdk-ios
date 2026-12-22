@@ -140,11 +140,13 @@ final class PaymentFormPostalCodeTests: XCTestCase {
     }
 
     /// A blocked cell read from the hosted form: the message drawn under each postal code field, the drawn submit
-    /// button, and an edit typed into the drawn field that turns that button on.
+    /// button, and an edit typed into the drawn field that turns that button on. A billing postal code stored at six
+    /// digits is not a state the drawn form rests in, since the drawn field cuts it to five, so it is read on its own.
     func testEachBlockedPostalCodeCellIsDrawnBlockedAndHasAnEditThatMovesItOn() async throws {
         try HostedPostalForm.turnOnAccessibility(for: self)
-        try checkServiceMarkedZipEditedToFourDigits()
-        for cell in Cell.all where !cell.isSendable {
+        await checkServiceMarkedZipEditedToFourDigits()
+        await checkSixStoredDigitsAreCutToFiveByTheDrawnField()
+        for cell in Cell.all where !cell.isSendable && cell.billing != .optionalStoredSix {
             try await checkDrawn(cell)
         }
     }
@@ -185,6 +187,7 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         defer { hosted.close() }
         hosted.render { hosted.textField(cell.method == .card ? .cardholderName : .accountHolder) != nil }
         fill(viewModel, for: cell)
+        await letTheMainQueueRun(hosted)
         XCTAssertFalse(viewModel.canSubmit, cell.name)
 
         // Read before the refused submit below, which marks the field it names.
@@ -209,8 +212,21 @@ final class PaymentFormPostalCodeTests: XCTestCase {
             XCTAssertTrue(textField?.isEnabled ?? false, "\(cell.name) draws \(field.rawValue) disabled")
             hosted.type("12345", into: field)
         }
+        await letTheMainQueueRun(hosted)
         hosted.render { hosted.drawnSubmitIsEnabled == true }
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(cell.name) has no edit that moves it on")
+    }
+
+    /// Lets the work the drawn form handed to the main queue run, and draws what it changed. An async test holds the
+    /// main queue between its suspensions, so a write a drawn field hands back to it, such as a stored value cut to
+    /// what the field keeps, waits until the test yields: without this a cell reads a value the form would change a
+    /// turn later.
+    private func letTheMainQueueRun(_ hosted: HostedPostalForm) async {
+        for _ in 0 ..< 2 {
+            await Task.yield()
+            hosted.host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        }
     }
 
     /// Reads a blocked cell from the hosted form: the message drawn under each postal code field, and the submit button
@@ -233,7 +249,7 @@ final class PaymentFormPostalCodeTests: XCTestCase {
 
     /// A postal code the service marked, edited by the payer to four digits, draws "Enter 5 digits" and keeps submit
     /// off; a fifth digit typed clears both.
-    private func checkServiceMarkedZipEditedToFourDigits() throws {
+    private func checkServiceMarkedZipEditedToFourDigits() async {
         let name = "service-marked ZIP edited to 4 digits"
         let viewModel = form(on: SendCountTransport())
         let hosted = HostedPostalForm(viewModel: viewModel)
@@ -242,19 +258,41 @@ final class PaymentFormPostalCodeTests: XCTestCase {
         fillCard(viewModel)
         viewModel.cardZip = "33139"
         viewModel.rejectedFields = [.cardPostalCode]
+        await letTheMainQueueRun(hosted)
         hosted.render { hosted.textField(.cardPostalCode)?.text?.count == 5 && hosted.drawnSubmitIsEnabled == false }
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, name)
 
         XCTAssertTrue(hosted.type("", into: .cardPostalCode, replacing: NSRange(location: 4, length: 1)), name)
+        await letTheMainQueueRun(hosted)
         hosted.render { hosted.drawnMessage(for: .cardPostalCode) == "Enter 5 digits" }
         XCTAssertEqual(viewModel.cardZip, "3313", name)
         XCTAssertEqual(hosted.drawnMessage(for: .cardPostalCode), "Enter 5 digits", name)
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, false, name)
 
         hosted.type("0", into: .cardPostalCode, replacing: NSRange(location: 4, length: 0))
+        await letTheMainQueueRun(hosted)
         hosted.render { hosted.drawnSubmitIsEnabled == true && hosted.drawnMessage(for: .cardPostalCode) == nil }
         XCTAssertNil(hosted.drawnMessage(for: .cardPostalCode), name)
         XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
+    }
+
+    /// A billing postal code stored at six digits, which only a test writes, is cut to five by the drawn field once the
+    /// main queue runs: the message goes and the submit button turns on.
+    private func checkSixStoredDigitsAreCutToFiveByTheDrawnField() async {
+        let name = "billing postal code stored at 6 digits"
+        let viewModel = form(on: SendCountTransport(), showingBillingZip: true)
+        let hosted = HostedPostalForm(viewModel: viewModel)
+        defer { hosted.close() }
+        hosted.render { hosted.textField(.billingPostalCode) != nil }
+        fillCard(viewModel)
+        viewModel.cardZip = "12345"
+        viewModel.billingZipStorage = "123456"
+
+        await letTheMainQueueRun(hosted)
+        hosted.render { hosted.drawnSubmitIsEnabled == true && hosted.drawnMessage(for: .billingPostalCode) == nil }
+        XCTAssertEqual(viewModel.billingZip, "12345", name)
+        XCTAssertNil(hosted.drawnMessage(for: .billingPostalCode), name)
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, name)
     }
 
     /// The message a shown postal code field draws for a value.
