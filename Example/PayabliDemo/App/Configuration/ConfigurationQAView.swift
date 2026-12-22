@@ -215,8 +215,6 @@ struct ConfigurationQAView: View {
                 label: "Formatting",
                 value: "card spaces "
                     + (PayInSharedConfiguration.formatting.insertsCardNumberSpaces ? "on" : "off")
-                    + ", account number masking "
-                    + (PayInSharedConfiguration.formatting.masksAccountNumber ? "on" : "off")
             )
 
             Toggle("Show Simple Capture", isOn: $showsSimpleCapture)

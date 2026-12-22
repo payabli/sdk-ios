@@ -15,7 +15,6 @@ final class PayInFormCustomizationTests: XCTestCase {
         XCTAssertEqual(preset.startOn, .card)
         XCTAssertFalse(preset.showsCustomerSection)
         XCTAssertTrue(preset.groupsCardNumber)
-        XCTAssertTrue(preset.masksAccountNumber)
         XCTAssertFalse(preset.labelsInsideFields)
         XCTAssertFalse(preset.hidesLabels)
         XCTAssertFalse(preset.usesCustomWording)
@@ -120,7 +119,6 @@ final class PayInFormCustomizationTests: XCTestCase {
         customization.labelsInsideFields = true
         customization.dashesExpiry = true
         customization.groupsCardNumber = false
-        customization.masksAccountNumber = false
         customization.cardBrandIconPlacement = .hidden
         customization.failureMessagePlacement = .aboveSubmitButton
         customization.inputSizing = .large
@@ -131,7 +129,6 @@ final class PayInFormCustomizationTests: XCTestCase {
         XCTAssertEqual(configuration.labelLayout, .placeholder)
         XCTAssertEqual(configuration.formatting.expirationSeparator, "-")
         XCTAssertFalse(configuration.formatting.insertsCardNumberSpaces)
-        XCTAssertFalse(configuration.formatting.masksAccountNumber)
         XCTAssertEqual(configuration.cardBrandIconPlacement, .hidden)
         XCTAssertEqual(configuration.failureMessagePlacement, .aboveSubmitButton)
         XCTAssertEqual(configuration.inputSizing.size(for: .routingNumber).height, 60)

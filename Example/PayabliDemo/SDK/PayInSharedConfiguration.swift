@@ -38,8 +38,7 @@ enum PayInSharedConfiguration {
     static let cardBrandIconPlacement: PayabliPayInCardBrandIconPlacement = .trailing
 
     static let formatting = PayabliPayInFormatting(
-        insertsCardNumberSpaces: true,
-        masksAccountNumber: true
+        insertsCardNumberSpaces: true
     )
 
     static let inputSizing = PayabliPayInInputSizing(

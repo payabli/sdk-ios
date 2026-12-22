@@ -455,11 +455,7 @@ public struct PayabliPayInForm: View {
         case .routingNumber:
             textField(field, text: achRoutingBinding, sanitize: viewModel.limitRoutingNumber)
         case .accountNumber:
-            if configuration.formatting.masksAccountNumber {
-                secureField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
-            } else {
-                textField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
-            }
+            secureField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
         case .accountType:
             pickerField(field, selection: $viewModel.accountType, values: PayabliPayInAccountType.allCases)
         case .accountHolderType:

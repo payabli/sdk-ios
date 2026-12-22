@@ -70,7 +70,6 @@ struct PayInFormCustomization: Hashable {
     var requiresCustomerNumber = false
     var groupsCardNumber = true
     var dashesExpiry = false
-    var masksAccountNumber = true
     var fixesHolderType = false
     var cardBrandIconPlacement: PayabliPayInCardBrandIconPlacement = .trailing
     var failureMessagePlacement: PayabliPayInFailureMessagePlacement = .aboveSubmitButton
@@ -135,8 +134,7 @@ struct PayInFormCustomization: Hashable {
             showsFieldLabels: !hidesLabels,
             formatting: PayabliPayInFormatting(
                 insertsCardNumberSpaces: groupsCardNumber,
-                expirationSeparator: dashesExpiry ? "-" : "/",
-                masksAccountNumber: masksAccountNumber
+                expirationSeparator: dashesExpiry ? "-" : "/"
             ),
             inputSizing: sdkInputSizing,
             cardBrandIconPlacement: cardBrandIconPlacement,

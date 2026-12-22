@@ -382,7 +382,7 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedACHFormRendersPlaceholderSectionsAndUnmaskedAccount() throws {
+    func testHostedACHFormRendersPlaceholderSections() throws {
         let component = flowOnSession(
             token: "access-token",
             entryPoint: "entry",
@@ -408,7 +408,6 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
                     )
                 ],
                 labelLayout: .placeholder,
-                formatting: PayabliPayInFormatting(masksAccountNumber: false),
                 requiredFields: [.firstName, .lastName, .billingEmail]
             ),
             labels: PayabliPayInFormLabels(
@@ -424,10 +423,9 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
 
         PayInUIKitHostingSupport.waitForRenderedSubviews(in: host.view)
         let textFields = host.view.payabliCoverageAllSubviews.compactMap { $0 as? UITextField }
-        let accountField = try XCTUnwrap(textFields.first { $0.accessibilityLabel == "Account number" })
         let holderField = try XCTUnwrap(textFields.first { $0.accessibilityLabel == "Account holder" })
 
-        XCTAssertFalse(accountField.isSecureTextEntry)
+        XCTAssertTrue(textFields.contains { $0.accessibilityLabel == "Account number" })
         XCTAssertEqual(holderField.attributedPlaceholder?.string, "Account holder")
     }
 

@@ -62,8 +62,7 @@ private extension PayabliPayInFormatting {
     var payabliViewModelSignature: String {
         payabliFramedSignature([
             "spaces:\(insertsCardNumberSpaces)",
-            "separator:\(expirationSeparator)",
-            "masksACH:\(masksAccountNumber)"
+            "separator:\(expirationSeparator)"
         ])
     }
 }

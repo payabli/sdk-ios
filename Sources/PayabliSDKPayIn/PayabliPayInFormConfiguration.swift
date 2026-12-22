@@ -54,16 +54,13 @@ public enum PayabliPayInFailureMessagePlacement: Sendable, Equatable {
 public struct PayabliPayInFormatting: Sendable {
     public let insertsCardNumberSpaces: Bool
     public let expirationSeparator: String
-    public let masksAccountNumber: Bool
 
     public init(
         insertsCardNumberSpaces: Bool = true,
-        expirationSeparator: String = "/",
-        masksAccountNumber: Bool = true
+        expirationSeparator: String = "/"
     ) {
         self.insertsCardNumberSpaces = insertsCardNumberSpaces
         self.expirationSeparator = expirationSeparator.isEmpty ? "/" : expirationSeparator
-        self.masksAccountNumber = masksAccountNumber
     }
 }
 
