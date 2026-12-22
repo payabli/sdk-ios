@@ -379,7 +379,7 @@ final class PayabliLogMessageTests: XCTestCase {
         XCTAssertEqual(PayabliLogMessage("w\(123_456_789.5)s").rendered, "w123456789.500s")
     }
 
-    /// A Decimal is written with its significant digits, so its digits are counted as written.
+    /// A Decimal is written at six places with its significant digits, so its digits are counted as written.
     func testADecimalIsCheckedAsWritten() throws {
         let rows: [(text: String, rendered: String)] = [
             ("1000000000.00", "v=1000000000"), ("999999999.99", "v=999999999.99"), ("1000000000.01", "v=[REDACTED]")

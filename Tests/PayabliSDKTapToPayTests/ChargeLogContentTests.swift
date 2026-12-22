@@ -78,9 +78,9 @@ final class ChargeLogContentTests: XCTestCase {
         XCTAssertFalse(sink.lines.contains { $0.contains("[REDACTED]") }, "\(sink.lines)")
     }
 
-    /// The opening request sends the fee unrounded, so the charge record writes it as sent, to six places: 0.499,
-    /// never 0.5.
-    func testTheServiceFeeIsLoggedAsTheOpeningRequestSendsIt() async throws {
+    /// The opening request sends the fee unrounded, and the charge record writes it at six places, not two: a fee of
+    /// 0.499 is sent and written 0.499, not 0.5.
+    func testTheServiceFeeIsNotRoundedToCents() async throws {
         let sink = LogLineSink()
         let ttp = try await makeReadyTTP(logging: sink)
         let opening = SentBodies()
