@@ -65,6 +65,8 @@ final class PaymentMethodAccessibilityTests: XCTestCase {
         )
         XCTAssertEqual(PayabliPayInAccessibility.submitHint(canSubmit: true, hasMarkedField: false, showsFieldMessage: false), "")
         XCTAssertEqual(PayabliPayInAccessibility.submitHint(canSubmit: true, hasMarkedField: true, showsFieldMessage: false), "")
+        XCTAssertEqual(PayabliPayInAccessibility.submitHint(canSubmit: true, hasMarkedField: false, showsFieldMessage: true), "")
+        XCTAssertEqual(PayabliPayInAccessibility.submitHint(canSubmit: true, hasMarkedField: true, showsFieldMessage: true), "")
         XCTAssertEqual(
             PayabliPayInAccessibility.errorAnnouncement(for: "Unable to save"),
             "Error: Unable to save"
