@@ -349,13 +349,14 @@ final class TokenStorageClientCoverageTests: XCTestCase {
     func testABlankIdentifierIsNoIdentifier() async throws {
         for blank in ["", "  ", #"\n\t"#] {
             let body = #"{"responseText":"Success","isSuccess":true,"responseData":{"referenceId":"\#(blank)","resultCode":1}}"#
-            let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: body))
+            let transport = CoverageMockTransport(statusCode: 201, responseBody: body)
+            let client = PayInPaymentFlowTokenStorageClient(transport: transport)
             do {
                 _ = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
                 XCTFail("\(body) was reported as stored")
             } catch let error as PayabliPayInError.Undecodable {
                 XCTAssertEqual(error.reason, "The response could not be read.", body)
-                XCTAssertEqual(error.httpStatus, 200, body)
+                XCTAssertEqual(error.httpStatus, 201, body)
             } catch {
                 XCTFail("\(body): wrong error \(type(of: error))")
             }

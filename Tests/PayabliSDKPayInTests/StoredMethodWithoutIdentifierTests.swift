@@ -12,8 +12,9 @@ final class StoredMethodWithoutIdentifierTests: XCTestCase {
             key: "k1"
         )
 
-        _ = await PayInFixture.failure { _ = try await flow.storeMethod(Self.request) }
+        let failure = await PayInFixture.failure { _ = try await flow.storeMethod(Self.request) }
 
+        XCTAssertTrue(failure is PayabliPayInError.Undecodable, "\(type(of: failure))")
         XCTAssertNil(flow.lastStoredPaymentMethod)
     }
 
