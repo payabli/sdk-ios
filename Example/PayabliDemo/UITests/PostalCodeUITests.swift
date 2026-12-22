@@ -52,12 +52,23 @@ final class PostalCodeUITests: XCTestCase {
         XCTAssertTrue(message.waitForExistence(timeout: 5), "four digits in \(field) show no message")
         let submit = app.buttons["Pay"]
         XCTAssertTrue(submit.waitForExistence(timeout: 5), "no Pay button")
-        XCTAssertFalse(submit.isEnabled, "four digits in \(field) leave the submit button enabled")
+        XCTAssertTrue(wait(for: submit, isEnabled: false), "four digits in \(field) leave the submit button enabled")
 
         postalCode.typeText("5")
 
         XCTAssertTrue(message.waitForNonExistence(timeout: 5), "five digits in \(field) leave the message shown")
-        XCTAssertTrue(submit.isEnabled, "five digits in \(field) leave the submit button disabled")
+        XCTAssertTrue(wait(for: submit, isEnabled: true), "five digits in \(field) leave the submit button disabled")
+    }
+
+    /// Waits for a button to be drawn on or off, since the button redraws a moment after the field it follows.
+    ///
+    /// - Parameter button: the button read.
+    /// - Parameter isEnabled: whether it is waited on to take a tap.
+    /// - Returns: whether it was drawn so within five seconds.
+    private func wait(for button: XCUIElement, isEnabled: Bool) -> Bool {
+        let predicate = NSPredicate(format: "isEnabled == %@", NSNumber(value: isEnabled))
+        let drawn = XCTNSPredicateExpectation(predicate: predicate, object: button)
+        return XCTWaiter().wait(for: [drawn], timeout: 5) == .completed
     }
 
     private func fillEverythingButThePostalCode() {
