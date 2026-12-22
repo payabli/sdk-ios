@@ -14,16 +14,16 @@ final class PaymentMethodAccessibilityTests: XCTestCase {
 
     func testAccessibilityTextFieldValuesDoNotRepeatEmptyPlaceholders() {
         XCTAssertEqual(
-            PayabliPayInAccessibility.textFieldValue(text: "", isSecure: false),
+            PayabliPayInAccessibility.textFieldValue(text: ""),
             "Empty"
         )
         XCTAssertEqual(
-            PayabliPayInAccessibility.textFieldValue(text: "Card number", isSecure: false),
+            PayabliPayInAccessibility.textFieldValue(text: "Card number"),
             "Card number"
         )
         XCTAssertEqual(
-            PayabliPayInAccessibility.textFieldValue(text: "123", isSecure: true),
-            "Entered"
+            PayabliPayInAccessibility.textFieldValue(text: "123"),
+            "123"
         )
     }
 
@@ -185,7 +185,7 @@ final class PaymentMethodAccessibilityTests: XCTestCase {
             PayabliPayInAccessibility.fieldIdentifier(.cardNumber)
         )
         XCTAssertEqual(cvvField?.accessibilityValue, "Empty")
-        XCTAssertTrue(cvvField?.isSecureTextEntry == true)
+        XCTAssertEqual(cvvField?.isSecureTextEntry, false)
     }
 }
 

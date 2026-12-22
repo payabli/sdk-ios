@@ -273,13 +273,12 @@ final class QAWalkthroughUITests: XCTestCase {
         tap(app.buttons["Prefill test data (Debug)"], named: "the prefill button")
 
         // That the fields naming the payer were filled, which is what makes the row this produces
-        // attributable. Not *what* they were filled with: a field's accessibility value is "Entered" or
-        // "Empty", never its text, so a card number cannot be read back out of the form. Which values the
-        // identity produces is covered by `QAIdentityTests`.
+        // attributable. Not *what* they were filled with: which values the identity produces is covered by
+        // `QAIdentityTests`, and a failure here prints none of them.
         for field in ["lastName", "billingEmail"] + (customerNumber ? ["customerNumber"] : []) {
             let box = app.textFields["payabli.payIn.field.\(field)"]
             XCTAssertTrue(box.waitForExistence(timeout: composes), "the form has no \(field) box")
-            XCTAssertEqual(box.value as? String, "Entered", "the prefill left \(field) empty")
+            XCTAssertFalse((box.value as? String ?? "Empty") == "Empty", "the prefill left \(field) empty")
         }
     }
 

@@ -425,7 +425,7 @@ public struct PayabliPayInForm: View {
         case .cardExpiration:
             expirationPickerField()
         case .cardSecurityCode:
-            secureField(
+            textField(
                 field,
                 text: cardCvvBinding,
                 sanitize: viewModel.limitCardCvv
@@ -455,7 +455,7 @@ public struct PayabliPayInForm: View {
         case .routingNumber:
             textField(field, text: achRoutingBinding, sanitize: viewModel.limitRoutingNumber)
         case .accountNumber:
-            secureField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
+            textField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
         case .accountType:
             pickerField(field, selection: $viewModel.accountType, values: PayabliPayInAccountType.allCases)
         case .accountHolderType:
@@ -573,47 +573,10 @@ public struct PayabliPayInForm: View {
                 keyboardType: field.keyboardType,
                 textContentType: textContentType,
                 autocapitalization: autocapitalization,
-                isSecure: false,
                 font: inputUIKitFont,
                 textColor: inputUIKitTextColor,
                 placeholderColor: inputUIKitPlaceholderColor,
                 accessibilityLabel: label,
-                protectsTextContent: true,
-                sanitize: sanitize
-            )
-            .padding(.horizontal, inputSize.horizontalPadding)
-            .frame(width: inputSize.width)
-            .frame(minHeight: inputSize.height)
-            .frame(maxWidth: inputSize.width == nil ? .infinity : nil)
-            .background(fieldBackground(field))
-            .overlay(fieldBorder(field))
-            .clipShape(inputShape)
-            .privacySensitive()
-        }
-    }
-
-    func secureField(
-        _ field: PayabliPayInField,
-        text: Binding<String>,
-        sanitize: @escaping (String) -> String = { $0 }
-    ) -> some View {
-        let label = labels.label(for: field)
-        let inputSize = configuration.inputSizing.size(for: field)
-
-        return fieldRow(field) {
-            PayabliPayInUIKitTextField(
-                text: text,
-                placeholder: placeholder(for: field),
-                field: field,
-                focusedField: focusedFieldBinding,
-                keyboardType: field.keyboardType,
-                autocapitalization: .none,
-                isSecure: true,
-                font: inputUIKitFont,
-                textColor: inputUIKitTextColor,
-                placeholderColor: inputUIKitPlaceholderColor,
-                accessibilityLabel: label,
-                protectsTextContent: true,
                 sanitize: sanitize
             )
             .padding(.horizontal, inputSize.horizontalPadding)
@@ -654,7 +617,6 @@ public struct PayabliPayInForm: View {
                     keyboardType: field.keyboardType,
                     textContentType: .creditCardNumber,
                     autocapitalization: .none,
-                    isSecure: false,
                     font: inputUIKitFont,
                     textColor: cardNumberUIKitTextColor,
                     placeholderColor: inputUIKitPlaceholderColor,
@@ -663,7 +625,6 @@ public struct PayabliPayInForm: View {
                         brand: viewModel.detectedCardBrand,
                         validationMessage: viewModel.cardNumberValidationMessage
                     ),
-                    protectsTextContent: true,
                     sanitize: viewModel.formatCardNumber
                 )
                 .frame(maxWidth: .infinity, minHeight: inputSize.height, alignment: .leading)

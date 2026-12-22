@@ -185,8 +185,7 @@ final class FormCustomizationLiveUITests: XCTestCase {
         ]
         for (field, text) in entries {
             let identifier = "payabli.payIn.field.\(field)"
-            // The CVV is a secure field, so it is not among the text fields.
-            let box = field == "cardSecurityCode" ? app.secureTextFields[identifier] : app.textFields[identifier]
+            let box = app.textFields[identifier]
             XCTAssertTrue(box.waitForExistence(timeout: 10), "the form has no \(field) box")
             box.tap()
             box.typeText(text)
