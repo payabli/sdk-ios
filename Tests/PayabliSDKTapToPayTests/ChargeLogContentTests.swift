@@ -103,6 +103,25 @@ final class ChargeLogContentTests: XCTestCase {
         assertLineLogged("[charge] → amount=12.5 serviceFee=\(sent) currency=USD", in: sink)
     }
 
+    /// A fee written as a float literal holds binary digits past its own (0.499 is 0.4990000000000001024), so the record
+    /// writes it at six places, and the digit check does not redact it.
+    func testAServiceFeeWrittenAsAFloatLiteralIsLoggedAtSixPlaces() async throws {
+        let sink = LogLineSink()
+        let ttp = try await makeReadyTTP(logging: sink)
+
+        _ = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 12.5, serviceFee: 0.499, currency: .usd))
+
+        assertLineLogged("[charge] → amount=12.5 serviceFee=0.499 currency=USD", in: sink)
+    }
+
+    /// Other fees a `Double` cannot hold exactly, each written as its own digits once rounded for the record.
+    func testFeesMadeFromADoubleAreWrittenAsTheirOwnDigits() {
+        for (fee, written) in [(Decimal(0.07), "0.07"), (Decimal(0.57), "0.57"), (Decimal(3.133), "3.133")] {
+            let record: PayabliLogMessage = "serviceFee=\(fee.roundedForRecord)"
+            XCTAssertEqual(record.rendered, "serviceFee=\(written)")
+        }
+    }
+
     func testTheReadersChargeLineBeforeTheReaderIsConfiguredNamesNoCurrency() {
         let request = CardReadRequest(
             amount: Decimal(19.99),
