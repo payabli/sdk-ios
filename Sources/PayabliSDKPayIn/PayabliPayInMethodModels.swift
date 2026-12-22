@@ -407,8 +407,8 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     let responseText: String?
     let responseCode: Int?
     let responseData: PayabliPayInTokenStorageAPIResponseData?
-    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read, or fields of which
-    /// none is known here.
+    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read, or carried fields
+    /// but no message and no outcome.
     private(set) var isOutcomeUnreadable = false
 
     init(
@@ -442,7 +442,8 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
             responseData = nil
             isOutcomeUnreadable = true
         }
-        if c.allKeys.isEmpty, try !decoder.container(keyedBy: AnyKey.self).allKeys.isEmpty {
+        let saysNothing = isSuccess == nil && responseText == nil && responseData?.resultCode == nil
+        if saysNothing, try !decoder.container(keyedBy: AnyKey.self).allKeys.isEmpty {
             isOutcomeUnreadable = true
         }
     }

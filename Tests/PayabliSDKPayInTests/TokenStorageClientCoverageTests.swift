@@ -390,11 +390,9 @@ final class TokenStorageClientCoverageTests: XCTestCase {
     func testAnAnswerWithNoMessageIsReadForItsOutcome() async throws {
         for message in ["", #""responseText":null,"#] {
             let refusals = [
-                "{\(message)\"responseCode\":1}",
                 "{\(message)\"isSuccess\":false}",
                 "{\(message)\"isSuccess\":false,\"responseData\":{\"referenceId\":\"stored-1\",\"resultCode\":1}}",
-                "{\(message)\"responseData\":{\"resultCode\":2}}",
-                "{\(message)\"responseData\":{\"referenceId\":\"stored-1\"}}"
+                "{\(message)\"responseData\":{\"resultCode\":2}}"
             ]
             for body in refusals {
                 let refused = await storeFailure(body) as? PayabliPayInError.Refused
@@ -415,15 +413,29 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         }
     }
 
-    /// An answer none of whose fields this client knows may report a save, so it is not a refusal.
-    func testAnAnswerWithNoFieldThisClientKnowsIsUndecodable() async {
+    /// With no message, an answer that does not say what became of the save may report one, so it is not a refusal.
+    func testAnAnswerWithNoMessageAndNoOutcomeIsUndecodable() async {
         let bodies = [
             #"{"IsSuccess":true,"ResponseText":"Success","ResponseData":{"ReferenceId":"stored-1","ResultCode":1}}"#,
-            #"{"message":"ok"}"#
+            #"{"message":"ok"}"#,
+            #"{"responseText":null}"#,
+            #"{"responseText":null,"message":"ok"}"#,
+            #"{"isSuccess":null,"responseData":null}"#,
+            #"{"responseCode":1}"#,
+            #"{"responseData":{}}"#,
+            #"{"responseData":{"referenceId":"stored-1"}}"#,
+            #"{"responseData":{"ReferenceId":"stored-1","ResultCode":1}}"#
         ]
         for body in bodies {
             let undecodable = await storeFailure(body) as? PayabliPayInError.Undecodable
             XCTAssertEqual(undecodable?.reason, "The response could not be read.", body)
+        }
+    }
+
+    func testAStatedSuccessOrRefusalIsAnOutcomeThatWasRead() throws {
+        for body in [#"{"isSuccess":true}"#, #"{"isSuccess":false}"#] {
+            let answer = try JSONDecoder().decode(PayabliPayInTokenStorageAPIResponse.self, from: Data(body.utf8))
+            XCTAssertFalse(answer.isOutcomeUnreadable, body)
         }
     }
 
