@@ -137,6 +137,46 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         }
     }
 
+    /// The card number row holds the space for "Invalid Card Number" only where its label is drawn outside the field:
+    /// there the row keeps its height while the message comes and goes, and with labels inside the fields, or its own
+    /// label hidden, the row holds no space and the message moves the field below it down. Read from where the form
+    /// lays out the field drawn next.
+    func testTheCardNumberRowHoldsItsMessageSpaceOnlyWhileItsLabelIsDrawnOutsideTheField() throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
+        let layouts: [(String, PayabliPayInLabelLayout, Set<PayabliPayInField>, holdsSpace: Bool)] = [
+            ("external labels", .external, [], true),
+            ("labels inside the fields", .placeholder, [], false),
+            ("its label hidden", .external, [.cardNumber], false)
+        ]
+        let order: [PayabliPayInField] = [.cardNumber, .cardPostalCode, .cardholderName, .cardExpiration, .cardSecurityCode]
+        for (name, labelLayout, hiddenFieldLabels, holdsSpace) in layouts {
+            let hosted = host(labelLayout: labelLayout, hiddenFieldLabels: hiddenFieldLabels, cardFieldOrder: order)
+            hosted.viewModel.cardNumber = "4111111111111111"
+            hosted.render { hosted.textField(.cardNumber)?.text?.isEmpty == false }
+            hosted.settle()
+            XCTAssertNil(hosted.drawnMessage(for: .cardNumber), name)
+            let without = try XCTUnwrap(hosted.top(of: .cardPostalCode), name)
+
+            hosted.viewModel.cardNumber = "4111111111111112"
+            hosted.render { hosted.drawnMessage(for: .cardNumber) != nil }
+            hosted.settle()
+            XCTAssertEqual(hosted.drawnMessage(for: .cardNumber), "Invalid Card Number", name)
+            let with = try XCTUnwrap(hosted.top(of: .cardPostalCode), name)
+
+            hosted.viewModel.cardNumber = "4111111111111111"
+            hosted.render { hosted.drawnMessage(for: .cardNumber) == nil }
+            hosted.settle()
+            XCTAssertNil(hosted.drawnMessage(for: .cardNumber), name)
+            XCTAssertEqual(try XCTUnwrap(hosted.top(of: .cardPostalCode), name), without, accuracy: 0.5, "\(name) after the message went")
+
+            if holdsSpace {
+                XCTAssertEqual(with, without, accuracy: 0.5, "\(name) moves the rows below it")
+            } else {
+                XCTAssertGreaterThan(with - without, 5, "\(name) holds space for a message it does not show")
+            }
+        }
+    }
+
     /// Read from the submit button the hosted form draws, so a hint the form works out and does not put on the
     /// button reads as absent.
     func testTheSubmitHintSaysToEditAFieldThatShowsAMessage() throws {
@@ -198,7 +238,8 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
 
     private func host(
         labelLayout: PayabliPayInLabelLayout = .external,
-        hiddenFieldLabels: Set<PayabliPayInField> = []
+        hiddenFieldLabels: Set<PayabliPayInField> = [],
+        cardFieldOrder: [PayabliPayInField] = PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode, .firstName]
     ) -> HostedPostalForm {
         let viewModel = PayabliPayInViewModel(
             component: PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: SendCountTransport()),
@@ -207,13 +248,14 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
             )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.billingPostalCode, .firstName],
+                cardFieldOrder: cardFieldOrder,
                 labelLayout: labelLayout,
                 hiddenFieldLabels: hiddenFieldLabels
             )
         )
         let hosted = HostedPostalForm(viewModel: viewModel)
-        hosted.render { hosted.textField(.billingPostalCode) != nil && hosted.textField(.firstName) != nil }
+        // The expiry is a button, not a text field.
+        hosted.render { cardFieldOrder.filter { $0 != .cardExpiration }.allSatisfy { hosted.textField($0) != nil } }
         return hosted
     }
 }
