@@ -126,8 +126,8 @@ In sandbox, use Payabli's [test cards](https://docs.payabli.com/guides/test-acco
 `storeMethod(_:)` saves a card or bank account and returns a `PayabliPayInStoredMethod`. The form does
 the same with `.storePaymentMethod(options)`, which sends those options with what the payer entered.
 The `storedMethodId` of a stored method is always present. A save the service reports as successful without
-naming the method fails with `PayabliPayInError.Undecodable`: `storeMethod(_:)` throws it and the form passes it
-to `onFailed`. The method may still have been saved, so read the stored methods back from your backend before
+naming the method, or whose outcome can't be read, fails with `PayabliPayInError.Undecodable`: `storeMethod(_:)`
+throws it and the form passes it to `onFailed`. The method may still have been saved, so read the stored methods back from your backend before
 saving again. To charge a saved method, pass `.stored(.init(method: .card, storedMethodId: id))` as the payment
 method.
 

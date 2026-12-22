@@ -342,7 +342,7 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
     let todoAction: String?
     let customerId: Int64?
     let methodReferenceId: String?
-    /// Whether the answer carried a result code that is not a number.
+    /// Whether the answer carried a result code that could not be read as a whole number.
     private(set) var isResultCodeUnreadable = false
 
     init(

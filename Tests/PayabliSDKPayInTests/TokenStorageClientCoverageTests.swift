@@ -353,6 +353,8 @@ final class TokenStorageClientCoverageTests: XCTestCase {
             #"{"referenceId":"stored-1","resultCode":1,"resultText":7}"#,
             #"{"referenceId":"stored-1","resultCode":1,"explanation":{}}"#,
             #"{"referenceId":"stored-1","resultCode":1,"todoAction":[]}"#,
+            #"{"resultCode":2,"resultText":7}"#,
+            #"{"resultCode":2,"referenceId":7}"#,
             #""stored-1""#, "[]", "7", "true",
             #"{"referenceId":"stored-1","resultCode":"x"}"#,
             #"{"referenceId":"stored-1","resultCode":""}"#,
