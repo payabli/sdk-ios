@@ -393,7 +393,8 @@ final class TokenStorageClientCoverageTests: XCTestCase {
                 "{\(message)\"responseCode\":1}",
                 "{\(message)\"isSuccess\":false}",
                 "{\(message)\"isSuccess\":false,\"responseData\":{\"referenceId\":\"stored-1\",\"resultCode\":1}}",
-                "{\(message)\"responseData\":{\"resultCode\":2}}"
+                "{\(message)\"responseData\":{\"resultCode\":2}}",
+                "{\(message)\"responseData\":{\"referenceId\":\"stored-1\"}}"
             ]
             for body in refusals {
                 let refused = await storeFailure(body) as? PayabliPayInError.Refused
@@ -403,10 +404,26 @@ final class TokenStorageClientCoverageTests: XCTestCase {
             let unnamed = await storeFailure("{\(message)\"isSuccess\":true}") as? PayabliPayInError.Undecodable
             XCTAssertEqual(unnamed?.reason, "The response could not be read.", message)
 
-            let stored = "{\(message)\"isSuccess\":true,\"responseData\":{\"referenceId\":\"stored-1\"}}"
-            let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: stored))
-            let method = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
-            XCTAssertEqual(method.storedMethodId, "stored-1", message)
+            for stored in [
+                "{\(message)\"isSuccess\":true,\"responseData\":{\"referenceId\":\"stored-1\"}}",
+                "{\(message)\"responseData\":{\"referenceId\":\"stored-1\",\"resultCode\":1}}"
+            ] {
+                let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: stored))
+                let method = try await client.addMethod(entryPoint: "entry", paymentMethod: coverageCard())
+                XCTAssertEqual(method.storedMethodId, "stored-1", stored)
+            }
+        }
+    }
+
+    /// An answer none of whose fields this client knows may report a save, so it is not a refusal.
+    func testAnAnswerWithNoFieldThisClientKnowsIsUndecodable() async {
+        let bodies = [
+            #"{"IsSuccess":true,"ResponseText":"Success","ResponseData":{"ReferenceId":"stored-1","ResultCode":1}}"#,
+            #"{"message":"ok"}"#
+        ]
+        for body in bodies {
+            let undecodable = await storeFailure(body) as? PayabliPayInError.Undecodable
+            XCTAssertEqual(undecodable?.reason, "The response could not be read.", body)
         }
     }
 

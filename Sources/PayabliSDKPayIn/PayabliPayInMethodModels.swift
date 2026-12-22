@@ -386,12 +386,29 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
     }
 }
 
+/// Any key an answer carries, whatever its name.
+private struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? {
+        nil
+    }
+
+    init(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    init?(intValue _: Int) {
+        nil
+    }
+}
+
 struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     let isSuccess: Bool?
     let responseText: String?
     let responseCode: Int?
     let responseData: PayabliPayInTokenStorageAPIResponseData?
-    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read.
+    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read, or fields of which
+    /// none is known here.
     private(set) var isOutcomeUnreadable = false
 
     init(
@@ -423,6 +440,9 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
             isOutcomeUnreadable = responseData?.isResultCodeUnreadable == true
         } catch {
             responseData = nil
+            isOutcomeUnreadable = true
+        }
+        if c.allKeys.isEmpty, try !decoder.container(keyedBy: AnyKey.self).allKeys.isEmpty {
             isOutcomeUnreadable = true
         }
     }

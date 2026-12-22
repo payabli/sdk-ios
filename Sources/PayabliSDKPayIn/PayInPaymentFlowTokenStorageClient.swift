@@ -153,7 +153,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
     }
 }
 
-/// The body's `responseCode` alone, so a display field the full answer requires cannot hide it.
+/// The body's `responseCode` alone, so a field of the wrong type elsewhere in the answer cannot hide it.
 private struct ResponseCodeOnly: Decodable {
     let responseCode: Int?
 
