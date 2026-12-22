@@ -129,6 +129,29 @@ final class PayInPostalCodeRuleTests: XCTestCase {
         XCTAssertEqual(transport.count, 0, "a refused postal code reached the transport")
     }
 
+    func testAnObjectiveCCardAuthorizationWithAZipPlusFourIsRefusedUnsent() async {
+        let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
+        let bridge = PayabliPayInObjC(component: PayInFixture.makeFlow(transport: transport, key: "k1"))
+        let request = PayabliPayInRequestObjC.card(
+            cardNumber: "4111111111111111",
+            expiryMonth: 2,
+            expiryYear: 2037,
+            securityCode: "123",
+            holderName: "Jane Doe",
+            postalCode: "12345-6789",
+            saveIfSuccess: false,
+            totalAmount: 10
+        )
+
+        let error: NSError? = await withCheckedContinuation { continuation in
+            bridge.authorize(request) { _, error in continuation.resume(returning: error) }
+        }
+
+        Self.assertRefusedAtTheCardZip(error)
+        XCTAssertEqual(error?.code, 1016)
+        XCTAssertEqual(transport.count, 0, "a refused postal code reached the transport")
+    }
+
     func testAnObjectiveCCardStoreWithAZipPlusFourIsRefusedUnsent() async {
         let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
         let bridge = PayabliPayInObjC(component: PayInFixture.makeFlow(transport: transport, key: "k1"))
