@@ -1619,12 +1619,15 @@ def target_name(folder: str) -> str:
     return re.sub(r"(-[a-z])?\.build$", "", folder)
 
 
-def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[str, bool, str]]:
+def run_cases(check: Path, objects: dict[str, Path], work: Path,
+              baseline: dict[str, bool] | None = None) -> list[tuple[str, bool, str]]:
     """Run the check on one tree holding every probe, then on each tree case.
 
     - Parameter check: the check script to run.
     - Parameter objects: what `build_objects` compiled.
     - Parameter work: a folder for the trees.
+    - Parameter baseline: each case's verdict on the unbroken check; given, the run stops at the first case whose
+      verdict differs from it.
     - Returns: each case's label, whether its verdict was the expected one, and the output behind it.
     """
     tree = Path(tempfile.mkdtemp(dir=work))
@@ -1641,6 +1644,8 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
         own = [line for line in lines if line.startswith(prefix)]
         ok = any(case.refused in line for line in own) if case.refused else not own
         results.append((case.label, ok, "\n".join(own) or output))
+    if baseline and any(ok != baseline[label] for label, ok, _ in results):
+        return results
 
     for case in TREE_CASES:
         tree = Path(tempfile.mkdtemp(dir=work))
@@ -1681,6 +1686,8 @@ def run_cases(check: Path, objects: dict[str, Path], work: Path) -> list[tuple[s
         status, output = run_check(check, tree / "derived", root, env)
         ok = (status == 1 and case.refused in output) if case.refused else (status == 0 and not output.strip())
         results.append((case.label, ok, output))
+        if baseline and ok != baseline[case.label]:
+            return results
     return results
 
 
@@ -2095,7 +2102,7 @@ def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> l
         folder = Path(tempfile.mkdtemp(dir=work))
         check = folder / CHECK.name
         check.write_text(source.replace(text, replacement), encoding="utf-8")
-        results = run_cases(check, objects, folder)
+        results = run_cases(check, objects, folder, baseline)
         if all(ok == baseline[label] for label, ok, _ in results):
             return f"{guarantee}: no case noticed"
         return None
