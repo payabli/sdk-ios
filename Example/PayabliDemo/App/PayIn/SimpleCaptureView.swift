@@ -234,7 +234,6 @@ struct SimpleCaptureView: View {
             Section("Formatting") {
                 Toggle("Group the card number", isOn: $customization.groupsCardNumber)
                 Toggle("Dash between month and year", isOn: $customization.dashesExpiry)
-                Toggle("Mask the account number", isOn: $customization.masksAccountNumber)
             }
 
             Section("iOS only") {

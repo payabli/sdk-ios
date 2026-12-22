@@ -258,8 +258,7 @@ public enum PayabliPayInFailureMessagePlacement : Swift::Sendable, Swift::Equata
 public struct PayabliPayInFormatting : Swift::Sendable {
   public let insertsCardNumberSpaces: Swift::Bool
   public let expirationSeparator: Swift::String
-  public let masksAccountNumber: Swift::Bool
-  public init(insertsCardNumberSpaces: Swift::Bool = true, expirationSeparator: Swift::String = "/", masksAccountNumber: Swift::Bool = true)
+  public init(insertsCardNumberSpaces: Swift::Bool = true, expirationSeparator: Swift::String = "/")
 }
 public struct PayabliPayInInputSize : Swift::Sendable, Swift::Equatable {
   public let width: CoreFoundation::CGFloat?
