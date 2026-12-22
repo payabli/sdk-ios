@@ -724,7 +724,7 @@ extension PayabliSDKPayIn::PayabliPayInStoredMethod : Swift::CustomReflectable {
   }
 }
 extension PayabliSDKPayIn::PayabliPayInStoredMethodObjC : Swift::CustomReflectable {
-  public var customMirror: Swift::Mirror {
+  final public var customMirror: Swift::Mirror {
     get
   }
 }

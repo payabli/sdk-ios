@@ -3,7 +3,7 @@ import XCTest
 
 /// A request meets `String(describing:)` in assertion failures and diagnostic output, so the request
 /// family's descriptions print kinds and flags: every value a payer entered stays out, on the two
-/// requests a host builds and on each type they carry.
+/// requests a host builds and on each type they carry. A stored method's identifiers stay out of every route.
 final class PayabliPayInRequestDescriptionTests: XCTestCase {
     func testDescribingACardStoreRequestExposesNoneOfItsValues() {
         let request = PayabliPayInStoreRequest(
@@ -155,7 +155,7 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
             storedMethodId: Self.storedMethodId,
             method: .card,
             methodReferenceId: "ref_8822",
-            customerId: 554_433
+            customerId: 987_654_321
         )
         let charged = PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: Self.storedMethodId)
         let holders: [Any] = [
@@ -180,7 +180,7 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
                 ("reflecting", String(reflecting: holder)),
                 ("dump", dumped)
             ] {
-                for value in [Self.storedMethodId, "ref_8822", "554433"] {
+                for value in [Self.storedMethodId, "ref_8822", "987654321"] {
                     XCTAssertFalse(rendered.contains(value), "\(route) shows an identifier of \(type(of: holder))")
                 }
             }
@@ -200,7 +200,9 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
         XCTAssertEqual(String(describing: charged), "PayabliPayInPaymentMethod.Stored")
         XCTAssertEqual(Mirror(reflecting: stored).children.count, 0)
         XCTAssertEqual(Mirror(reflecting: charged).children.count, 0)
-        XCTAssertEqual(Mirror(reflecting: PayabliPayInStoredMethodObjC(stored)).children.count, 0)
+        let bridged = PayabliPayInStoredMethodObjC(stored)
+        XCTAssertEqual(Mirror(reflecting: bridged).children.count, 0)
+        XCTAssertTrue(String(describing: bridged).hasPrefix("<PayabliPayInStoredMethodObjC: 0x"), "keeps its address")
     }
 
     func testDescribingTheOptionsExposesNoPayerValues() {

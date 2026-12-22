@@ -1,6 +1,7 @@
 import Foundation
 
-/// The request family's descriptions print kinds and flags, never a payer's values.
+/// The request family's descriptions print kinds and flags, never a payer's values, and a stored method prints no
+/// identifier.
 ///
 /// A request meets `String(describing:)` in assertion failures and diagnostic output, so the
 /// card prints its kind, not its number, and the two requests compose these.
