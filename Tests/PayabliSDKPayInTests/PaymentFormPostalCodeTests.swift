@@ -131,90 +131,86 @@ final class PaymentFormPostalCodeTests: XCTestCase {
     // MARK: - Every cell, and the edit that moves each blocked one on
 
     /// Each cell also runs with the host's own billing postal code, which is sent as given and is never checked: it
-    /// neither fills a required billing field nor stands in for the field's own value. A blocked cell is read from the
-    /// hosted form: the message drawn under each postal code field, the drawn submit button, and an edit typed into
-    /// the drawn field that turns that button on.
-    func testEveryPostalCodeCellSubmitsOnlyWithZipsAndEachBlockedCellHasAnEditThatMovesItOn() async throws {
-        try HostedPostalForm.turnOnAccessibility(for: self)
-        try checkServiceMarkedZipEditedToFourDigits()
-        for method in [PayabliPayInMethodType.card, .bankAccount] {
-            for cardZip in ["", "1234", "12345"] {
-                for billing in BillingCell.allCases {
-                    for hostZip in [nil, "host-33139"] {
-                        try await check(method: method, cardZip: cardZip, billing: billing, hostZip: hostZip)
-                    }
-                }
-            }
+    /// neither fills a required billing field nor stands in for the field's own value. Read from the view model and the
+    /// requests that reach the transport, so it runs wherever the drawn form cannot be read.
+    func testEveryPostalCodeCellSubmitsOnlyWithZips() async throws {
+        for cell in Cell.all {
+            try await checkSent(cell)
         }
     }
 
-    private func check(
-        method: PayabliPayInMethodType,
-        cardZip: String,
-        billing: BillingCell,
-        hostZip: String?
-    ) async throws {
-        let name = "\(method) card zip \(cardZip.debugDescription) billing \(billing) host zip \(hostZip ?? "none")"
-        let transport = SendCountTransport()
-        let viewModel = form(
-            on: transport,
-            methods: [.card, .bankAccount],
-            showingBillingZip: billing.isShown,
-            requiredFields: billing.isRequired ? [.billingPostalCode] : [],
-            hostZip: hostZip
-        )
-        viewModel.selectedMethod = method
-        let cardBlocks = method == .card && cardZip != "12345"
-        let billingBlocks = billing.isShown && (billing.value.isEmpty ? billing.isRequired : billing.value != "12345")
-        let expected = !cardBlocks && !billingBlocks
-        // A blocked cell is drawn, so the field that unblocks it is read from the screen.
-        let hosted = expected ? nil : HostedPostalForm(viewModel: viewModel)
-        hosted?.render { hosted?.textField(method == .card ? .cardholderName : .accountHolder) != nil }
-        if method == .card {
-            fillCard(viewModel)
-        } else {
-            fillBank(viewModel)
+    /// A blocked cell read from the hosted form: the message drawn under each postal code field, the drawn submit
+    /// button, and an edit typed into the drawn field that turns that button on.
+    func testEachBlockedPostalCodeCellIsDrawnBlockedAndHasAnEditThatMovesItOn() async throws {
+        try HostedPostalForm.turnOnAccessibility(for: self)
+        try checkServiceMarkedZipEditedToFourDigits()
+        for cell in Cell.all where !cell.isSendable {
+            try await checkDrawn(cell)
         }
-        viewModel.cardZipStorage = cardZip
-        viewModel.billingZipStorage = billing.value
-        XCTAssertEqual(viewModel.canSubmit, expected, name)
+    }
 
-        guard let hosted else {
-            _ = try? await viewModel.submit()
-            let requests = await transport.requests
-            XCTAssertEqual(requests.count, 1, name)
-            let body = try XCTUnwrap(
-                JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.body)) as? [String: Any],
-                name
-            )
-            let typed = billing.isShown && !billing.value.isEmpty ? billing.value : nil
-            XCTAssertEqual((body["customerData"] as? [String: Any])?["billingZip"] as? String, typed ?? hostZip, name)
+    /// Submits a cell: a sendable one sends one request carrying the billing postal code, and a blocked one is refused
+    /// with nothing sent.
+    private func checkSent(_ cell: Cell) async throws {
+        let transport = SendCountTransport()
+        let viewModel = form(for: cell, on: transport)
+        fill(viewModel, for: cell)
+        XCTAssertEqual(viewModel.canSubmit, cell.isSendable, cell.name)
+
+        guard cell.isSendable else {
+            do {
+                _ = try await viewModel.submit()
+                XCTFail("\(cell.name) was submitted")
+            } catch is PayabliPayInError.InvalidInput {}
+            let count = await transport.count
+            XCTAssertEqual(count, 0, cell.name)
             return
         }
+        _ = try? await viewModel.submit()
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1, cell.name)
+        let body = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: XCTUnwrap(requests.first?.body)) as? [String: Any],
+            cell.name
+        )
+        let typed = cell.billing.isShown && !cell.billing.value.isEmpty ? cell.billing.value : nil
+        XCTAssertEqual((body["customerData"] as? [String: Any])?["billingZip"] as? String, typed ?? cell.hostZip, cell.name)
+    }
+
+    /// Reads a blocked cell from the hosted form, then types the edit that moves it on.
+    private func checkDrawn(_ cell: Cell) async throws {
+        let transport = SendCountTransport()
+        let viewModel = form(for: cell, on: transport)
+        let hosted = HostedPostalForm(viewModel: viewModel)
         defer { hosted.close() }
+        hosted.render { hosted.textField(cell.method == .card ? .cardholderName : .accountHolder) != nil }
+        fill(viewModel, for: cell)
+        XCTAssertFalse(viewModel.canSubmit, cell.name)
+
         // Read before the refused submit below, which marks the field it names.
         let drawnMessages: [(PayabliPayInField, String?)] = [
-            (.cardPostalCode, method == .card ? Self.message(for: cardZip) : nil),
-            (.billingPostalCode, billing.isShown ? Self.message(for: billing.value) : nil)
+            (.cardPostalCode, cell.method == .card ? Self.message(for: cell.cardZip) : nil),
+            (.billingPostalCode, cell.billing.isShown ? Self.message(for: cell.billing.value) : nil)
         ]
-        assertDrawnBlocked(hosted, messages: drawnMessages, name: name)
+        assertDrawnBlocked(hosted, messages: drawnMessages, name: cell.name)
 
         do {
             _ = try await viewModel.submit()
-            XCTFail("\(name) was submitted")
+            XCTFail("\(cell.name) was submitted")
         } catch is PayabliPayInError.InvalidInput {}
         let count = await transport.count
-        XCTAssertEqual(count, 0, name)
+        XCTAssertEqual(count, 0, cell.name)
 
-        let unblocking = (cardBlocks ? [PayabliPayInField.cardPostalCode] : []) + (billingBlocks ? [.billingPostalCode] : [])
+        let unblocking = (cell.cardBlocks ? [PayabliPayInField.cardPostalCode] : [])
+            + (cell.billingBlocks ? [.billingPostalCode] : [])
         for field in unblocking {
             let textField = hosted.textField(field)
-            XCTAssertNotNil(textField, "\(name) draws no \(field.rawValue) field")
-            XCTAssertTrue(textField?.isEnabled ?? false, "\(name) draws \(field.rawValue) disabled")
+            XCTAssertNotNil(textField, "\(cell.name) draws no \(field.rawValue) field")
+            XCTAssertTrue(textField?.isEnabled ?? false, "\(cell.name) draws \(field.rawValue) disabled")
             hosted.type("12345", into: field)
         }
         hosted.render { hosted.drawnSubmitIsEnabled == true }
-        XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(name) has no edit that moves it on")
+        XCTAssertEqual(hosted.drawnSubmitIsEnabled, true, "\(cell.name) has no edit that moves it on")
     }
 
     /// Reads a blocked cell from the hosted form: the message drawn under each postal code field, and the submit button
@@ -293,6 +289,64 @@ final class PaymentFormPostalCodeTests: XCTestCase {
     }
 
     // MARK: - Support
+
+    /// One cell of the outcome table: the tab shown, the card's postal code, the billing field, and the host's own
+    /// billing postal code.
+    private struct Cell {
+        let method: PayabliPayInMethodType
+        let cardZip: String
+        let billing: BillingCell
+        let hostZip: String?
+
+        static var all: [Cell] {
+            [PayabliPayInMethodType.card, .bankAccount].flatMap { method in
+                ["", "1234", "12345"].flatMap { cardZip in
+                    BillingCell.allCases.flatMap { billing in
+                        [nil, "host-33139"].map { Cell(method: method, cardZip: cardZip, billing: billing, hostZip: $0) }
+                    }
+                }
+            }
+        }
+
+        var name: String {
+            "\(method) card zip \(cardZip.debugDescription) billing \(billing) host zip \(hostZip ?? "none")"
+        }
+
+        var cardBlocks: Bool {
+            method == .card && cardZip != "12345"
+        }
+
+        var billingBlocks: Bool {
+            billing.isShown && (billing.value.isEmpty ? billing.isRequired : billing.value != "12345")
+        }
+
+        var isSendable: Bool {
+            !cardBlocks && !billingBlocks
+        }
+    }
+
+    private func form(for cell: Cell, on transport: SendCountTransport) -> PayabliPayInViewModel {
+        let viewModel = form(
+            on: transport,
+            methods: [.card, .bankAccount],
+            showingBillingZip: cell.billing.isShown,
+            requiredFields: cell.billing.isRequired ? [.billingPostalCode] : [],
+            hostZip: cell.hostZip
+        )
+        viewModel.selectedMethod = cell.method
+        return viewModel
+    }
+
+    /// Fills the cell's tab, then stores its postal codes past the filter.
+    private func fill(_ viewModel: PayabliPayInViewModel, for cell: Cell) {
+        if cell.method == .card {
+            fillCard(viewModel)
+        } else {
+            fillBank(viewModel)
+        }
+        viewModel.cardZipStorage = cell.cardZip
+        viewModel.billingZipStorage = cell.billing.value
+    }
 
     private enum BillingCell: CaseIterable, CustomStringConvertible {
         case hidden
