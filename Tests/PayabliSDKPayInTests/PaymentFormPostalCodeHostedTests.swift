@@ -175,6 +175,25 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         }
     }
 
+    /// The form the drawn-element tests call registers the restore on the test it is given: a test run on its own
+    /// leaves the switch as it found it once that test ends, whether it was on or off.
+    func testTurningOnAccessibilityForATestPutsTheSwitchBackWhenThatTestEnds() throws {
+        let accessibility = try ApplicationAccessibilitySwitch()
+        let original = accessibility.isEnabled
+        addTeardownBlock { accessibility.isEnabled = original }
+        for earlier in [true, false, true] {
+            accessibility.isEnabled = earlier
+            let probe = AccessibilityProbe(selector: #selector(AccessibilityProbe.turnOnAccessibility))
+            // The case's own set-up, method and tear-down, teardown blocks included, without a run the runner would
+            // report: a case started inside another stops the runner.
+            probe.invokeTest()
+
+            XCTAssertNil(probe.failure, "from \(earlier)")
+            XCTAssertEqual(probe.sawItOn, true, "not turned on from \(earlier)")
+            XCTAssertEqual(accessibility.isEnabled, earlier, "not put back as it was when the probe ended")
+        }
+    }
+
     // MARK: - Support
 
     private func host(
@@ -196,6 +215,24 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         let hosted = HostedPostalForm(viewModel: viewModel)
         hosted.render { hosted.textField(.billingPostalCode) != nil && hosted.textField(.firstName) != nil }
         return hosted
+    }
+}
+
+/// A test case invoked by hand from another test, never found by the runner: its one method is not named `test…`.
+@MainActor
+final class AccessibilityProbe: XCTestCase {
+    private(set) var sawItOn: Bool?
+    /// Kept rather than recorded, since a case run without a run has nowhere to record a failure.
+    private(set) var failure: (any Error)?
+
+    /// Turns the switch on for this case, as a drawn-element test does, and reads it.
+    @objc func turnOnAccessibility() {
+        do {
+            try HostedPostalForm.turnOnAccessibility(for: self)
+            sawItOn = try ApplicationAccessibilitySwitch().isEnabled
+        } catch {
+            failure = error
+        }
     }
 }
 
