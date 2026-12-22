@@ -159,6 +159,22 @@ final class PaymentFormPostalCodeHostedTests: XCTestCase {
         XCTAssertTrue(drawn.accessibilityHint?.isEmpty ?? true, drawn.accessibilityHint ?? "")
     }
 
+    /// The switch the drawn-element tests turn on is put back as it was, whether it was on or off.
+    func testTurningOnAccessibilityPutsTheSwitchBackAsItWas() throws {
+        let accessibility = try ApplicationAccessibilitySwitch()
+        let original = accessibility.isEnabled
+        addTeardownBlock { accessibility.isEnabled = original }
+        for earlier in [true, false, true] {
+            accessibility.isEnabled = earlier
+            var restores: [@Sendable () -> Void] = []
+            try HostedPostalForm.turnOnAccessibility { restores.append($0) }
+            XCTAssertTrue(accessibility.isEnabled, "not turned on from \(earlier)")
+            XCTAssertEqual(restores.count, 1)
+            restores.forEach { $0() }
+            XCTAssertEqual(accessibility.isEnabled, earlier, "not put back as it was")
+        }
+    }
+
     // MARK: - Support
 
     private func host(
@@ -259,20 +275,18 @@ final class HostedPostalForm {
     /// - Parameter test: the test that reads the drawn elements.
     /// - Throws: `XCTSkip` when the library or either function is missing from this system.
     static func turnOnAccessibility(for test: XCTestCase) throws {
-        typealias IsEnabled = @convention(c) () -> Bool
-        typealias SetEnabled = @convention(c) (Bool) -> Void
-        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW) else {
-            throw XCTSkip("libAccessibility is not on this system, so the drawn accessibility elements cannot be read")
-        }
-        guard let readSymbol = dlsym(library, "_AXSApplicationAccessibilityEnabled"),
-              let setSymbol = dlsym(library, "_AXSApplicationAccessibilitySetEnabled")
-        else {
-            throw XCTSkip("libAccessibility has no application accessibility switch on this system")
-        }
-        let setEnabled = unsafeBitCast(setSymbol, to: SetEnabled.self)
-        let earlier = unsafeBitCast(readSymbol, to: IsEnabled.self)()
-        test.addTeardownBlock { setEnabled(earlier) }
-        setEnabled(true)
+        try turnOnAccessibility { test.addTeardownBlock($0) }
+    }
+
+    /// Turns the app's accessibility on, and hands over the block that puts back the value it held before.
+    ///
+    /// - Parameter restoringWith: takes the block that puts the earlier value back, to run when the test ends.
+    /// - Throws: `XCTSkip` when the library or either function is missing from this system.
+    static func turnOnAccessibility(restoringWith keep: (@escaping @Sendable () -> Void) -> Void) throws {
+        let accessibility = try ApplicationAccessibilitySwitch()
+        let earlier = accessibility.isEnabled
+        keep { accessibility.isEnabled = earlier }
+        accessibility.isEnabled = true
     }
 
     /// The submit button the form draws, read from the hosted view's accessibility elements.
@@ -336,6 +350,35 @@ final class HostedPostalForm {
     /// Where the form lays out a field's box, in the hosting view's coordinates.
     func top(of field: PayabliPayInField) -> CGFloat? {
         textField(field).map { $0.convert($0.bounds, to: host.view).minY }
+    }
+}
+
+/// The app's accessibility switch, a private function pair of the system's accessibility library. Test code only.
+struct ApplicationAccessibilitySwitch: @unchecked Sendable {
+    private typealias IsEnabled = @convention(c) () -> Bool
+    private typealias SetEnabled = @convention(c) (Bool) -> Void
+    private let read: IsEnabled
+    private let write: SetEnabled
+
+    /// Finds the switch.
+    ///
+    /// - Throws: `XCTSkip` when the library or either function is missing from this system.
+    init() throws {
+        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW) else {
+            throw XCTSkip("libAccessibility is not on this system, so the drawn accessibility elements cannot be read")
+        }
+        guard let readSymbol = dlsym(library, "_AXSApplicationAccessibilityEnabled"),
+              let setSymbol = dlsym(library, "_AXSApplicationAccessibilitySetEnabled")
+        else {
+            throw XCTSkip("libAccessibility has no application accessibility switch on this system")
+        }
+        read = unsafeBitCast(readSymbol, to: IsEnabled.self)
+        write = unsafeBitCast(setSymbol, to: SetEnabled.self)
+    }
+
+    var isEnabled: Bool {
+        get { read() }
+        nonmutating set { write(newValue) }
     }
 }
 
