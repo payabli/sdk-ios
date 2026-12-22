@@ -946,6 +946,7 @@ TREE_CASES = [
     TreeCase("refuses an object nm cannot read", "exited", garbage=True),
     TreeCase("refuses @_silgen_name in the sources", BOUND, source='@_silgen_name("putwchar") func wide()\n'),
     TreeCase("refuses @_cdecl in the sources", BOUND, source='@_cdecl("named") public func f() {}\n'),
+    TreeCase("refuses @c with a NUL after its @", BOUND, source='@\0c(named) public func f() {}\n'),
     TreeCase("refuses @_extern in the sources", BOUND, source='@_extern(c, "putwchar") func wide()\n'),
     TreeCase("refuses @c in the sources", BOUND, source="@c(named) public func f() {}\n"),
     TreeCase("refuses a binding in a nested folder of the vendored source", BOUND,
@@ -1607,12 +1608,22 @@ MANIFEST_CACHE = Path(tempfile.mkdtemp(prefix="manifests-"))
 def run_check(check: Path, derived: Path, root: Path, env: dict[str, str] | None = None) -> tuple[int, str]:
     try:
         # SwiftPM takes seconds to read a manifest, and every mutation reruns each tree case.
-        env = {**(env or os.environ), "CHECK_LOG_SYMBOLS_MANIFEST_CACHE": str(MANIFEST_CACHE)}
+        # A broken check gets its own copy, so one that caches a manifest it could not read breaks no other run.
+        cache = MANIFEST_CACHE
+        if check != CHECK:
+            cache = check.parent / "manifests"
+            if not cache.exists():
+                shutil.copytree(MANIFEST_CACHE, cache)
+        env = {**(env or os.environ), "CHECK_LOG_SYMBOLS_MANIFEST_CACHE": str(cache)}
         run = subprocess.run([sys.executable, str(check), str(derived), str(root)], capture_output=True, text=True,
                              check=False, timeout=300, env=env)
     except subprocess.TimeoutExpired:
         return -1, "the check ran past 300 seconds"
-    return run.returncode, run.stdout + run.stderr
+    output = run.stdout + run.stderr
+    if run.returncode not in (0, 1):
+        # The check answers 0 or 1; anything else is a kill or an abort, which refused nothing.
+        output += f"\nthe check exited with status {run.returncode}"
+    return run.returncode, output
 
 
 def target_name(folder: str) -> str:
@@ -1784,8 +1795,8 @@ MUTATIONS = [
     ("a closure's type is skipped whole", "        elif depth == 0 and text.startswith",
      "        elif text.startswith"),
     ("an arrow closes nothing", ' or (text[index] == ">" and text[index - 1] != "-"):', ' or text[index] == ">":'),
-    ("the message is read by its name", 'LISTED_MENTION = re.compile(r"appendInterpolation|" + MESSAGE_NAME.pattern',
-     'LISTED_MENTION = re.compile(r"appendInterpolation'),
+    ("the message is read by its name", 'LISTED_MENTION = re.compile(r"appendInterpolation|" + MESSAGE_NAME.pattern + ',
+     'LISTED_MENTION = re.compile(r"appendInterpolation" + '),
     ("a hidden value is read", "own and hides_value(node), own", "False, own"),
     ("a parameter's value is read", 'NOT_VALUE_KINDS = frozenset({"DependentGenericSignature",',
      'NOT_VALUE_KINDS = frozenset({"ArgumentTuple", "DependentGenericSignature",'),
@@ -1828,7 +1839,7 @@ MUTATIONS = [
     ("a tree's children are kept", "            path[-1].children.append(node)", "            pass"),
     ("an unreadable tree line fails the check",
      '        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):',
-     "        if False:"),
+     "        if match is None:\n            continue\n        if False:"),
     ("a vocabulary object's references are read",
      "problems |= set(foreign_references(name, undefined[path], owners, context)\n", "problems |= set(()\n"),
     ("the sink's references are read", "                        if name in VOCABULARY or name == SINK else ())",
@@ -1871,7 +1882,8 @@ MUTATIONS = [
     ("inlining is refused", '    (INLINING, "which copies', '    (re.compile("(?!)"), "which copies'),
     ("a transparent function is refused", r'\b_transparent\b|', ""),
     ("a function emitted into its client is refused", r'|\b_alwaysEmitIntoClient\b', ""),
-    ("a target folder may have no suffix", r'(?P<name>.+?)(?:-[a-z])?\.build', r'(?P<name>.+)-[a-z]\.build'),
+    ("a target folder may have no suffix", r'(?P<name>.+?)(?:-[a-z])?\.build',
+     r'(?P<name>.+?)(?:-[a-z]\.build|(?<=\.build))'),
     ("a test bundle folder may have no suffix", r'.+Tests(?:-p)?\.build', r'.+Tests-p\.build'),
     ("a fixtures folder may have no suffix", r'PayabliSDKTestUtils(?:-t)?\.build', r'PayabliSDKTestUtils-t\.build'),
     ("each file is read whole without its comments",
@@ -1905,8 +1917,9 @@ MUTATIONS = [
     ("a source target is allowed", 'if kind not in ("regular", "test"):', 'if kind not in ("test",):'),
     ("a plugin use is refused", 'if target.get("pluginUsages"):', "if False:"),
     ("unsafe flags SwiftPM reads are refused", """if '"unsafeFlags"' in json.dumps""", "if False and json.dumps"),
-    ("an unreadable manifest is refused", "        if result.returncode:\n            reason =",
-     "        if False:\n            reason ="),
+    ("an unreadable manifest is refused",
+     '            return [f"Package.swift: error: SwiftPM could not read it ({reason}), so what it builds is unknown"]',
+     "            return []"),
     ("a NUL is read as a space", '.replace("\\0", " ")', ""),
     ("a space after @ still names inline", r"@\s*inline\b(?!", r"@inline\b(?!"),
     ("a space after @ still names a C binding", r"(?<![\w@])@\s*c\b", r"(?<![\w@])@c\b"),
@@ -1981,7 +1994,7 @@ MUTATIONS = [
     ("a C writer is refused", "        if function in C_WRITERS or function.startswith(C_PREFIXES):",
      "        if False:"),
     ("a C name loses its Mach-O underscore", 'symbol[1:] if symbol.startswith("_") else symbol', "symbol"),
-    ("a Swift symbol is no C name", 'if symbol.startswith(("_$s", "$s")):\n        return None\n', ""),
+    ("a Swift symbol is no C name", '    if symbol.startswith(("_$s", "$s")):\n        return None\n', ""),
     ("the initializer stub is allowed", '"_swift_stdlib_reportUnimplementedInitializerInFile", ', ""),
     ("a symbol the allowed list does not name is refused",
      "    if function is not None and raw not in context.allowed and", "    if False and"),
@@ -1996,8 +2009,10 @@ MUTATIONS = [
     ("Debug is read", '"Debug-iphonesimulator", "Release-iphoneos"', '"Release-iphoneos"'),
     ("Release for a device is read", '"Release-iphoneos", "Release-iphonesimulator")', '"Release-iphonesimulator")'),
     ("Release for the simulator is read", ', "Release-iphonesimulator")', ")"),
-    ("a missing allowed list fails the run", "    if not allowed_file.is_file():", "    if False:"),
-    ("the demangler's count is compared", "    if len(demangled) != len(unique):", "    if False:"),
+    ("a missing allowed list fails the run",
+     '        print(f"error: {ALLOWED_FILE} is missing", file=sys.stderr)\n        return 1\n', "        return 0\n"),
+    ("the demangler's count is compared", "    if len(demangled) != len(unique):",
+     "    demangled += unique[len(demangled):]\n    if False:"),
     ("a failing tool fails the run", "    if result.returncode:\n        raise", "    if False:\n        raise"),
     ("every source rule is applied to each line",
      "            for pattern, why in SOURCE_RULES:\n                if match := pattern.search(line):",
@@ -2092,6 +2107,14 @@ def listed_types() -> tuple[bool, str]:
     return checked == tested, f"check: {sorted(checked)}\ntest: {sorted(tested)}"
 
 
+# The guarantees whose only failure is a crash: a symbol `nm` prints with a colon and a space in it, such as a string
+# literal's label, is read whole rather than stopping the check.
+CRASH_IS_THE_BREAK = frozenset({"a symbol may hold a colon and a space"})
+# A broken check that crashed or ran out of time refused nothing: every case it fails is a failure to run.
+CRASHED = re.compile(r"^Traceback \(most recent call last\):|^the check ran past \d+ seconds"
+                     r"|^the check exited with status", re.MULTILINE)
+
+
 def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> list[str]:
     source = CHECK.read_text(encoding="utf-8")
 
@@ -2101,10 +2124,18 @@ def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> l
             return f"{guarantee}: its text occurs {source.count(text)} times in the check"
         folder = Path(tempfile.mkdtemp(dir=work))
         check = folder / CHECK.name
-        check.write_text(source.replace(text, replacement), encoding="utf-8")
+        broken = source.replace(text, replacement)
+        try:
+            compile(broken, CHECK.name, "exec")
+        except SyntaxError as error:
+            return f"{guarantee}: the broken check does not parse ({error.msg}), so no rule is tested"
+        check.write_text(broken, encoding="utf-8")
         results = run_cases(check, objects, folder, baseline)
         if all(ok == baseline[label] for label, ok, _ in results):
             return f"{guarantee}: no case noticed"
+        crash = next((output for _, _, output in results if CRASHED.search(output)), None)
+        if crash and guarantee not in CRASH_IS_THE_BREAK:
+            return f"{guarantee}: the broken check crashed or timed out rather than refusing a case:\n{crash}"
         return None
 
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -2120,6 +2151,8 @@ def main() -> int:
         results += [(f"{symbol} demangles to {name}", names_its_symbol(name, symbol), symbol)
                     for name, symbol in SWIFT_SYMBOLS.items()]
         results.append(("LOGGABLE_TYPES is the list the storage test builds", *listed_types()))
+        # A check that crashed can still print a refusal's text in its traceback, so a crash fails the case.
+        results = [(label, ok and not CRASHED.search(output), output) for label, ok, output in results]
         failed = [(label, output) for label, ok, output in results if not ok]
         for label, ok, _ in results:
             print(f"{'ok  ' if ok else 'FAIL'} {label}")
