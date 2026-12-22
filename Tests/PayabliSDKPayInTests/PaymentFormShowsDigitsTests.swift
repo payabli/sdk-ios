@@ -69,6 +69,29 @@ final class PaymentFormShowsDigitsTests: PayInFormLeaseTestCase {
         }
     }
 
+    func testAValueTheFormAlreadyHoldsIsDrawnAndReadOut() throws {
+        for (method, entries) in [(PayabliPayInMethodType.card, Self.card), (.bankAccount, Self.bank)] {
+            let viewModel = PayabliPayInViewModel(
+                component: flow(MockPaymentCaptureTransport(responseBody: "{}")),
+                operation: .storePaymentMethod(),
+                configuration: configuration(method, entries)
+            )
+            viewModel.cardNumber = "4111111111111111"
+            viewModel.cardCvv = "987"
+            viewModel.routingNumber = "123456780"
+            viewModel.accountNumber = "9876543210123"
+            let host = PayInUIKitHostingSupport.host(form(viewModel, LeaseCallbacks()))
+            let fields = textFields(in: host.view, for: entries)
+
+            let held: Set<PayabliPayInField> = [.cardNumber, .cardSecurityCode, .routingNumber, .accountNumber]
+            for entry in entries where held.contains(entry.field) {
+                let textField = try XCTUnwrap(fields[entry.field], entry.field.rawValue)
+                XCTAssertEqual(textField.text, entry.drawn, entry.field.rawValue)
+                XCTAssertEqual(textField.accessibilityValue, entry.drawn, entry.field.rawValue)
+            }
+        }
+    }
+
     func testNothingTypedReachesALogRecordOrATelemetryEvent() async throws {
         let start = Date()
         for (method, entries) in [(PayabliPayInMethodType.card, Self.card), (.bankAccount, Self.bank)] {
