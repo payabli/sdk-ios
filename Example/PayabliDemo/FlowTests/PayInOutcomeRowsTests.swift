@@ -3,7 +3,7 @@ import XCTest
 
 /// What a success screen shows: the result's code and identifiers, never the service's text.
 final class PayInOutcomeRowsTests: XCTestCase {
-    func testAStoredMethodShowsItsCodeAndIdAndNothingElse() {
+    func testAStoredMethodShowsItsCodeAndIdAndNothingElse() throws {
         let stored = PayabliPayInStoredMethod(
             storedMethodId: "stored-123",
             method: .card,
@@ -16,6 +16,8 @@ final class PayInOutcomeRowsTests: XCTestCase {
         XCTAssertEqual(outcome.summaryRows.map(\.label), ["Code", "Stored method ID"])
         XCTAssertEqual(outcome.summaryRows.map(\.value), ["1", "stored-123"])
         XCTAssertEqual(outcome.headline, "Code 1")
+        let method = try XCTUnwrap(outcome.storedMethod)
+        XCTAssertEqual("\(method.storedMethodId)", "stored-123", "a screen interpolates the identifier")
     }
 
     func testAPaymentShowsItsCodeIdentifiersAndAmountsAndNoServiceText() {
