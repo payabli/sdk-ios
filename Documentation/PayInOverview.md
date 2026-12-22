@@ -210,7 +210,13 @@ let configuration = PayabliPayInFormConfiguration(
 ```
 
 The default card postal-code label is `Postal code`; customer billing postal
-code is `Billing postal code`.
+code is `Billing postal code`. Both take a US ZIP, five digits, 0-9, on a number pad, and keep only digits, up
+to five. A field holding something other than five digits shows "Enter 5 digits" and keeps the submit button
+disabled; a blank field shows no message. On a card the app supplies itself, the postal code is checked once
+leading and trailing whitespace is removed, and one that is not a ZIP, a ZIP+4 included, is refused before sending
+with `VALIDATION_ERROR` rather than cut. A `customerData.billingZip` the app supplies itself is sent as given and
+is not checked, unless the payer types one into a shown billing postal code field, which replaces it and is
+checked.
 
 ## Payment Summary
 

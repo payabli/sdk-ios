@@ -119,6 +119,8 @@ let result = try await payIn.capture(
 order.paymentTransId = result.transaction?.paymentTransId // store it; don't log it
 ```
 
+A card's postal code is a US ZIP: five digits, 0-9, checked once leading and trailing whitespace is removed. On a card the app supplies itself, anything else is refused before sending, with `VALIDATION_ERROR`, and a ZIP+4 is refused rather than cut to five digits. The form's postal code fields keep only digits, up to five. A `customerData.billingZip` the app supplies itself is sent as given and is not checked, unless the payer types one into a shown billing postal code field, which replaces it and is checked.
+
 In sandbox, use Payabli's [test cards](https://docs.payabli.com/guides/test-accounts-reference).
 
 ### Store a payment method and charge it later

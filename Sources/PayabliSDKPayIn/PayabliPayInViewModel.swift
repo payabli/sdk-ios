@@ -307,7 +307,7 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     var canSubmit: Bool {
-        guard !hasMarkedFieldOnScreen else { return false }
+        guard !hasMarkedFieldOnScreen, postalCodeFieldsWithMessage.isEmpty else { return false }
         switch effectiveSelectedMethod {
         case .card:
             return fieldHasRequiredValue(.cardholderName)
@@ -484,7 +484,7 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     func limitPostalCode(_ value: String) -> String {
-        String(value.prefix(PayabliPayInInputLimits.maximumPostalCodeCharacters))
+        String(value.payabliCaptureDigitsOnly.prefix(PayabliPayInInputLimits.postalCodeDigits))
     }
 
     func limitAccountHolderName(_ value: String) -> String {

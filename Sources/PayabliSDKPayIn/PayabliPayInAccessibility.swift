@@ -50,15 +50,17 @@ enum PayabliPayInAccessibility {
     ///
     /// - Parameter canSubmit: whether the form would send the submission now.
     /// - Parameter hasMarkedField: whether a refusal has a field marked on screen.
+    /// - Parameter showsFieldMessage: whether a field on screen shows a message about what it holds.
     /// - Returns: the hint, empty while the button can submit.
     static func submitHint(
         canSubmit: Bool,
-        hasMarkedField: Bool
+        hasMarkedField: Bool,
+        showsFieldMessage: Bool
     ) -> String {
         if canSubmit {
             return ""
         }
-        return hasMarkedField
+        return hasMarkedField || showsFieldMessage
             ? "Edit the fields that were not accepted before submitting."
             : "Complete required fields before submitting."
     }
@@ -85,6 +87,14 @@ enum PayabliPayInAccessibility {
             parts.append("Error: \(validationMessage).")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// A field's hint while it shows a message about what it holds.
+    ///
+    /// - Parameter message: the message the field shows, nil for none.
+    /// - Returns: the hint, or nil when the field shows no message.
+    static func fieldMessageHint(_ message: String?) -> String? {
+        message.map { "Error: \($0)." }
     }
 
     static func errorLabel(_ message: String) -> String {

@@ -274,8 +274,8 @@ final class TokenStorageClientTests: XCTestCase {
                 expiryMonth: 2, expiryYear: 2035,
                 securityCode: "123",
                 holderName: "John Doe",
-                postalCode: String(repeating: "A", count: 13)
-            ), "Card Postal Code must be 12 characters or fewer.")
+                postalCode: "12345-6789"
+            ), "Card Postal Code must be 5 digits.")
         ]
 
         for (paymentMethod, expectedMessage) in scenarios {

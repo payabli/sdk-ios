@@ -68,6 +68,8 @@ struct PayInFormCustomization: Hashable {
     var showsCustomerSection = false
     var customerSectionFirst = false
     var requiresCustomerNumber = false
+    /// Draws a billing postal code box after the card's own postal code, and after the bank account's fields.
+    var showsBillingPostalCode = false
     var groupsCardNumber = true
     var dashesExpiry = false
     var masksAccountNumber = true
@@ -76,7 +78,18 @@ struct PayInFormCustomization: Hashable {
     var failureMessagePlacement: PayabliPayInFailureMessagePlacement = .aboveSubmitButton
     var inputSizing: InputSizing = .standard
 
+    /// The launch argument and `UserDefaults` key that turns `showsBillingPostalCode` on when the tab opens.
+    static let showsBillingPostalCodeKey = "showsBillingPostalCode"
+
     init() {}
+
+    /// The default settings, with the billing postal code box drawn when `-showsBillingPostalCode YES` launched
+    /// the app.
+    static var atLaunch: PayInFormCustomization {
+        var customization = PayInFormCustomization()
+        customization.showsBillingPostalCode = UserDefaults.standard.bool(forKey: showsBillingPostalCodeKey)
+        return customization
+    }
 
     init(preset: Preset) {
         switch preset {
@@ -129,7 +142,7 @@ struct PayInFormCustomization: Hashable {
         return PayabliPayInFormConfiguration(
             allowedMethods: methods,
             defaultMethod: methods.count > 1 ? startOn : methods[0],
-            cardSections: sections(paymentFields: Self.cardFields, sectionTitle: "Your card"),
+            cardSections: sections(paymentFields: cardFields, sectionTitle: "Your card"),
             bankSections: sections(paymentFields: bankFields, sectionTitle: "Your bank"),
             labelLayout: labelsInsideFields ? .placeholder : .external,
             showsFieldLabels: !hidesLabels,
@@ -219,14 +232,16 @@ struct PayInFormCustomization: Hashable {
 
     private static let brandColor = Color(red: 0.36, green: 0.18, blue: 0.62)
 
-    private static let cardFields: [PayabliPayInField] = [
-        .cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode
-    ]
+    private var cardFields: [PayabliPayInField] {
+        [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode]
+            + (showsBillingPostalCode ? [.billingPostalCode] : [])
+    }
 
     /// A holder type the configuration supplies takes the place of its picker.
     private var bankFields: [PayabliPayInField] {
         let fields = PayabliPayInFormConfiguration.defaultBankFieldOrder
-        return fixesHolderType ? fields.filter { $0 != .accountHolderType } : fields
+        return (fixesHolderType ? fields.filter { $0 != .accountHolderType } : fields)
+            + (showsBillingPostalCode ? [.billingPostalCode] : [])
     }
 
     private var customerFields: [PayabliPayInField] {

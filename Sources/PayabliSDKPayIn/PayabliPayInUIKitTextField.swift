@@ -9,10 +9,8 @@ extension PayabliPayInField {
     /// rather than typed, so none of them raises one at all.
     var keyboardType: UIKeyboardType {
         switch self {
-        case .cardNumber, .cardSecurityCode, .routingNumber, .accountNumber:
+        case .cardNumber, .cardSecurityCode, .routingNumber, .accountNumber, .cardPostalCode, .billingPostalCode:
             .numberPad
-        case .cardPostalCode, .billingPostalCode:
-            .numbersAndPunctuation
         case .billingEmail:
             .emailAddress
         default:

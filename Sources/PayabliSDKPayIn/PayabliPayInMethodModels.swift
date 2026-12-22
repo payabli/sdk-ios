@@ -497,10 +497,10 @@ extension PayabliPayInCardData {
         guard !trimmedBillingZip.isEmpty else {
             throw PayabliPayInError.InvalidInput(field: PayInFieldPath.storedMethod(.cardzip), reason: "Card Postal Code is required.")
         }
-        guard trimmedBillingZip.count <= PayabliPayInInputLimits.maximumPostalCodeCharacters else {
+        guard trimmedBillingZip.payabliIsUSZip else {
             throw PayabliPayInError.InvalidInput(
                 field: PayInFieldPath.storedMethod(.cardzip),
-                reason: "Card Postal Code must be 12 characters or fewer."
+                reason: "Card Postal Code must be 5 digits."
             )
         }
         try securityCode.useDigitBytes(field: PayInFieldPath.storedMethod(.cardcvv), label: "CVV") { cvv in
