@@ -600,6 +600,11 @@ Default field labels:
 `PayabliPayInFormatting(...)` and any code that reads the property. The form now draws what the payer types in
 every field, the card number, CVV and account number included, and VoiceOver reads it out.
 
+Before 0.3.0 the CVV and account number were secure text fields, and the card number field showed at most the last
+four digits. From 0.3.0 screenshots, screen recordings, screen mirroring and the app switcher show all three in full. If
+your app uses a tool that records its views, such as session replay or heatmaps, set it to exclude the form. A tool
+that skipped these fields because they were secure or masked can now record the full values.
+
 ### `PayabliPayInInputSizing`
 
 | Field | Description |

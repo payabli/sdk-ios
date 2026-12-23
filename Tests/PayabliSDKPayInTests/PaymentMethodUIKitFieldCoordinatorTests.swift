@@ -177,6 +177,44 @@ final class PaymentMethodUIKitFieldCoordinatorTests: XCTestCase {
         }
     }
 
+    /// Text can change without the delegate being asked, so the field reads the cursor from the text it was given.
+    @MainActor
+    func testTextTheDelegateNeverSawIsFormattedAroundTheCursor() {
+        typealias Coordinator = PayabliPayInUIKitTextField.Coordinator
+        let events: [(name: String, send: (Coordinator, UITextField) -> Void)] = [
+            ("editing changed", { $0.editingChanged($1) }),
+            ("editing ended", { $0.textFieldDidEndEditing($1) })
+        ]
+        for event in events {
+            let viewModel = PayabliPayInViewModel(
+                component: PayabliPayIn(
+                    entryPoint: "entry",
+                    environment: .sandbox,
+                    transport: MockPaymentCaptureTransport(responseBody: "{}")
+                ),
+                operation: .storePaymentMethod()
+            )
+            var text = ""
+            let coordinator = PayabliPayInUIKitTextField(
+                text: Binding(get: { text }, set: { text = $0 }),
+                placeholder: "",
+                field: .cardNumber,
+                focusedField: .constant(nil),
+                accessibilityLabel: "Card number",
+                sanitize: viewModel.formatCardNumber
+            ).makeCoordinator()
+            let textField = UITextField()
+            textField.text = "4111111111111111"
+            UIKitTyping.select(NSRange(location: 6, length: 0), in: textField)
+
+            event.send(coordinator, textField)
+
+            XCTAssertEqual(textField.text, "4111 1111 1111 1111", event.name)
+            XCTAssertEqual(UIKitTyping.selection(in: textField), NSRange(location: 7, length: 0), event.name)
+            XCTAssertEqual(text, "4111 1111 1111 1111", event.name)
+        }
+    }
+
     @MainActor
     func testUIKitTextFieldDefaultSanitizerAllowsChangesAndRejectsInvalidRanges() {
         var text = "Hello"

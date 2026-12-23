@@ -30,7 +30,9 @@ OAuth2 credentials with a permission for each operation you use:
 
 - **The SDK's form** collects the card details and sends them itself. It doesn't pass a card number to a
   callback or write one to a log. The form's text fields and their accessibility values hold what the payer
-  types, so code in your app that reads the form's views can read it.
+  types, so code in your app that reads the form's views can read it. Screenshots, screen recordings and the
+  app switcher show the card number, security code and account number. Set any tool that records your app's
+  views, such as session replay, to exclude the form.
 - **Your own UI** passes `PayabliPayInCardData` you collected to the direct API. Your app then handles card
   numbers and security codes, which brings it into scope for PCI DSS.
 

@@ -99,6 +99,8 @@ Hosted SwiftUI view or sheet:
   out. No setting masks a field.
 - The text fields and their accessibility values hold those digits, so host
   code that reads the form's views can read them. Never generate code that does.
+- Screenshots, screen recordings and the app switcher show those digits. If the
+  host app has a session replay or heatmap tool, exclude the form from it.
 - The view uses `.privacySensitive()`.
 
 Direct async APIs:
