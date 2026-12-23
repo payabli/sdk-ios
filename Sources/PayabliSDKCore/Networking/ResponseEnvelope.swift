@@ -88,10 +88,28 @@ package enum PayabliEnvelope {
 /// request reuses the access token held by `PayabliAuth`.
 package struct PayabliV2Envelope<Data: Decodable>: Decodable {
     package let code: String
+    package let loggedCode: ResponseCode
     package let reason: String?
     package let explanation: String?
     package let action: String?
     package let data: Data?
+
+    private enum CodingKeys: String, CodingKey {
+        case code, reason, explanation, action, data
+    }
+
+    /// Reads the envelope, and its code a second time as a record may show it.
+    ///
+    /// - Parameter decoder: the decoder positioned at the envelope.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        code = try container.decode(String.self, forKey: .code)
+        loggedCode = try container.decode(ResponseCode.self, forKey: .code)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        explanation = try container.decodeIfPresent(String.self, forKey: .explanation)
+        action = try container.decodeIfPresent(String.self, forKey: .action)
+        data = try container.decodeIfPresent(Data.self, forKey: .data)
+    }
 
     /// `true` if `code` starts with `"A"` (Approved family).
     package var isApproved: Bool {

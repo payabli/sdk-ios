@@ -662,6 +662,9 @@ public struct PayabliDeclineError: PayabliError, Decodable {
 
     public let httpStatus: Int?
 
+    /// The code as a record may show it. Set only from the service's answer, never by decoding a host's text.
+    package let loggedCode: ResponseCode?
+
     static let defaultReason = "Payment declined (402)"
 
     public var type: PayabliErrorType {
@@ -695,6 +698,7 @@ public struct PayabliDeclineError: PayabliError, Decodable {
         explanation = try container.decodeIfPresent(String.self, forKey: .explanation)
         action = try container.decodeIfPresent(String.self, forKey: .action)
         httpStatus = nil
+        loggedCode = nil
     }
 
     /// The empty decline, for a 402 whose body will not decode at all.
@@ -704,23 +708,26 @@ public struct PayabliDeclineError: PayabliError, Decodable {
         explanation = nil
         action = nil
         httpStatus = nil
+        loggedCode = nil
     }
 
-    private init(copying source: PayabliDeclineError, httpStatus: Int?, rawCode: String?) {
+    private init(copying source: PayabliDeclineError, httpStatus: Int?, rawCode: String?, loggedCode: ResponseCode?) {
         self.rawCode = rawCode
         reason = source.reason
         explanation = source.explanation
         action = source.action
         self.httpStatus = httpStatus
+        self.loggedCode = loggedCode
     }
 
     /// The same decline, carrying the response's status and the code its body named.
     ///
     /// - Parameter httpStatus: the status the response itself carried.
     /// - Parameter rawCode: the code the response's body named, or nil when it named none or could not be read.
-    /// - Returns: the same decline with `httpStatus` and `rawCode` set.
-    package func carrying(httpStatus: Int?, rawCode: String?) -> PayabliDeclineError {
-        PayabliDeclineError(copying: self, httpStatus: httpStatus, rawCode: rawCode)
+    /// - Parameter loggedCode: the same code as read from the answer for a record, or nil.
+    /// - Returns: the same decline with `httpStatus`, `rawCode` and `loggedCode` set.
+    package func carrying(httpStatus: Int?, rawCode: String?, loggedCode: ResponseCode?) -> PayabliDeclineError {
+        PayabliDeclineError(copying: self, httpStatus: httpStatus, rawCode: rawCode, loggedCode: loggedCode)
     }
 
     enum CodingKeys: String, CodingKey {

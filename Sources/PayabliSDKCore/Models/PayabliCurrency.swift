@@ -13,6 +13,14 @@ import Foundation
     }
 }
 
+package extension PayabliCurrency {
+    var logged: LoggedCurrency {
+        switch self {
+        case .usd: .usd
+        }
+    }
+}
+
 package extension PayabliCurrency? {
     /// The currency a payment is sent in: the one named, or USD when none is.
     var asSent: PayabliCurrency {

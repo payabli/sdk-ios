@@ -34,4 +34,12 @@ final class SessionStateLoggingTests: XCTestCase {
             XCTAssertEqual(message.rendered, "route=\(route.rawValue)")
         }
     }
+
+    func testEachReaderCredentialKeyIsLoggedByTheKeyItReads() {
+        for key in ReaderCredentialKey.allCases {
+            let message: PayabliLogMessage = "key=\(key)"
+
+            XCTAssertEqual(message.rendered, "key=\(key.rawValue)")
+        }
+    }
 }

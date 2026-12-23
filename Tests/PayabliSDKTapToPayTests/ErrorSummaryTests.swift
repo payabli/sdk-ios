@@ -51,7 +51,7 @@ final class ErrorSummaryTests: XCTestCase {
         let reason = "Card belongs to another merchant"
         let expected: [(PayabliTTPError, String)] = [
             (.notInitialized, "notInitialized"),
-            (.invalidState(current: .ready, attempted: "charge"), "invalidState(current: ready, attempted: charge)"),
+            (.invalidState(current: .ready, attempted: "4111111111111111"), "invalidState(current: ready)"),
             (.notReady(current: .attestingDevice), "notReady(current: attestingDevice)"),
             (.devicePendingActivation(), "devicePendingActivation"),
             (.tokenExpired, "tokenExpired"),
@@ -123,10 +123,7 @@ final class ErrorSummaryTests: XCTestCase {
     /// The code tells a refused card from a broken service. The summary carries what
     /// it does not: which decline, and which status.
     func testADeclineIsNotTheSameSummaryAsAServerFailure() throws {
-        let decline = try JSONDecoder().decode(
-            PayabliDeclineError.self,
-            from: Data(#"{"code":"D2001","reason":"Do not honor","explanation":"Contact issuer"}"#.utf8)
-        )
+        let decline = try Self.serviceDecline(#"{"code":"D2001","reason":"Do not honor","explanation":"Contact issuer"}"#)
         let server = try JSONDecoder().decode(
             PayabliServerError.self,
             from: Data(#"{"title":"Internal server error","status":500}"#.utf8)
@@ -151,6 +148,60 @@ final class ErrorSummaryTests: XCTestCase {
 
         XCTAssertEqual(summary, "decline(no code)")
         XCTAssertFalse(summary.contains("Do not honor"), summary)
+    }
+
+    /// Only the service's answer names a decline's code in a record: a decline a host decodes from its own JSON carries
+    /// no code a record shows, and its summary writes `[unexpected]`.
+    func testADeclineDecodedFromAHostsJsonIsSummarizedAsUnexpected() throws {
+        for body in [#"{"code":"D2001"}"#, #"{"code":"123"}"#, #"{"code":"0425"}"#] {
+            let decline = try JSONDecoder().decode(PayabliDeclineError.self, from: Data(body.utf8))
+
+            XCTAssertNil(decline.loggedCode, body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline([unexpected])", body)
+        }
+    }
+
+    /// The code a decline's summary names is read from the same field, in the same form, as the decline's `rawCode`.
+    func testADeclineNamesOnlyTheCodeItCarries() throws {
+        let rows: [(body: String, rawCode: String?, summary: String)] = [
+            (#"{"code":"D0329"}"#, "D0329", "decline(D0329)"),
+            (#"{"responseCode":5001}"#, "5001", "decline(5001)"),
+            (#"{"code":"X","responseCode":3}"#, "X", "decline([unexpected])"),
+            (#"{"code":3,"responseCode":5001}"#, "5001", "decline(5001)"),
+            (#"{"responseCode":"0425"}"#, "425", "decline([unexpected])"),
+            (#"{"responseCode":"425"}"#, "425", "decline(425)"),
+            (#"{"responseCode":10001}"#, "10001", "decline([unexpected])"),
+            (#"{"reason":"r"}"#, nil, "decline(no code)")
+        ]
+        for row in rows {
+            let decline = try Self.serviceDecline(row.body)
+
+            XCTAssertEqual(decline.rawCode, row.rawCode, row.body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, row.summary, row.body)
+        }
+    }
+
+    /// A decline that carries a code no record may show is written `[unexpected]`, never as carrying none.
+    func testADeclineWhoseCodeIsNotLoggedIsWrittenUnexpected() throws {
+        let rows: [(body: String, rawCode: String?, summary: String)] = [
+            (#"{"responseCode":"0425"}"#, "425", "decline([unexpected])"),
+            (#"{"responseCode":"012"}"#, "12", "decline([unexpected])"),
+            (#"{"responseCode":"+12"}"#, "12", "decline([unexpected])"),
+            (#"{"reason":"Do not honor"}"#, nil, "decline(no code)")
+        ]
+        for row in rows {
+            let decline = try Self.serviceDecline(row.body)
+
+            XCTAssertEqual(decline.rawCode, row.rawCode, row.body)
+            XCTAssertNil(decline.loggedCode, row.body)
+            XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, row.summary, row.body)
+        }
+    }
+
+    func testADeclineCodeOfAnotherShapeIsWrittenUnexpected() throws {
+        let decline = try Self.serviceDecline(#"{"code":"4111111111111111","reason":"Do not honor"}"#)
+
+        XCTAssertEqual(ErrorSummary.of(PayabliPaymentError.decline(decline)).rendered, "decline([unexpected])")
     }
 
     func testAServerFailureWithoutAStatusSaysSo() throws {
@@ -220,4 +271,29 @@ final class ErrorSummaryTests: XCTestCase {
         XCTAssertEqual(summary, "NSURLErrorDomain(-1009)")
         XCTAssertFalse(summary.contains("offline"), summary)
     }
+
+    func testACancelledTaskIsNamedByItsDomain() {
+        XCTAssertEqual(ErrorSummary.of(CancellationError()).rendered, "Swift.CancellationError(1)")
+    }
+
+    func testAnErrorFromADomainNoOneListedIsWrittenOther() {
+        let error = NSError(domain: "Jane Smith", code: 3)
+
+        XCTAssertEqual(ErrorSummary.of(error).rendered, "other(3)")
+    }
+
+    /// A decline as the transport reads it from a 402 answer.
+    ///
+    /// - Parameter body: the answer's body.
+    /// - Returns: the decline `mapPayabliHTTPError` throws.
+    private static func serviceDecline(_ body: String) throws -> PayabliDeclineError {
+        do {
+            try mapPayabliHTTPError(response: PayabliResponse(statusCode: 402, headers: [:], body: Data(body.utf8)))
+        } catch let PayabliPaymentError.decline(decline) {
+            return decline
+        }
+        throw NotADecline()
+    }
+
+    private struct NotADecline: Error {}
 }

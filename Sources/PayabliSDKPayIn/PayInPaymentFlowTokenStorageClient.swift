@@ -31,7 +31,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
             // No idempotency key: this route recognises no repeat.
             let request = PayabliRequest(
                 method: .post,
-                path: PayInRoutes.storeMethod,
+                path: PayInRoutes.storeMethod.path,
                 route: PayInRoutes.storeMethod,
                 query: options.queryItems,
                 headers: [PayabliRequest.contentTypeHeader: PayabliRequest.applicationJSON],

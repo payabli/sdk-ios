@@ -55,7 +55,7 @@ final class PayInPaymentFlowClient: Sendable {
 
         let body = try PayInPaymentFlowJSONBody.encode(AuthorizedCaptureBody(paymentDetails: request.paymentDetails))
         let payabliRequest = try buildRequest(
-            path: PercentEncoding.path(from: PayInRoutes.captureAuthorized, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.captureAuthorized.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.captureAuthorized,
             query: [],
             idempotencyKey: idempotencyKey,
@@ -88,7 +88,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
 
         let payabliRequest = try buildRequest(
-            path: PercentEncoding.path(from: PayInRoutes.void, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.void.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.void,
             query: [],
             idempotencyKey: idempotencyKey
@@ -111,7 +111,7 @@ final class PayInPaymentFlowClient: Sendable {
         }
         let request = PayabliRequest(
             method: .get,
-            path: PercentEncoding.path(from: PayInRoutes.read, segment: PercentEncoding.segment(transId)),
+            path: PercentEncoding.path(from: PayInRoutes.read.path, segment: PercentEncoding.segment(transId)),
             route: PayInRoutes.read,
             isCallerRefusal: { $0.statusCode == 401 && Self.legacyCode(of: $0) == Self.callerMayNotRead }
         )
@@ -182,7 +182,7 @@ final class PayInPaymentFlowClient: Sendable {
     }
 
     private func performTransaction(
-        route: String,
+        route: RouteTemplate,
         entryPoint: String,
         request: PayabliPayInRequest,
         idempotencyKey: String,
@@ -200,7 +200,7 @@ final class PayInPaymentFlowClient: Sendable {
         do {
             body = try encodedTransactionBody(entry: entry, request: request)
             let payabliRequest = try buildRequest(
-                path: route,
+                path: route.path,
                 route: route,
                 query: request.queryItems(allowsACHValidation: allowsACHValidation),
                 idempotencyKey: idempotencyKey,
@@ -257,7 +257,7 @@ final class PayInPaymentFlowClient: Sendable {
     /// - Returns: the request the transport sends.
     private func buildRequest(
         path: String,
-        route: String,
+        route: RouteTemplate,
         query: [URLQueryItem],
         idempotencyKey: String?,
         body: Data,
@@ -286,7 +286,7 @@ final class PayInPaymentFlowClient: Sendable {
     /// - Returns: the request the transport sends, with no body.
     private func buildRequest(
         path: String,
-        route: String,
+        route: RouteTemplate,
         query: [URLQueryItem],
         idempotencyKey: String?
     ) throws -> PayabliRequest {

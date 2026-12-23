@@ -116,30 +116,26 @@ identifier_name:
 reporter: "xcode"
 
 custom_rules:
-  # A cardholder name, an account identifier or a card value reaching a log
-  # statement was found in four successive places on one branch, in the SDK, the
-  # sample app and a checked-in example. `.private` is not the fix and is not
-  # accepted here: the field does not go into the payload at all. Names only —
-  # no attempt to match a value, which would be guesswork on a variable name.
+  # A cardholder name, an account identifier or a card value never reaches a log
+  # statement. `.private` is not the fix and is not accepted here: the field does
+  # not go into the payload at all. Names only, no attempt to match a value, which
+  # would be guesswork on a variable name.
   #
-  # The span between the call and the field is bounded and lazy, and both halves
-  # matter. Unbounded `.*` matched a log call against a field name hundreds of
-  # lines below it. Bounding it to one line missed the multi-line calls this repo
-  # writes, where the argument opens on the line after `logger.info(`. And greedy
-  # `{0,160}` reads as if it works while hiding violations: the span runs forward
-  # to the furthest field it can reach, so one match swallows the next log call
-  # and that call never gets a match of its own. Lazy takes the nearest field,
-  # which is the one being logged.
-  #
-  # 160 is measured, and widening it backfires. At 400 the tree reports seven log
-  # calls that carry no value: the span runs past the end of its own call into the
-  # next statement, so `logger.error("Access token rejected and no tokenProvider
-  # configured")` matches the `accessToken` four lines below it in a thrown error's
-  # detail. The cost runs the other way too. A window is not the call, so an
-  # argument longer than it puts its tail out of reach, and the two longest calls
-  # here reach 324 and 364 characters. Following the call expression itself needs a
-  # rule compiled into SwiftLint; a `custom_rules` entry is a regex. This one is a
-  # net under the prohibition in CLAUDE.md, not a proof of it.
+  # The span between the call and the field is bounded and lazy, so it takes the
+  # nearest field, and one match does not run on into the next log call. A call
+  # whose argument opens on the line after its `(`, as the formatter wraps one, is
+  # read up to the `)` that starts a line at the call's own indentation, so a line
+  # ending in `)` inside it is crossed and a nested call's closing line is not its
+  # end; that window is 400 characters. Any other call is read up to a `)` that
+  # ends a line, within 160 characters. Where a wrapped call closes on an argument
+  # line, or with its `)` indented deeper than the call, or a one-line call's `)`
+  # is followed by more text, the span runs on into the next statement up to its
+  # window, so a name there is reported against the call. A window is not the call,
+  # so an argument longer than it puts its tail out of reach. Following the call
+  # expression itself needs a rule compiled into SwiftLint; a `custom_rules` entry
+  # is a regex. This one is a net under the prohibition in CLAUDE.md, not a proof
+  # of it. `sensitive_field_interpolated` reads every interpolation in `Sources/`,
+  # so a record built outside a log call is read too.
   #
   # `log` is in the list beside the severity methods: `os.Logger` carries
   # `log(level:_:)` as well, and a rule that names only the convenient spellings
@@ -148,27 +144,79 @@ custom_rules:
   # A bearer credential is a value CLAUDE.md forbids logging as plainly as a card
   # number, so `accessToken` and `currentToken` are here too. `accessTokenProvider`
   # is not a credential but contains the name of one, and naming a closure in a log
-  # line is legitimate, so the lookahead lets that one through.
+  # line is legitimate, so the lookahead lets that name through, and only that name:
+  # a call of it (`tokenProvider()`, `tokenProvider?()`, `(tokenProvider)()`,
+  # `tokenProvider.callAsFunction()`) or a longer name (`tokenProviderResult`)
+  # returns or holds a token and matches. The rule reads spellings, so a call
+  # through another name the provider is stored under is not seen.
   #
-  # A bare `token` holds the bearer in the transport, and it is
-  # matched where it terminates an interpolation. The word itself is ordinary in a
-  # log message — this SDK already writes "Access token refreshed" — so matching the
-  # name would report three of its own lines. Terminating rather than exact text,
-  # because `\(token, privacy: .private)` and `\(response.token)` are both the
-  # value reaching the log, and the second is how the reusable payment-method token
-  # on `PayabliPayInAPIResponse` would get there. `\(tokenProvider)` stays
-  # unmatched: it does not end the interpolation at `token`.
+  # A bare `token` holds the bearer in the transport. It and the other words in
+  # the second list (App Attest's `assertion`, `attestation` and `challenge`, a
+  # `credential`, `creds`, `jws`, `jwt`, `bearer`, `password`, `passcode`, `otp`,
+  # `nonce`, `cookie` or `privateKey`, a request's `authorization` and `header`, which
+  # carry the bearer, and a bank's or a card's `account`, `number`, `holder`, `pan`,
+  # `routing`, `digit`, `expMonth`, `expYear` and `cvc`) are
+  # ordinary in a log message ("Attestation stored", "refused the token"), so each
+  # is matched only inside an interpolation, read as the interpolated-field rule
+  # below reads one: from its `\(` or `\#(`, into one nested call and past a
+  # string key. A word matches where it starts the name, follows a lower-case
+  # letter as a capital, or follows an acronym (`URLToken`), and as a plural or
+  # before a capitalised part: `\(response.token)`, `\(refreshTokens)`,
+  # `\(tokenValue)` and `\(panLast4)` each match. `\(tokenProvider)`, `\(panel)`
+  # and `\(placeholder)` do not: a provider is not a token, and a lower-case
+  # letter follows or comes before the word. `\(accountType)`, `\(attemptNumber)`,
+  # `\(lineNumber)` and `\(PinnedTokenRefusal.x)` match too, a cost kept so a
+  # value's name is read whatever follows it. `key` is left out: every `key`
+  # interpolated in `Sources/` is a dictionary's or a coding key, and an
+  # idempotency key is held as `key` only where it is never interpolated.
+  # `signature` is left out too: its 15 interpolations in `Sources/` are the
+  # configuration's equality signatures, which hold no credential.
   #
   # `secretKey` and `apiKey` are the reader's own credentials, off the `/config`
-  # response.
+  # response, and `secret` any other, a client's included. `expiry`, `cardexp`,
+  # `cardcvv`, `cardzip` and `postalCode` are a card's values as the form and the
+  # request name them; `hardwareId`, `customerVaultId`, `methodReferenceId` and
+  # `sensitiveDigits` are a device's id, a stored customer, a stored method and a
+  # card number's digits.
   #
-  # The names are the repository's own, not a generic list: `holderName`,
-  # `achHolder`, `achAccount`, `achRouting`, `cardCvv` and `cardExpiration` all
-  # appear here, and `cardCvv` is not matched by a lowercase `cvv`.
+  # A name matches in any case where it starts a word or a capitalised part of one,
+  # and whatever follows it, so `billingEmail`, `emails`, `cardCvv` and `customerPhone`
+  # match and `capacity` and `microphone` do not. `emailCount` matches too, a false
+  # positive kept so a plural and a suffix are read. `ipAddress` is a network
+  # address, so an address after `ip` does not match.
   sensitive_field_in_log:
     name: "Sensitive field in a log statement"
-    regex: '\.(log|debug|info|notice|warning|error|fault|critical)\([\s\S]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|\\\([^)"]*\btoken[,)])|\\\((safe|identifier):[^)\n]{0,160}?(cardholderName|cardHolder|holderName|achHolder|customerName|firstName|lastName|cardNumber|[Ii]nvoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cardCvv|cvv|CVV|[Ee]xpiration|expiryMonth|expiryYear|storedMethodId|paymentToken|accessToken(?!Provider)|currentToken|secretKey|apiKey|token[,)])'
+    regex: '(?m)^([ \t]*+)[^\n]*?\.(log|debug|info|notice|warning|error|fault|critical)\((?:[ \t]*\n(?:(?!\n\1\))[\s\S]){0,400}?|(?:(?!\)\s*\n)[\s\S]){0,160}?)(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider(?![\w(?!]|[\s)]*\(|\s*\.\s*callAsFunction))|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|\\#*\((?:[^()\n]|\([^()\n]*\)|\()*?(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider(?![\w(?!]|[\s)]*\(|\s*\.\s*callAsFunction))|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|jwt|bearer|password|passcode|otp|nonce|cookie|authorization|header|privateKey|expMonth|expYear|cvc)s?(?![a-z]))'
     message: "Do not log a cardholder name, card value, account identifier, token or credential. Leave the field out of the payload; `.private` redacts a view of the log and is not sufficient."
+    severity: error
+
+  # Every interpolation in `Sources/` that names one of the fields or words listed
+  # here, wherever the string goes: an error's text, a description or a request body
+  # reaches a log, a crash report or a host without passing a log call. The
+  # interpolation is read from its `\(` (or a raw string's `\#(`) to its closing
+  # `)`, through one level of nested parentheses, on one line, so a field after a
+  # `)` that closes a second level (`\(f(g(x)).cvv)`) is not read, nor an
+  # interpolation a single-line string spreads over lines; an escaped backslash
+  # before `(` (`"\\("`) reads as one; and a line's cost grows with the number of
+  # `\(` on it. Allowed, each written whole: the formatting
+  # options `insertsCardNumberSpaces`, `masksAccountNumber` and
+  # `validatesRoutingNumberChecksum`, which are flags; `expirationSeparator`, the
+  # character the form writes between month and year; and `orderDescription ?? ""`
+  # in the request configuration's equality signature and `checkNumber ?? ""`, a
+  # check's sequence number, in the payment details' one, each held in memory and
+  # never logged; `accountId ?? ""` and `accountHolderType?.rawValue ?? ""`, written
+  # in those signatures; and `accountType.rawValue`, a bank account's checking or
+  # savings, written in its description. The rule cannot see a file: each spelling is
+  # allowed wherever in `Sources/` it is written, so a new use of one passes it and
+  # is read in review. A name rule reads names, not values: the JSON
+  # body builder's `"\(quoted(key)):\(encodedValue)"` and a signature's
+  # `customerData.payabliJSONSignature` carry a payer's values under names no rule
+  # lists, and are out of its reach.
+  sensitive_field_interpolated:
+    name: "Sensitive field interpolated"
+    included: '/Sources/'
+    regex: '\\#*\((?!(?:insertsCardNumberSpaces|masksAccountNumber|validatesRoutingNumberChecksum|(?:configuration\.formatting\.)?expirationSeparator|orderDescription \?\? ""|checkNumber \?\? ""|accountId \?\? ""|accountHolderType\?\.rawValue \?\? ""|accountType\.rawValue)\))(?:[^()\n]|\([^()\n]*\)|\()*?(?:(?:(?<![A-Za-z])|(?=[A-Z]))(?i:cardholderName|cardHolder|holderName|achHolder|customerName|fullName|firstName|lastName|cardNumber|sensitiveDigits|invoiceNumber|orderDescription|merchantOrderId|accountNumber|routingNumber|achAccount|achRouting|cvv|cardcvv|securityCode|expiration|expiry|cardexp|expiryMonth|expiryYear|storedMethodId|methodReferenceId|customerVaultId|paymentToken|accessToken(?!Provider(?![\w(?!]|[\s)]*\(|\s*\.\s*callAsFunction))|currentToken|secretKey|secret|apiKey|activationCode|idempotencyKey|deviceId|hardwareId|keyId|email|phone|customerNumber|customerId|company|zip|cardzip|postalCode|city|(?<!\bip)address|country|billingState|shippingState)|(?:(?<![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]))(?i:token(?!Provider(?![\w(?!]|[\s)]*\(|\s*\.\s*callAsFunction))|assertion|attestation|challenge|credential|creds|account|number|holder|pan|routing|digit|jws|jwt|bearer|password|passcode|otp|nonce|cookie|authorization|header|privateKey|expMonth|expYear|cvc)s?(?![a-z]))'
+    message: "Do not interpolate a cardholder name, card value, account identifier, token or credential. The string can reach a log, a crash report or a host without a log call."
     severity: error
 
   # The SDK writes to the unified log in one file, and every record reaching it is a
@@ -194,4 +242,51 @@ custom_rules:
     excluded: '/Sources/(PayabliSDKCore/Logging/PayabliLogMessage|PayabliSDKCore/Models/PayabliError|PayabliSDKTapToPay/LoggableVocabularies)\.swift$'
     regex: '\b(PayabliLoggable|logDescription|appendInterpolation)\b'
     message: "Declare what may be logged in PayabliLogMessage.swift, LoggableVocabularies.swift or, for the error type, PayabliError.swift."
+    severity: error
+
+  # A message's literal text and a route are `StaticString`s, so only source text is either.
+  # A `String` literal type, a `String` initializer or a stored `String` literal in the
+  # logging files would let a runtime string through.
+  log_literal_not_static:
+    name: "Log literal not static"
+    included: '/Sources/PayabliSDKCore/Logging/'
+    regex: '\binit\s*\(\s*(?:stringLiteral|unicodeScalarLiteral|extendedGraphemeClusterLiteral)\s+\w+\s*:\s*(?:Swift\.)?String\b|\bappendLiteral\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b|\b(?:StringLiteralType|UnicodeScalarLiteralType|ExtendedGraphemeClusterLiteralType)\s*=\s*(?:Swift\.)?String\b|\bliteral\s*:\s*(?:Swift\.)?String\b|\binit\s*\(\s*_\s+\w+\s*:\s*(?:Swift\.)?String\b'
+    message: "A log message's literal text and a route take a StaticString, never a String."
+    severity: error
+
+  # A loggable value's text is computed from what it holds, so a stored description cannot
+  # be set to a runtime string.
+  log_description_stored:
+    name: "Log description stored"
+    included: '/Sources/'
+    regex: '\blet\s+`?logDescription\b|\bvar\s+`?logDescription`?\s*(?:=|:[^{\n]*(?:=|\n|\{\s*(?:didSet|willSet)\b))'
+    message: "Compute logDescription from a closed set of values; never store it."
+    severity: error
+
+  # A log interpolation takes one of the vetted value kinds and nothing else. Any other
+  # signature, a generic one included, is refused, so no text reaches a record.
+  log_interpolation_of_text:
+    name: "Log interpolation outside the vetted kinds"
+    included: '/Sources/'
+    regex: 'func\s+`?appendInterpolation`?(?![\w`])(?!\s*\((?:_\s+value\s*:\s*(?:Int\??|Double|Decimal|Bool|some\s+PayabliLoggable)|_\s+values\s*:\s*\[\s*some\s+PayabliLoggable\s*\]|_\s+message\s*:\s*PayabliLogMessage)\s*\)\s*\{)'
+    message: "A log interpolation takes an Int, Int?, Double, Decimal, Bool, a PayabliLoggable, a list of them, or another PayabliLogMessage."
+    severity: error
+
+  # A loggable's text is chosen by its case, never read from a case's payload, so a logDescription binds none.
+  # Its body runs to the first closing brace indented 4 spaces or less. A binding moved into a helper the body calls
+  # is not seen; LoggableStorageTests builds every session state and checks the literal each writes.
+  log_description_binds_payload:
+    name: "Log description binds a payload"
+    included: '/Sources/'
+    regex: '\bvar\s+logDescription\s*:\s*String\s*\{(?:(?!\n {0,4}\})[\s\S])*?\bcase\s+(?:(?:let|var)\b|\.\w+\s*\([^)]*\b(?:let|var)\b)'
+    message: "Write a loggable's text from its case alone; bind no payload in logDescription."
+    severity: error
+
+  # The reader's credentials are read by their key, so a key a record names is the key read. Only a read of `raw`
+  # is seen. A record names a `ReaderCredentialKey` from the adapter's key lists, never text read from the answer.
+  reader_credential_read_by_text:
+    name: "Reader credential read by text"
+    included: '/Sources/PayabliSDKTapToPay/Adapters/FiservCardReader\.swift$'
+    regex: '\braw\s*\[\s*+(?!\.\w+\s*\]|\$0\s*\])'
+    message: "Read a reader credential by its ReaderCredentialKey, as raw[.apiKey]."
     severity: error

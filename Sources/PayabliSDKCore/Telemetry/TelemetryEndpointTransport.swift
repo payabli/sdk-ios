@@ -4,10 +4,10 @@ import Foundation
 /// swallowed so telemetry never blocks a payment. A batch that did not arrive is kept for the next flush, except
 /// one the service refused as too large, which is discarded.
 package actor TelemetryEndpointTransport: TelemetryTransport {
-    package static let defaultPath = "/api/v2/telemetry/sdk"
+    static let route: RouteTemplate = "/api/v2/telemetry/sdk"
+    package static let defaultPath = route.path
 
     private let transport: any PayabliTransport
-    private let path: String
     private let deviceFacts: TelemetryDeviceFacts
     private let logger: PayabliLogger
 
@@ -16,16 +16,13 @@ package actor TelemetryEndpointTransport: TelemetryTransport {
     /// setup to renew. A finished session refuses the batch before it is sent.
     ///
     /// - Parameter transport: the session's transport, so a batch takes the same path as every other route.
-    /// - Parameter path: the route the batch is posted to.
     /// - Parameter deviceFacts: the device facts each event carries.
     package init(
         transport: any PayabliTransport,
-        path: String = TelemetryEndpointTransport.defaultPath,
         deviceFacts: TelemetryDeviceFacts = .current()
     ) {
         self.init(
             transport: transport,
-            path: path,
             deviceFacts: deviceFacts,
             logger: PayabliLogger(category: .telemetry)
         )
@@ -33,12 +30,10 @@ package actor TelemetryEndpointTransport: TelemetryTransport {
 
     init(
         transport: any PayabliTransport,
-        path: String = TelemetryEndpointTransport.defaultPath,
         deviceFacts: TelemetryDeviceFacts,
         logger: PayabliLogger
     ) {
         self.transport = transport
-        self.path = path
         self.deviceFacts = deviceFacts
         self.logger = logger
     }
@@ -54,8 +49,8 @@ package actor TelemetryEndpointTransport: TelemetryTransport {
             let response = try await transport.perform(
                 PayabliRequest.json(
                     method: .post,
-                    path: path,
-                    route: path,
+                    path: Self.route.path,
+                    route: Self.route,
                     jsonBody: body,
                     isCallerRefusal: { $0.statusCode == 401 },
                     sendsOnHeldCredentialOnly: true

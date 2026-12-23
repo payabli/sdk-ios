@@ -73,6 +73,12 @@ package final class MockTapToPayProvider: TapToPayProvider, @unchecked Sendable 
         lock.withLock { _startReadingCalls }
     }
 
+    private var _lastReadRequest: CardReadRequest?
+    /// The request the last `startReading` call was handed, or nil before the first.
+    package var lastReadRequest: CardReadRequest? {
+        lock.withLock { _lastReadRequest }
+    }
+
     private var _cancelCalls = 0
     package var cancelCalls: Int {
         lock.withLock { _cancelCalls }
@@ -182,6 +188,7 @@ package final class MockTapToPayProvider: TapToPayProvider, @unchecked Sendable 
     package func startReading(_ request: CardReadRequest) async throws -> CardReadResult {
         let result: Result<CardReadResult, Error> = lock.withLock {
             _startReadingCalls += 1
+            _lastReadRequest = request
             return _readingResult
         }
         if let whileReading {
