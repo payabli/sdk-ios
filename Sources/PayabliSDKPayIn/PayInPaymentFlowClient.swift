@@ -59,7 +59,8 @@ final class PayInPaymentFlowClient: Sendable {
             route: PayInRoutes.captureAuthorized,
             query: [],
             idempotencyKey: idempotencyKey,
-            body: body
+            body: body,
+            isCallerRefusal: isPayerRefusalAnswered401
         )
         // Whether a key went out, not which one: nothing reports a key, and `perform` needs only to
         // know that this route carries one so a failure that leaves the outcome open says so.
@@ -296,6 +297,7 @@ final class PayInPaymentFlowClient: Sendable {
             route: route,
             query: query,
             headers: Self.headers(idempotencyKey: idempotencyKey),
+            isCallerRefusal: isPayerRefusalAnswered401,
             isOpenOutcome: isOpenOutcomeAnswered401
         )
     }
@@ -368,23 +370,23 @@ final class PayInPaymentFlowClient: Sendable {
         do {
             let response = try await transport.perform(request)
             answer = response
-            return try decodeResult(from: response)
+            return try decodeAnswer(from: response)
         } catch {
-            let refusal = error as? IdempotencyCheckRefusal
-            let failure: any Error = if let refusal {
-                refusal.answer
+            let mapped = error as? StatusFailure
+            let failure: any Error = if let mapped {
+                mapped.failure
             } else if PayInInterruption.isCancellation(error) {
                 CancellationError()
             } else {
                 error
             }
-            // A payer refusal and an open-outcome code each decide at any status, a 409 included, so neither is the conflict.
-            let conflict = answer.map { $0.statusCode == 409 && payerRefusalCode(of: $0) == nil && !carriesOpenOutcomeCode($0) } ?? false
+            let conflict = mapped?.isConflict ?? false
+            let refusesKey = mapped?.refusesKey ?? false
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
             let open = conflict || Self.leavesOutcomeUnknown(failure)
-            guard carriesKey, open || refusal != nil else { throw failure }
+            guard carriesKey, open || refusesKey else { throw failure }
             let interruption = PayabliPayInError.Unsettled(
                 type: conflict ? .conflict : PayInInterruption.type(of: failure),
                 cause: failure,
@@ -392,7 +394,7 @@ final class PayInPaymentFlowClient: Sendable {
                 paymentReference: nil
             )
             let onANewKey: any Error = open ? PayInOpenOutcome(interruption: interruption, cause: failure) : failure
-            guard refusal != nil else { throw onANewKey }
+            guard refusesKey else { throw onANewKey }
             throw PayInOpenOutcome(interruption: interruption, cause: failure, onANewKey: onANewKey)
         }
     }
@@ -410,48 +412,73 @@ final class PayInPaymentFlowClient: Sendable {
             ?? decoded?.responseData?.referenceId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
     }
 
-    private func decodeResult(from response: PayabliResponse) throws -> PayabliPayInResult {
-        do {
-            return try decodeAnswer(from: response)
-        } catch where refusesTheKey(response) {
-            throw IdempotencyCheckRefusal(answer: error)
-        }
-    }
-
+    /// Reads a money route's answer: by its code, then by its status, then by its body.
+    ///
+    /// - Parameter response: the answer to a money-moving request.
+    /// - Returns: the approval a 2xx carries.
+    /// - Throws: the failure the code or a 2xx body names, or a ``StatusFailure`` for any other status.
     private func decodeAnswer(from response: PayabliResponse) throws -> PayabliPayInResult {
         let transaction = Self.namedTransaction(in: response)
-        // Before the status: the service answers it as a refusal of the request, but it refuses the payer.
         if let code = payerRefusalCode(of: response) {
             throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
-        // Before the status: a code that leaves the outcome open decides at any status, since the payment may have been taken.
         if carriesOpenOutcomeCode(response), let code = serviceCode(of: response) {
             throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
         }
-        // First, because the envelope decodes this body too and keeps none of the fields it names.
-        if response.statusCode == 400 {
-            try mapPayabliHTTPError(response: response)
+        guard response.isSuccessful else {
+            throw StatusFailure(
+                failure: statusFailure(of: response, naming: transaction),
+                isConflict: response.statusCode == 409,
+                refusesKey: refusesTheKey(response)
+            )
         }
         let decoder = JSONDecoder()
         if let decoded = try? decoder.decode(PayabliPayInAPIResponse.self, from: response.body) {
-            guard decoded.isApproved, response.statusCode != 409, response.statusCode != declinedStatus else {
+            guard decoded.isApproved else {
                 throw Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
             }
             return PayabliPayInResult(apiResponse: decoded)
         }
-
         if let failure = decodeFailure(from: response, decoder: decoder) {
             throw Self.unapproved(failure.naming(transaction))
+        }
+        throw Self.undecodable(response)
+    }
+
+    /// The failure an answer's status maps to, carrying what an unapproved body says about it.
+    ///
+    /// - Parameter response: an answer off a 2xx whose code decided nothing.
+    /// - Parameter transaction: the transaction the answer names, nil when it names none.
+    /// - Returns: the failure a caller receives when the request's key was new. It is never an approval.
+    private func statusFailure(of response: PayabliResponse, naming transaction: String?) -> any Error {
+        // A 400 skips the envelope, which decodes its body too and keeps none of the fields it names.
+        if response.statusCode != 400 {
+            let decoder = JSONDecoder()
+            if let decoded = try? decoder.decode(PayabliPayInAPIResponse.self, from: response.body) {
+                if !decoded.isApproved || response.statusCode == declinedStatus {
+                    return Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
+                }
+            } else if let failure = decodeFailure(from: response, decoder: decoder) {
+                return Self.unapproved(failure.naming(transaction))
+            }
         }
 
         // A 402 never reaches the mapper's core decline. Its code is read alone, since a field the envelope failed on
         // can sit beside a code that leaves the outcome open.
         if response.statusCode == declinedStatus {
             let failure = PayabliPayInFailure(code: serviceCode(of: response), httpStatusCode: response.statusCode)
-            throw Self.unapproved(failure.naming(transaction))
+            return Self.unapproved(failure.naming(transaction))
         }
-        try mapPayabliHTTPError(response: response)
-        throw PayabliPayInError.Undecodable(reason: "Failed to decode payment capture response", httpStatus: response.statusCode)
+        do {
+            try mapPayabliHTTPError(response: response)
+        } catch {
+            return error
+        }
+        return Self.undecodable(response)
+    }
+
+    private static func undecodable(_ response: PayabliResponse) -> PayabliPayInError {
+        PayabliPayInError.Undecodable(reason: "Failed to decode payment capture response", httpStatus: response.statusCode)
     }
 
     /// The failure an unapproved answer is: a decline when it was answered 402, unless its code leaves the outcome
@@ -541,10 +568,14 @@ private struct NamedTransaction: Decodable {
     }
 }
 
-/// An answer read as refusing the idempotency key a request carried.
-private struct IdempotencyCheckRefusal: Error {
+/// A failure read from an answer's status, because no code in it decided first.
+private struct StatusFailure: Error {
     /// What the answer is when the key was new.
-    let answer: any Error
+    let failure: any Error
+    /// The answer was a `409`.
+    let isConflict: Bool
+    /// The answer refuses the idempotency key the request carried.
+    let refusesKey: Bool
 }
 
 /// A money-moving request whose outcome is open, for the facade to report once it knows which key was sent.

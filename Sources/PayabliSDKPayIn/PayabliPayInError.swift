@@ -1,9 +1,6 @@
 import Foundation
 import PayabliSDKCore
 
-/// The response-code family the service answers a refused payment with, as `isApproved` reads `A`.
-let declinedFamily = "D"
-
 /// A card-not-present failure: a payment, a read-back or a stored method that did not complete.
 ///
 /// Catch the family with `catch let error as PayabliPayInError`, or one failure by its type, for example

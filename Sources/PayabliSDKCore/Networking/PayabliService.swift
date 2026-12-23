@@ -320,14 +320,17 @@ package func serviceCode(of response: PayabliResponse) -> String? {
     (try? JSONDecoder().decode(ErrorCodeBody.self, from: response.body))?.code
 }
 
-/// The code of a response that refuses the payer, `E9005` or `E9051`. The service sends either at a status that reads
-/// as a refusal of the request, so the code decides and the status does not.
+/// The first letter of every code that declines a payment.
+package let declinedFamily = "D"
+
+/// The code of a response that refuses the payer: a decline, or `E9005` or `E9051`. The code decides whatever the
+/// status.
 ///
 /// - Parameter response: the answer whose body is read.
-/// - Returns: the refusal's code, or nil when the body names neither.
+/// - Returns: the refusal's code, or nil when the body names none.
 package func payerRefusalCode(of response: PayabliResponse) -> String? {
-    guard let code = serviceCode(of: response), ["E9005", "E9051"].contains(code) else { return nil }
-    return code
+    guard let code = serviceCode(of: response) else { return nil }
+    return code.hasPrefix(declinedFamily) || ["E9005", "E9051"].contains(code) ? code : nil
 }
 
 /// Whether a 401 refuses the payer rather than the token, which a refresh cannot fix and a replay would send
@@ -368,13 +371,14 @@ package func carriesOpenOutcomeCode(_ response: PayabliResponse) -> Bool {
     openOutcomeType(of: response) != nil
 }
 
-/// Whether an answer is read as refusing the request's idempotency key rather than the payment: a `409` that does not
-/// name the earlier payment at `responseData.referenceId`, or a `422`. A payer refusal or an open-outcome code is not.
+/// Whether a failure read from its status refuses the request's idempotency key rather than the payment: a `409` that
+/// does not name the earlier payment at `responseData.referenceId`, or a `422`.
+///
+/// Ask only once neither ``payerRefusalCode(of:)`` nor ``openOutcomeType(of:)`` has decided the answer: this reads no code.
 ///
 /// - Parameter response: the answer to a money-moving request.
 /// - Returns: true when the answer refuses the key.
 package func refusesTheKey(_ response: PayabliResponse) -> Bool {
-    guard payerRefusalCode(of: response) == nil, !carriesOpenOutcomeCode(response) else { return false }
     switch response.statusCode {
     case 409:
         return !namesEarlierPayment(response)

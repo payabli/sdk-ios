@@ -21,7 +21,7 @@ final class OpenOutcomeCodeTests: XCTestCase {
 
     func testEachTransportPredicateAnswersOnlyFor401() {
         for status in [200, 400, 409, 500] {
-            for code in ["E9060", "E9999", "E9005", "E9051"] {
+            for code in ["E9060", "E9999", "E9005", "E9051", "D0200"] {
                 XCTAssertFalse(isOpenOutcomeAnswered401(Self.answer(status, code: code)), "\(code) at \(status)")
                 XCTAssertFalse(isPayerRefusalAnswered401(Self.answer(status, code: code)), "\(code) at \(status)")
             }
@@ -30,7 +30,7 @@ final class OpenOutcomeCodeTests: XCTestCase {
             XCTAssertTrue(isOpenOutcomeAnswered401(Self.answer(401, code: code)), code)
             XCTAssertFalse(isPayerRefusalAnswered401(Self.answer(401, code: code)), code)
         }
-        for code in ["E9005", "E9051"] {
+        for code in ["E9005", "E9051", "D0200", "D1004"] {
             XCTAssertTrue(isPayerRefusalAnswered401(Self.answer(401, code: code)), code)
             XCTAssertFalse(isOpenOutcomeAnswered401(Self.answer(401, code: code)), code)
         }

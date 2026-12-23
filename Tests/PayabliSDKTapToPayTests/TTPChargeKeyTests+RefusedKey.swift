@@ -64,18 +64,26 @@ extension TTPChargeKeyTests {
         XCTAssertEqual(refused?.rawCode, "X0001")
     }
 
-    func testAnOpenCodeAtA409OnAResendLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
-        let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
-        _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
-        Self.wire.initiateStatus = 409
-        Self.wire.initiateRefusalBody = #"{"code":"E9999","reason":"Error"}"#
+    func testAnOpenCodeAtA409OrA422OnAResendLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
+        for status in [409, 422] {
+            for code in ["E9060", "E9999"] {
+                Self.wire.reset()
+                let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
+                _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
+                Self.wire.initiateStatus = status
+                Self.wire.initiateRefusalBody = #"{"code":"\#(code)","reason":"Error"}"#
 
-        let open = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
-        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+                let open = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+                _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
 
-        XCTAssertNotEqual(open?.code, 3034, "an open-outcome code decides before the key does")
-        XCTAssertEqual(open?.capture, .unknown)
-        XCTAssertEqual(Set(Self.wire.keys).count, 1, "the open outcome released its key")
+                let label = "\(status) \(code)"
+                XCTAssertNotNil(open, label)
+                XCTAssertNotEqual(open?.code, 3034, "\(label): an open-outcome code decides before the key does")
+                XCTAssertEqual(open?.rawCode, code, label)
+                XCTAssertEqual(open?.capture, .unknown, label)
+                XCTAssertEqual(Set(Self.wire.keys).count, 1, "\(label): the open outcome released its key")
+            }
+        }
     }
 
     func testA422OnAFreshKeyIsNotAnEarlierChargeUnfinished() async throws {

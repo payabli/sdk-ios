@@ -100,6 +100,6 @@ package struct PayabliV2Envelope<Data: Decodable>: Decodable {
 
     /// `true` if `code` starts with `"D"` (Declined family).
     package var isDeclined: Bool {
-        code.hasPrefix("D")
+        code.hasPrefix(declinedFamily)
     }
 }
