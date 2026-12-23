@@ -90,11 +90,18 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         do {
             let decoded = try decoder.decode(PayabliPayInTokenStorageAPIResponse.self, from: response.body)
             let approved = decoded.isSuccess == true || decoded.responseData?.resultCode == 1
-            guard approved else {
+            guard approved || decoded.isOutcomeUnreadable else {
                 throw PayabliPayInError.Refused(failure: decoded.failure(httpStatusCode: response.statusCode))
             }
+            // The method may still have been stored, so an unread outcome or a success that names none is not a refusal.
+            guard approved, let storedMethodId = decoded.responseData?.referenceId?.trimmed, !storedMethodId.isEmpty else {
+                throw PayabliPayInError.Undecodable(
+                    reason: "The response could not be read.",
+                    httpStatus: response.statusCode
+                )
+            }
             return PayabliPayInStoredMethod(
-                storedMethodId: decoded.responseData?.referenceId,
+                storedMethodId: storedMethodId,
                 method: method,
                 methodReferenceId: decoded.responseData?.methodReferenceId,
                 customerId: decoded.responseData?.customerId
@@ -130,7 +137,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         return PayabliPaymentError.validation(
             PayabliValidationError(
                 httpStatus: response.statusCode,
-                detail: decoded?.responseText.trimmed.nilIfEmpty,
+                detail: decoded?.responseText?.trimmed.nilIfEmpty,
                 rawCode: code
             )
         )
@@ -146,7 +153,7 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
     }
 }
 
-/// The body's `responseCode` alone, so a display field the full answer requires cannot hide it.
+/// The body's `responseCode` alone, so a field of the wrong type elsewhere in the answer cannot hide it.
 private struct ResponseCodeOnly: Decodable {
     let responseCode: Int?
 

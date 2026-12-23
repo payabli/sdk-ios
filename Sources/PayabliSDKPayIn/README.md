@@ -124,9 +124,12 @@ In sandbox, use Payabli's [test cards](https://docs.payabli.com/guides/test-acco
 ### Store a payment method and charge it later
 
 `storeMethod(_:)` saves a card or bank account and returns a `PayabliPayInStoredMethod`. The form does
-the same with `.storePaymentMethod(options)`, which sends those options with what the payer entered. Its `storedMethodId` is optional, and is `nil` when the service's
-answer names no ID. To charge a saved method, pass `.stored(.init(method: .card, storedMethodId: id))`
-as the payment method.
+the same with `.storePaymentMethod(options)`, which sends those options with what the payer entered.
+The `storedMethodId` of a stored method is always present. A save the service reports as successful without
+naming the method, or whose outcome can't be read, fails with `PayabliPayInError.Undecodable`: `storeMethod(_:)`
+throws it and the form passes it to `onFailed`. The method may still have been saved, so read the stored methods back from your backend before
+saving again. To charge a saved method, pass `.stored(.init(method: .card, storedMethodId: id))` as the payment
+method.
 
 ### Authorize, then capture
 
@@ -222,7 +225,7 @@ The outcomes are the ones in the root README's [Handle the outcome](../../README
 | `PayabliPayInError.Unsettled` | Unknown | Read the transaction back with `readTransaction(_:)` before charging again: pass its `paymentTransId` when it carries one. Otherwise, after `capture(_:)` or `authorize(_:)`, read it back from your backend by your `orderId`, as [After your app restarts mid-payment](#after-your-app-restarts-mid-payment) describes. After `captureAuthorizedTransaction(_:)` or `voidTransaction(_:)`, read back the transaction ID you passed. Then decide whether to call again |
 | A core `PayabliError`, such as a validation failure, a refused credential or a rate limit | On a charge, not charged; the service's answer | Branch on its `type` |
 | `PayabliPayInError.InvalidInput` or `.Refused` from `storeMethod(_:)` | The method wasn't saved | `InvalidInput` was refused before sending; `Refused` is the service refusing it. A failed status arrives as the core `PayabliError` for that status instead, and a 400 is `.validation` with the service's explanation in `detail` |
-| From `storeMethod(_:)` or a form storing a method: `PayabliPayInError.Undecodable`, a core `PayabliError` whose `type` is `.networkError` or `.serverError`, a `CancellationError`, or `PayabliPayInError.Interrupted` from the form | Unknown: the method may have been saved | Read the stored methods back before saving again |
+| From `storeMethod(_:)` or a form storing a method: `PayabliPayInError.Undecodable`, a core `PayabliError` whose `type` is `.networkError` or `.serverError`, a `CancellationError`, or `PayabliPayInError.Interrupted` from the form | Unknown: the method may have been saved | Read the stored methods back from your backend before saving again |
 
 Catch the family with `catch let error as PayabliPayInError`, or one failure by its type, for example
 `catch let error as PayabliPayInError.Unsettled`.

@@ -295,12 +295,10 @@ let stored = try await paymentFlow.storeMethod(PayabliPayInStoreRequest(
     instrument: .card(cardData),
     options: PayabliPayInStoreOptions()
 ))
-guard let storedMethodId = stored.storedMethodId else { return }
-
 let result = try await paymentFlow.capture(PayabliPayInRequest(
     paymentMethod: .stored(PayabliPayInPaymentMethod.Stored(
         method: stored.method,
-        storedMethodId: storedMethodId
+        storedMethodId: stored.storedMethodId
     )),
     options: PayabliPayInRequestConfiguration(
         paymentDetails: PayabliPayInPaymentDetails(totalAmount: 25.00),

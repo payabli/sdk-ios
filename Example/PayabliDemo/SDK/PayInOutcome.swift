@@ -56,7 +56,7 @@ struct PayInTransaction {
 
 /// The instrument behind a save.
 struct PayInStoredMethod {
-    let storedMethodId: String?
+    let storedMethodId: String
 }
 
 /// A submission that did not go through.
