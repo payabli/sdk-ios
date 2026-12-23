@@ -49,7 +49,10 @@ public final class PayabliSessionObjC: NSObject {
     /// Callable before `initialize`.
     ///
     /// - Parameter level: the lowest severity asked for.
-    @objc public static func setLogLevel(_ level: PayabliLogLevelCode) {}
+    @objc public static func setLogLevel(_ level: PayabliLogLevelCode) {
+        // Nothing reads the level yet, so it is dropped here.
+        _ = level
+    }
 }
 
 /// ``LogLevel`` for Objective-C. Raw values are public API: do not reorder or renumber.

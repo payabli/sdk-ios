@@ -21,5 +21,8 @@ public extension PayabliSession {
     /// Callable before ``initialize(config:)``.
     ///
     /// - Parameter level: the lowest severity asked for.
-    static func setLogLevel(_ level: LogLevel) {}
+    static func setLogLevel(_ level: LogLevel) {
+        // Nothing reads the level yet, so it is dropped here.
+        _ = level
+    }
 }
