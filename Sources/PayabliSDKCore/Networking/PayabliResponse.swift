@@ -19,6 +19,14 @@ package struct PayabliResponse: Sendable {
         self.body = body
     }
 
+    /// Makes a response that carries a status and nothing else.
+    ///
+    /// - Parameter statusCode: the HTTP status.
+    /// - Returns: a response with no headers and an empty body.
+    package static func withoutBody(statusCode: Int) -> PayabliResponse {
+        PayabliResponse(statusCode: statusCode, headers: [:], body: Data())
+    }
+
     /// True for 2xx.
     package var isSuccessful: Bool {
         (200 ..< 300).contains(statusCode)
@@ -36,11 +44,16 @@ package struct PayabliResponse: Sendable {
     }
 }
 
-extension PayabliResponse: CustomStringConvertible {
+extension PayabliResponse: CustomStringConvertible, CustomReflectable {
     /// Never includes the headers or the body. A synthesized description prints every property, and this
     /// type reaches assertion failures and crash reports without passing the logger; a response body may
     /// carry cardholder data and a header may carry a credential.
     package var description: String {
         "PayabliResponse(status: \(statusCode), bodyBytes: \(body.count))"
+    }
+
+    /// What `dump` and `po` show: the status and the body's size, as the description does.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["status": statusCode, "bodyBytes": body.count], displayStyle: .struct)
     }
 }

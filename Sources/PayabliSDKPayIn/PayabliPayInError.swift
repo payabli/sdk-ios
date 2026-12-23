@@ -87,9 +87,7 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
                 return .unknown
             }
             do {
-                try mapPayabliHTTPError(
-                    response: PayabliResponse(statusCode: status, headers: [:], body: Data())
-                )
+                try mapPayabliHTTPError(response: .withoutBody(statusCode: status))
                 // A status that mapping reads as success, so the service answered and what it answered was
                 // neither an approval nor a refusal.
                 return .serverError

@@ -11,8 +11,8 @@ package final class TTPTransactionClient: Sendable {
     private let transport: any PayabliTransport
     private let retryPolicy: RetryPolicy
     private let logger: PayabliLogger
-    private static let initiateRoute = "/api/v2/MoneyIn/initiate"
-    private static let updateRoute = "/api/v2/MoneyIn/update/{transId}"
+    private static let initiateRoute: RouteTemplate = "/api/v2/MoneyIn/initiate"
+    private static let updateRoute: RouteTemplate = "/api/v2/MoneyIn/update/{transId}"
 
     /// - Parameter transport: the session's authenticated transport.
     /// - Parameter retryPolicy: the policy every close runs under.
@@ -39,7 +39,7 @@ package final class TTPTransactionClient: Sendable {
     /// - Parameter customer: the customer attached to the transaction, empty for an anonymous payor.
     /// - Parameter invoice: the invoice attached, its number when one is given.
     /// - Parameter orderDescription: an order description, sent as an empty string where none is given.
-    /// - Returns: the `paymentTransId` the backend minted.
+    /// - Returns: the `paymentTransId` the backend minted, with the same id as a record may show it.
     package func initiate(
         entryPoint: String,
         deviceId: String,
@@ -48,7 +48,7 @@ package final class TTPTransactionClient: Sendable {
         customer: PayabliTTPCustomerData = PayabliTTPCustomerData(),
         invoice: PayabliTTPInvoiceData = PayabliTTPInvoiceData(),
         orderDescription: String? = nil
-    ) async throws -> String {
+    ) async throws -> OpenedPayment {
         let body = InitiateRequest(
             entryPoint: entryPoint,
             orderDescription: orderDescription ?? "",
@@ -61,7 +61,7 @@ package final class TTPTransactionClient: Sendable {
         // Bearer header is injected by the transport (AuthenticatedTransport).
         let request = try PayabliRequest.json(
             method: .post,
-            path: Self.initiateRoute,
+            path: Self.initiateRoute.path,
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
@@ -72,7 +72,7 @@ package final class TTPTransactionClient: Sendable {
         // `customerData` is the caller's whole customer record, so the body is
         // reported by size rather than by content. This route carries no assertion
         // headers; the transport's bearer is what authenticates it.
-        logger.info("[initiate] → POST \(safe: Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
+        logger.info("[initiate] → POST \(Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
 
         let envelope: PayabliV2Envelope<InitiateData>
         let status: Int
@@ -90,11 +90,8 @@ package final class TTPTransactionClient: Sendable {
             throw error
         }
 
-        logger
-            .info(
-                "[initiate] ← isApproved=\(envelope.isApproved) code=\(identifier: envelope.code) " +
-                    "paymentTransId=\(transactionId: envelope.data?.paymentTransId)"
-            )
+        let loggedId: PayabliLogMessage = envelope.data.map { "\($0.loggedTransId)" } ?? "txn=<nil>"
+        logger.info("[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.loggedCode) \(loggedId)")
 
         guard envelope.isApproved else {
             throw PayabliTTPError.paymentNotOpened(
@@ -109,7 +106,7 @@ package final class TTPTransactionClient: Sendable {
             let reason = "The opening was approved with no payment"
             throw TapToPayError(type: .decodingError, reason: reason, detail: nil, httpStatus: status, rawCode: envelope.code)
         }
-        return data.paymentTransId
+        return OpenedPayment(id: data.paymentTransId, loggedId: data.loggedTransId)
     }
 
     /// Whether `paymentTransId` names a payment the close can address. `.` and `..` pass percent-encoding unchanged
@@ -262,7 +259,7 @@ package final class TTPTransactionClient: Sendable {
     ///   may not act on the payment.
     private func send(paymentTransId: String, body: Data) async throws {
         let logger = self.logger
-        let path = PercentEncoding.path(from: Self.updateRoute, segment: PercentEncoding.segment(paymentTransId))
+        let path = PercentEncoding.path(from: Self.updateRoute.path, segment: PercentEncoding.segment(paymentTransId))
         let transport = self.transport
 
         try await Retry.run(policy: retryPolicy, logger: logger) { attempt in
@@ -275,7 +272,7 @@ package final class TTPTransactionClient: Sendable {
             )
             // The success body carries the provider's whole response, and with
             // it `paymentTokens.tokenData` and the card's expiry. Size only.
-            logger.info("[update/\(attempt)] → PATCH \(safe: Self.updateRoute) bytes=\(body.count)")
+            logger.info("[update/\(attempt)] → PATCH \(Self.updateRoute) bytes=\(body.count)")
             let response = try await transport.perform(request)
             logger.info("[update/\(attempt)] ← [\(response.statusCode)] bytes=\(response.body.count)")
             if let refusal = Self.notPermitted(response) {

@@ -11,14 +11,13 @@ enum DeviceRoute: String, Sendable, CaseIterable {
 
     /// The route as the service declares it, and the form a log names it by. The four POSTs embed no identifier, so
     /// each is also its own path; `config` embeds the entry point, so its path is resolved from the template.
-    var template: String {
-        let base = "/api/v2/device/taptopay"
-        return switch self {
-        case .challenge: "\(base)/challenge"
-        case .register: "\(base)/register"
-        case .attest: "\(base)/attest"
-        case .activate: "\(base)/activate"
-        case .config: "\(base)/config/{entry}"
+    var template: RouteTemplate {
+        switch self {
+        case .challenge: "/api/v2/device/taptopay/challenge"
+        case .register: "/api/v2/device/taptopay/register"
+        case .attest: "/api/v2/device/taptopay/attest"
+        case .activate: "/api/v2/device/taptopay/activate"
+        case .config: "/api/v2/device/taptopay/config/{entry}"
         }
     }
 
@@ -150,7 +149,7 @@ final class DeviceServiceClient: Sendable {
     /// - Returns: the raw response.
     func get(_ route: DeviceRoute, _ request: PayabliRequest) async throws -> PayabliResponse {
         // The headers carry the App Attest assertion, key id and device id.
-        logger.info("[\(route)] → GET \(safe: route.template)")
+        logger.info("[\(route)] → GET \(route.template)")
         let response = try await transport.perform(request)
         RouteAnswer.current?.response = response
         // A configuration body carries the card reader's credentials. The log gets its shape.
@@ -183,7 +182,7 @@ final class DeviceServiceClient: Sendable {
         }
         let request = try PayabliRequest.json(
             method: .post,
-            path: route.template,
+            path: route.template.path,
             route: route.template,
             headers: headers,
             jsonBody: body,
@@ -193,7 +192,7 @@ final class DeviceServiceClient: Sendable {
         // These bodies and headers are authentication material: `/activate`
         // carries the activation code, the others carry the App Attest key,
         // attestation and assertion. Endpoint and size only.
-        logger.info("[\(route)] → POST \(safe: route.template) bytes=\(request.body?.count ?? 0)")
+        logger.info("[\(route)] → POST \(route.template) bytes=\(request.body?.count ?? 0)")
 
         let response: PayabliResponse
         do {

@@ -9,7 +9,7 @@ package struct PayabliRequest: Sendable {
 
     package let method: HTTPMethod
     package let path: String
-    package let route: String?
+    package let route: RouteTemplate?
     package let query: [URLQueryItem]
     package let headers: [String: String]
     package let body: Data?
@@ -30,7 +30,7 @@ package struct PayabliRequest: Sendable {
     package init(
         method: HTTPMethod,
         path: String,
-        route: String? = nil,
+        route: RouteTemplate? = nil,
         query: [URLQueryItem] = [],
         headers: [String: String] = [:],
         body: Data? = nil,
@@ -69,7 +69,7 @@ package struct PayabliRequest: Sendable {
     package static func json(
         method: HTTPMethod,
         path: String,
-        route: String? = nil,
+        route: RouteTemplate? = nil,
         query: [URLQueryItem] = [],
         headers: [String: String] = [:],
         jsonBody: some Encodable,
@@ -95,5 +95,22 @@ package struct PayabliRequest: Sendable {
             isCredentialPinned: isCredentialPinned,
             sendsOnHeldCredentialOnly: sendsOnHeldCredentialOnly
         )
+    }
+}
+
+extension PayabliRequest: CustomStringConvertible, CustomReflectable {
+    /// The method and the route template. The headers carry the credential once the chain has run and the body can
+    /// carry card data, and this type reaches assertion failures and crash reports without passing the logger.
+    package var description: String {
+        "PayabliRequest(method: \(method.rawValue), route: \(routeText))"
+    }
+
+    /// What `dump` and `po` show: the same two values.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["method": method.rawValue, "route": routeText], displayStyle: .struct)
+    }
+
+    private var routeText: String {
+        route?.path ?? "<none>"
     }
 }

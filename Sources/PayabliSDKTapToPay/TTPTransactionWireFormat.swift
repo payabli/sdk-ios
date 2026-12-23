@@ -121,6 +121,26 @@ struct InitiateRequest: Encodable {
 
 struct InitiateData: Decodable, Sendable {
     let paymentTransId: String
+    let loggedTransId: TransactionId
+
+    private enum CodingKeys: String, CodingKey {
+        case paymentTransId
+    }
+
+    /// Reads the id, and reads it a second time as a record may show it.
+    ///
+    /// - Parameter decoder: the decoder positioned at the answer's `data`.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        paymentTransId = try container.decode(String.self, forKey: .paymentTransId)
+        loggedTransId = try container.decode(TransactionId.self, forKey: .paymentTransId)
+    }
+}
+
+/// The payment `initiate` opened: its id, and the same id as a record may show it.
+package struct OpenedPayment: Sendable {
+    package let id: String
+    package let loggedId: TransactionId
 }
 
 // MARK: - Update request (success/NFC failure)

@@ -19,20 +19,23 @@ enum ErrorSummary {
             // `NSError` on its own says nothing; the domain and code are what
             // identify a platform failure, and neither is server text.
             let ns = error as NSError
-            return "\(identifier: ns.domain)(\(ns.code))"
+            return "\(ErrorDomain(of: error))(\(ns.code))"
         }
     }
 
     /// A decline and a server failure both name their kind by a structured value: the decline's wire
-    /// code and the server's status. Neither is free text.
+    /// code and the server's status. Neither is free text. A decline whose code no record may show is
+    /// written `[unexpected]`, and one that carries no code `no code`.
     ///
     /// - Parameter error: the payment error to name for a log.
     /// - Returns: the error's kind, with its wire code or status where it carries one.
     static func of(_ error: PayabliPaymentError) -> PayabliLogMessage {
         switch error {
         case let .decline(decline):
-            guard let code = decline.rawCode else { return "decline(no code)" }
-            return "decline(\(identifier: code))"
+            if let code = decline.loggedCode {
+                return "decline(\(code))"
+            }
+            return decline.rawCode == nil ? "decline(no code)" : "decline([unexpected])"
         case let .server(server):
             guard let status = server.httpStatus else { return "server(no status)" }
             return "server(\(status))"
@@ -53,8 +56,8 @@ enum ErrorSummary {
     static func of(_ error: PayabliTTPError) -> PayabliLogMessage {
         switch error {
         case .notInitialized: return "notInitialized"
-        case let .invalidState(current, attempted):
-            return "invalidState(current: \(name(of: current)), attempted: \(identifier: attempted))"
+        case let .invalidState(current, _):
+            return "invalidState(current: \(name(of: current)))"
         case let .notReady(current): return "notReady(current: \(name(of: current)))"
         case .devicePendingActivation: return "devicePendingActivation"
         case .tokenExpired: return "tokenExpired"

@@ -61,7 +61,7 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         let shown = [host.errorDescription ?? "", nsError.localizedDescription, "\(nsError.userInfo)", "\(host)"]
         for text in shown {
             for key in FiservCardReader.requiredCredentialKeys {
-                XCTAssertFalse(text.contains(key), "\(key) in \(text)")
+                XCTAssertFalse(text.contains(key.rawValue), "\(key.rawValue) in \(text)")
             }
         }
     }
