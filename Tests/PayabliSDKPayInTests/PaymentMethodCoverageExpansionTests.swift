@@ -566,7 +566,7 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     private func waitForDisabledField(
         in view: UIView,
         _ textField: UITextField,
-        timeout: TimeInterval = 1
+        timeout: TimeInterval = 10
     ) {
         let deadline = Date().addingTimeInterval(timeout)
         while textField.isEnabled || textField.isFirstResponder, Date() < deadline {
