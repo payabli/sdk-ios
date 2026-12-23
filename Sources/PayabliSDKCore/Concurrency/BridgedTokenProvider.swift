@@ -70,29 +70,3 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
         self.value = value
     }
 }
-
-/// `NSLock`-backed reference cell used as a one-shot guard when bridging ObjC completion blocks
-/// into a `CheckedContinuation`. The host might invoke a completion block more than once —
-/// `CheckedContinuation` crashes on the second resume — so this cell serializes whether the resume
-/// has already happened. Reference type so the closure mutates shared state without `var` capture
-/// warnings under strict concurrency. Not `package`, for the same reason as `UncheckedSendableBox`
-/// above.
-private final class Locked<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    init(_ value: Value) {
-        self.value = value
-    }
-
-    /// Mutates and returns whatever the caller derives from the protected
-    /// state, atomically. Use the inout argument to read+write.
-    ///
-    /// - Parameter body: what to do to the protected state, reading and writing it through the inout argument.
-    /// - Returns: what `body` derived from the protected state.
-    func withLock<R>(_ body: (inout Value) -> R) -> R {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(&value)
-    }
-}
