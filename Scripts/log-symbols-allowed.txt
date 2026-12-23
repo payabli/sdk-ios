@@ -38,6 +38,7 @@ _OBJC_CLASS_$_NSString
 _OBJC_CLASS_$_NSURLSession
 _OBJC_CLASS_$_NSURLSessionConfiguration
 _OBJC_CLASS_$_OS_dispatch_queue
+_OBJC_CLASS_$_OS_os_log
 _OBJC_CLASS_$_UIApplication
 _OBJC_CLASS_$_UIBlurEffect
 _OBJC_CLASS_$_UIButton

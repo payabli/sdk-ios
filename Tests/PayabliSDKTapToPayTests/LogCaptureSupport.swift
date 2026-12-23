@@ -15,7 +15,11 @@ final class LogLineSink: LogSink, @unchecked Sendable {
         PayabliLogger(category: .taptopay, sink: self)
     }
 
-    func write(level _: PayabliLogger.Level, category _: PayabliLogger.Category, message: PayabliLogMessage) {
+    func isLoggable(level _: LogLevel, category _: PayabliLogger.Category) -> Bool {
+        true
+    }
+
+    func write(level _: LogLevel, category _: PayabliLogger.Category, message: PayabliLogMessage) {
         lock.withLock { recorded.append(message.rendered) }
     }
 }
@@ -77,5 +81,16 @@ func assertNoneLogged(_ values: [String], in sink: LogLineSink, file: StaticStri
         for needle in [value, String(value.suffix(4))] {
             XCTAssertFalse(lines.contains { $0.contains(needle) }, "\"\(needle)\" reached the log: \(lines)", file: file, line: line)
         }
+    }
+}
+
+extension PayabliLogger {
+    /// A logger whose cutoff lets every record through, so a test reads what each path writes whatever the
+    /// host's level. Production has no such initializer: a shipping logger reads the host's level.
+    ///
+    /// - Parameter category: the diagnostics category records are written under.
+    /// - Parameter sink: where the records go.
+    init(category: Category, sink: any LogSink) {
+        self.init(category: category, cutoff: { .debug }, sink: sink)
     }
 }

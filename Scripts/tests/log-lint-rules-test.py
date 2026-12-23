@@ -352,6 +352,44 @@ CASES += [
     Case("allows an interpolated field outside Sources", 'let text = "\\(email)"\n', TESTS, False, INTERPOLATED),
 ]
 
+BARE_NONE = "log_level_bare_none"
+CUTOFF = "log_cutoff_outside_logger"
+LEVEL_FILE = "Sources/PayabliSDKCore/Logging/LogLevelSetting.swift"
+LOGGER = "Sources/PayabliSDKCore/Logging/PayabliLogger.swift"
+
+CASES += [
+    Case("refuses a bare .none", "let level: LogLevel? = .none\n", LEVEL_FILE, rule=BARE_NONE),
+    Case("refuses a bare .none in a comparison", "let off = level == .none\n", LEVEL_FILE, rule=BARE_NONE),
+    Case("refuses a bare .none in a case", "switch level {\ncase .none: break\ndefault: break\n}\n", LEVEL_FILE,
+         rule=BARE_NONE),
+    Case("refuses a bare .none in the public level file", "let off: LogLevel = .none\n",
+         "Sources/PayabliSDKCore/Public/LogLevel.swift", rule=BARE_NONE),
+    Case("refuses a bare .none in the Objective-C file", "let off: PayabliLogLevelCode = .none\n",
+         "Sources/PayabliSDKCore/Public/PayabliSession+ObjC.swift", rule=BARE_NONE),
+    Case("allows LogLevel.none", "let off = LogLevel.none\n", LEVEL_FILE, False, BARE_NONE),
+    Case("allows PayabliLogLevelCode.none", "let off = PayabliLogLevelCode.none\n", LEVEL_FILE, False, BARE_NONE),
+    Case("allows .none in a comment", "// a bare .none is Optional.none\nlet x = 1\n", LEVEL_FILE, False,
+         BARE_NONE),
+    Case("allows a longer name than .none", "let mode: Mode = .noneOf\n", LEVEL_FILE, False, BARE_NONE),
+    Case("allows .none outside the log-level files", "let x: Int? = .none\n", SOURCE, False, BARE_NONE),
+    Case("refuses a bare .none in a log-level test", "let off: LogLevel = .none\n",
+         "Tests/PayabliSDKCoreTests/LoggerGateTests.swift", rule=BARE_NONE),
+    Case("refuses a bare .none in the sink's tests", "let off: LogLevel = .none\n",
+         "Tests/PayabliSDKCoreTests/UnifiedLogSinkLevelTests.swift", rule=BARE_NONE),
+    Case("allows .none in another test", "let x: Int? = .none\n", "Tests/PayabliSDKCoreTests/RetryTests.swift", False,
+         BARE_NONE),
+    Case("refuses a cutoff outside the logger",
+         "let logger = PayabliLogger(category: .core, sink: s, cutoff: { .debug })\n", rule=CUTOFF),
+    Case("refuses a cutoff with a space before its colon",
+         "let logger = PayabliLogger(\n    category: .core,\n    cutoff : f\n)\n",
+         "Sources/PayabliSDKCore/Network/Probe.swift", rule=CUTOFF),
+    Case("allows a cutoff in the logger", "init(category: Category, cutoff: @escaping () -> LogLevel) {}\n", LOGGER,
+         False, CUTOFF),
+    Case("allows a cutoff in a comment", "// the cutoff: what is written\nlet x = 1\n", SOURCE, False, CUTOFF),
+    Case("allows a cutoff outside Sources", "let l = PayabliLogger(category: .core, sink: s, cutoff: { .debug })\n",
+         "Tests/PayabliSDKCoreTests/Probe.swift", False, CUTOFF),
+]
+
 
 def group_at(text: str, start: int) -> str:
     """Return the regex group that opens at `start`, through its matching parenthesis.
@@ -395,6 +433,7 @@ def names_of(config: str, rule: str) -> str:
         return ""
     groups = group_at(block, fields), group_at(block, words + len(WORD_START))
     return " ".join(groups) if all(groups) else ""
+
 
 # (what it proves, text in the rule, its replacement, and the one rule it is confined to where the text is in two)
 MUTATIONS = [
@@ -571,6 +610,20 @@ MUTATIONS = [
     ("a backticked logDescription is refused", r"\bvar\s+`?logDescription`?", r"\bvar\s+logDescription"),
     ("a backticked let is refused", r"\blet\s+`?logDescription", r"\blet\s+logDescription"),
     ("a vetted signature ends at its body", r"PayabliLogMessage)\s*\)\s*\{)'", r"PayabliLogMessage)\s*\))'"),
+    ("a bare .none is refused after a word", r"(?<![\w)\]>?!])\.none\b", r"(?<![)\]>?!])\.none\b"),
+    ("a bare .none is a whole name", r"(?<![\w)\]>?!])\.none\b", r"(?<![\w)\]>?!])\.none"),
+    ("the public level file is read", r"|Public/LogLevel\.swift$", r""),
+    ("the Objective-C file is read", r"|Public/PayabliSession\+ObjC\.swift$", r""),
+    ("the log-level tests are read", r"|Tests/PayabliSDKCoreTests/(LogLevel|LoggerGate|SessionLogLevel|UnifiedLogSink)\w*\.swift$",
+     r""),
+    ("the sink's tests are read", r"|SessionLogLevel|UnifiedLogSink)", r"|SessionLogLevel)"),
+    ("a comment may hold a bare .none", "    excluded_match_kinds: [comment, doccomment, string]\n", "", BARE_NONE),
+    ("the cutoff rule reads Sources/ only", "included: '/Sources/'", "included: '/'", CUTOFF),
+    ("the logger may pass a cutoff", r"excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogger\.swift$'",
+     r"excluded: '/Nothing/'"),
+    ("a cutoff may have a space before its colon", r"'\bcutoff\s*:'", r"'\bcutoff:'"),
+    ("a comment may name the cutoff",
+     "regex: '\\bcutoff\\s*:'\n    excluded_match_kinds: [comment, doccomment, string]", "regex: '\\bcutoff\\s*:'"),
 ]
 
 
@@ -637,7 +690,9 @@ def mutated(config: str, old: str, new: str, rule: str | None) -> str | None:
     """
     start = config.find(f"\n  {rule}:\n") if rule else 0
     end = config.find("\n\n", start + 1) if rule else len(config)
-    if start == -1 or end == -1 or config[start:end].count(old) != 1:
+    if end == -1:
+        end = len(config)
+    if start == -1 or config[start:end].count(old) != 1:
         return None
     return config[:start] + config[start:end].replace(old, new) + config[end:]
 

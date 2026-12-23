@@ -1,11 +1,18 @@
-/// Where a finished log line is written.
-///
-/// This, not `PayabliLogger`, is the swap point for a different logging backend: an in-process ring
-/// buffer or a recording double receives the same text the unified log does. Anything that shortens a
+/// Where a finished log line is written, and the swap point for another backend. Anything that shortens a
 /// value does so above here, so replacing the sink cannot skip it.
-///
-/// There is no `isLoggable`: nothing gates a record on a level, and a member no caller reads is one
-/// every conformer has to guess at.
 protocol LogSink: Sendable {
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage)
+    /// Whether the backend keeps a record at `level`. The logger asks before it builds the message, and writes
+    /// only when this and its own cutoff both allow it. No default: a sink states what it keeps.
+    ///
+    /// - Parameter level: the record's level, never ``LogLevel/none``.
+    /// - Parameter category: the category the record would be written under.
+    /// - Returns: whether a record at `level` would be kept.
+    func isLoggable(level: LogLevel, category: PayabliLogger.Category) -> Bool
+
+    /// Writes one record the logger has already let through.
+    ///
+    /// - Parameter level: the record's level.
+    /// - Parameter category: the category it is written under.
+    /// - Parameter message: the checked record.
+    func write(level: LogLevel, category: PayabliLogger.Category, message: PayabliLogMessage)
 }
