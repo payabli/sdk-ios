@@ -90,7 +90,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
-SINK_SHA256 = "e216bdb49ace3835d63d2b69809c12a805b0d0fe6575578d5e15a0dfc8c1dc25"
+SINK_SHA256 = "1a597154f796171c521a27b2fa6300d6a9f5466802cf3284b755d0e354b3d334"
 # The message's file alone can set a record's text, so a change to it is reviewed with this check, as the sink's is.
 MESSAGE_SOURCE = "Sources/PayabliSDKCore/Logging/PayabliLogMessage.swift"
 MESSAGE_SHA256 = "9f84cdacef65ee372e68c27e80b79f95f14144847557a4a738e8cec793bf4b1e"

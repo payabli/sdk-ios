@@ -44,14 +44,16 @@ public final class PayabliSessionObjC: NSObject {
         }
     }
 
-    /// The bridged form of `PayabliSession.setLogLevel(_:)`. No record is held back by it yet.
+    /// The bridged form of `PayabliSession.setLogLevel(_:)`.
     ///
-    /// Callable before `initialize`.
+    /// Callable before `initialize`. A number that names no level is read as `PayabliLogLevelCodeNone`.
     ///
-    /// - Parameter level: the lowest severity asked for.
+    /// An SDK built for release, as its XCFrameworks are, writes each record's text as private, which the log shows
+    /// as `<private>`.
+    ///
+    /// - Parameter level: the lowest severity to write; `PayabliLogLevelCodeNone` writes nothing.
     @objc public static func setLogLevel(_ level: PayabliLogLevelCode) {
-        // Nothing reads the level yet, so it is dropped here.
-        _ = level
+        PayabliSession.setLogLevel(PayabliLogLevelCode(rawValue: level.rawValue)?.logLevel ?? LogLevel.none)
     }
 }
 
@@ -65,4 +67,19 @@ public final class PayabliSessionObjC: NSObject {
     case warn = 3
     case error = 4
     case fault = 5
+}
+
+extension PayabliLogLevelCode {
+    /// The Swift level. Read only after `init(rawValue:)` has accepted the number, because a switch over a
+    /// number no case names stops the process.
+    var logLevel: LogLevel {
+        switch self {
+        case PayabliLogLevelCode.none: LogLevel.none
+        case .debug: .debug
+        case .info: .info
+        case .warn: .warn
+        case .error: .error
+        case .fault: .fault
+        }
+    }
 }

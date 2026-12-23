@@ -12,7 +12,7 @@ import XCTest
 /// loses records rather than reporting a race.
 final class RecordingLogSink: LogSink, @unchecked Sendable {
     struct Record {
-        let level: PayabliLogger.Level
+        let level: LogLevel
         let category: PayabliLogger.Category
         let message: String
     }
@@ -20,7 +20,11 @@ final class RecordingLogSink: LogSink, @unchecked Sendable {
     private let lock = NSLock()
     private var written: [Record] = []
 
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
+    func isLoggable(level _: LogLevel, category _: PayabliLogger.Category) -> Bool {
+        true
+    }
+
+    func write(level: LogLevel, category: PayabliLogger.Category, message: PayabliLogMessage) {
         lock.lock()
         defer { lock.unlock() }
         written.append(Record(level: level, category: category, message: message.rendered))
@@ -191,7 +195,11 @@ final class HoldingLogSink: LogSink, @unchecked Sendable {
         self.entered = entered
     }
 
-    func write(level: PayabliLogger.Level, category: PayabliLogger.Category, message: PayabliLogMessage) {
+    func isLoggable(level _: LogLevel, category _: PayabliLogger.Category) -> Bool {
+        true
+    }
+
+    func write(level: LogLevel, category: PayabliLogger.Category, message: PayabliLogMessage) {
         guard message.rendered == held else { return }
         lock.lock()
         seen += 1
@@ -205,5 +213,16 @@ final class HoldingLogSink: LogSink, @unchecked Sendable {
 
     func open() {
         release.signal()
+    }
+}
+
+extension PayabliLogger {
+    /// A logger whose cutoff lets every record through, so a test reads what each path writes whatever the
+    /// host's level. Production has no such initializer: a shipping logger reads the host's level.
+    ///
+    /// - Parameter category: the diagnostics category records are written under.
+    /// - Parameter sink: where the records go.
+    init(category: Category, sink: any LogSink) {
+        self.init(category: category, cutoff: { .debug }, sink: sink)
     }
 }

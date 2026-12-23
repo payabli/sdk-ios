@@ -21,7 +21,7 @@ final class PayabliLoggerTests: XCTestCase {
 
         XCTAssertEqual(
             sink.records.map(\.level),
-            [.debug, .info, .warning, .error, .fault]
+            [.debug, .info, .warn, .error, .fault]
         )
         XCTAssertEqual(
             sink.records.map(\.message),

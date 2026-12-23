@@ -145,6 +145,11 @@ enum DemoSession {
     /// A canvas preview gets a session no merchant answers to, so a preview cannot reach a backend.
     static func start() async -> PayabliSession {
         let isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        // The SDK writes no logs until the host sets a level. This app turns them on in its own debug build only,
+        // so a release build of it stays silent.
+        #if DEBUG
+            PayabliSession.setLogLevel(.debug)
+        #endif
         do {
             return try await PayabliSession.initialize(config: PayabliConfig(
                 entryPoint: isPreview ? "preview-entry" : DemoConfiguration.entryPoint,

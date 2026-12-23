@@ -290,3 +290,24 @@ custom_rules:
     regex: '\braw\s*\[\s*+(?!\.\w+\s*\]|\$0\s*\])'
     message: "Read a reader credential by its ReaderCredentialKey, as raw[.apiKey]."
     severity: error
+
+  # `none` is a cutoff no record carries. Beside an optional, a bare `.none` is `Optional.none`, so the
+  # log-level code spells the level in full.
+  log_level_bare_none:
+    name: "Bare .none in log-level code"
+    included: '/(Sources/PayabliSDKCore/(Logging/|Public/LogLevel\.swift$|Public/PayabliSession\+ObjC\.swift$)|Tests/PayabliSDKCoreTests/(LogLevel|LoggerGate|SessionLogLevel|UnifiedLogSink)\w*\.swift$)'
+    regex: '(?<![\w)\]>?!])\.none\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Spell LogLevel.none or PayabliLogLevelCode.none in full: a bare .none beside an optional is Optional.none."
+    severity: error
+
+  # A shipping logger reads the host's level. Only the logger's own file passes a cutoff; a test target
+  # opens the cutoff through an initializer of its own.
+  log_cutoff_outside_logger:
+    name: "Log cutoff outside the logger"
+    included: '/Sources/'
+    excluded: '/Sources/PayabliSDKCore/Logging/PayabliLogger\.swift$'
+    regex: '\bcutoff\s*:'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Build a shipping logger with PayabliLogger(category:), which reads the host's level."
+    severity: error
