@@ -103,7 +103,7 @@ enum PayInSteps {
             ),
             form: FlowStep(
                 title: formTitle,
-                detail: "The SDK owns these fields; clear PAN never reaches the host app.",
+                detail: "The SDK collects these fields and sends them itself; it passes no card number to a callback.",
                 status: form
             ),
             result: FlowStep(title: resultTitle, detail: resultDetail, status: result)

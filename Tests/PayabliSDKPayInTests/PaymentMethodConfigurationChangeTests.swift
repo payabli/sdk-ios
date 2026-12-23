@@ -380,12 +380,8 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
     }
 
     private func type(_ text: String, into field: UITextField) {
-        let length = field.text?.utf16.count ?? 0
-        _ = field.delegate?.textField?(
-            field,
-            shouldChangeCharactersIn: NSRange(location: 0, length: length),
-            replacementString: text
-        )
+        UIKitTyping.select(NSRange(location: 0, length: field.text?.utf16.count ?? 0), in: field)
+        UIKitTyping.type(text, into: field)
     }
 }
 

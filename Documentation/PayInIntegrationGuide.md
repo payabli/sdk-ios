@@ -47,7 +47,7 @@ access-token provider model as token storage.
 
 ## 3. Choose Hosted UI Or Direct API
 
-Use hosted UI when the app must avoid clear PAN access:
+Use hosted UI when the app should not collect card or bank details itself:
 
 ```swift
 PayabliPayInForm(
@@ -495,8 +495,7 @@ let configuration = PayabliPayInFormConfiguration(
     hiddenFieldLabels: Set(placeholderFields),
     formatting: PayabliPayInFormatting(
         insertsCardNumberSpaces: true,
-        expirationSeparator: "/",
-        masksAccountNumber: true
+        expirationSeparator: "/"
     ),
     inputSizing: PayabliPayInInputSizing(
         defaultSize: PayabliPayInInputSize(height: 52, horizontalPadding: 14),
@@ -531,7 +530,7 @@ The wording is not part of the configuration: pass `labels` to `PayabliPayInForm
 | `labelLayout` | `.external` | `.external` for visible labels, `.placeholder` for placeholder-first UI. |
 | `showsFieldLabels` | nil | Optional global visible-label override. Nil follows `labelLayout`. |
 | `hiddenFieldLabels` | `[]` | Hide visible labels for specific fields. Accessibility labels remain. |
-| `formatting` | default formatting | Card spacing, expiration separator, account number masking. |
+| `formatting` | default formatting | Card spacing and expiration separator. |
 | `inputSizing` | default input sizing | Default and per-field input sizes. |
 | `cardBrandIconPlacement` | `.trailing` | `.leading`, `.trailing`, or `.hidden`. |
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
@@ -596,7 +595,15 @@ Default field labels:
 | --- | --- | --- |
 | `insertsCardNumberSpaces` | true | Adds visual card number grouping. |
 | `expirationSeparator` | `/` | Expiration separator. Empty resolves to `/`. |
-| `masksAccountNumber` | true | Masks account number input. |
+
+**Upgrading to 0.3.0:** `masksAccountNumber` is removed. Delete the argument from
+`PayabliPayInFormatting(...)` and any code that reads the property. The form now draws what the payer types in
+every field, the card number, CVV and account number included, and VoiceOver reads it out.
+
+Before 0.3.0 the CVV and account number were secure text fields, and the card number field showed at most the last
+four digits. From 0.3.0 screenshots, screen recordings, screen mirroring and the app switcher show all three in full. If
+your app uses a tool that records its views, such as session replay or heatmaps, set it to exclude the form. A tool
+that skipped these fields because they were secure or masked can now record the full values.
 
 ### `PayabliPayInInputSizing`
 

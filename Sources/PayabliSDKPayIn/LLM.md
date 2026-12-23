@@ -34,8 +34,8 @@ When summarizing the component, describe the overall capabilities as:
   of a prior authorization.
 - Configurable fields, sections, labels, placeholders, the account holder type,
   payment summary rows, validation, and visual styling.
-- A security model that lets hosted-form integrations avoid host-app access to
-  clear PAN while keeping direct APIs available for PCI-ready hosts.
+- A hosted form that collects card and bank details so the host app doesn't
+  have to, and direct APIs for PCI-ready hosts.
 - Stable accessibility identifiers, Dynamic Type support,
   and unified stored-method or transaction results.
 
@@ -90,11 +90,17 @@ There are two integration modes with different PCI implications.
 
 Hosted SwiftUI view or sheet:
 
-- Recommended when the integrator must avoid host-app access to clear PAN.
+- Recommended when the host app should not collect card or bank details itself.
 - The SDK owns the sensitive form state.
 - Full PAN, CVV, account number, routing number, access tokens, and
-  customer contact details are not exposed in result models, accessibility
-  values, UIKit text storage, or callbacks.
+  customer contact details are not exposed in result models, callbacks, or
+  logs.
+- Every field draws what the payer types, in clear, and VoiceOver reads it
+  out. No setting masks a field.
+- The text fields and their accessibility values hold those digits, so host
+  code that reads the form's views can read them. Never generate code that does.
+- Screenshots, screen recordings and the app switcher show those digits. If the
+  host app has a session replay or heatmap tool, exclude the form from it.
 - The view uses `.privacySensitive()`.
 
 Direct async APIs:
@@ -408,7 +414,7 @@ display.
 | `labelLayout` | `.external` | High-level label mode: `.external` or `.placeholder`. |
 | `showsFieldLabels` | follows `labelLayout` | Global visible-label switch. Set false for placeholder-only UI. |
 | `hiddenFieldLabels` | empty set | Hide labels for specific fields while preserving accessibility labels. |
-| `formatting` | card spaces on, `/`, account number masking on | Input formatting behavior. |
+| `formatting` | card spaces on, `/` | Input formatting behavior. |
 | `inputSizing` | 52pt high, 14pt padding | Default and per-field input size. Height is clamped to accessibility minimum. |
 | `cardBrandIconPlacement` | `.trailing` | `.leading`, `.trailing`, or `.hidden`. |
 | `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
@@ -526,7 +532,6 @@ intentionally overrides the label.
 | --- | --- | --- |
 | `insertsCardNumberSpaces` | true | Formats card number groups visually. |
 | `expirationSeparator` | `/` | Separator used in expiration entry. Empty strings resolve to `/`. |
-| `masksAccountNumber` | true | Masks account number entry in the hosted field. |
 
 `PayabliPayInInputSizing`:
 
@@ -765,8 +770,9 @@ Generated code must preserve:
   hidden visually
 - Dynamic Type behavior and vertical stacking at accessibility sizes
 - decorative card brand icons unless a useful hint is needed
-- no clear PAN, CVV, account number, routing number, access token, or customer
-  contact details in accessibility values
+- each field's accessibility value, which is the text the payer typed, or
+  "Empty"
+- no access token in accessibility values
 
 ## Validation
 

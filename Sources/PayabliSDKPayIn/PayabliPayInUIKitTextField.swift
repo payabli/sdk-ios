@@ -30,13 +30,11 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
     var keyboardType: UIKeyboardType
     var textContentType: UITextContentType?
     var autocapitalization: UITextAutocapitalizationType
-    var isSecure: Bool
     var font: UIFont
     var textColor: UIColor
     var placeholderColor: UIColor
     var accessibilityLabel: String
     var accessibilityHint: String?
-    var protectsTextContent: Bool
     var sanitize: (String) -> String
 
     init(
@@ -47,13 +45,11 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
         keyboardType: UIKeyboardType = .default,
         textContentType: UITextContentType? = nil,
         autocapitalization: UITextAutocapitalizationType = .none,
-        isSecure: Bool = false,
         font: UIFont = UIFont.preferredFont(forTextStyle: .body),
         textColor: UIColor = .label,
         placeholderColor: UIColor = .placeholderText,
         accessibilityLabel: String,
         accessibilityHint: String? = nil,
-        protectsTextContent: Bool = false,
         sanitize: @escaping (String) -> String = { $0 }
     ) {
         _text = text
@@ -63,13 +59,11 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
         self.keyboardType = keyboardType
         self.textContentType = textContentType
         self.autocapitalization = autocapitalization
-        self.isSecure = isSecure
         self.font = font
         self.textColor = textColor
         self.placeholderColor = placeholderColor
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityHint = accessibilityHint
-        self.protectsTextContent = protectsTextContent
         self.sanitize = sanitize
     }
 
@@ -119,9 +113,8 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
             }
         }
 
-        let visibleText = displayText(for: sanitizedText)
-        if textField.text != visibleText {
-            textField.text = visibleText
+        if textField.text != sanitizedText {
+            textField.text = sanitizedText
         }
 
         textField.attributedPlaceholder = attributedPlaceholder
@@ -130,14 +123,10 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
         textField.autocapitalizationType = autocapitalization
         textField.autocorrectionType = .no
         textField.spellCheckingType = .no
-        textField.isSecureTextEntry = isSecure
         textField.font = font
         textField.textColor = textColor
         textField.accessibilityLabel = accessibilityLabel
-        textField.accessibilityValue = PayabliPayInAccessibility.textFieldValue(
-            text: sanitizedText,
-            isSecure: isSecure || protectsTextContent
-        )
+        textField.accessibilityValue = PayabliPayInAccessibility.textFieldValue(text: sanitizedText)
         textField.accessibilityHint = accessibilityHint
         textField.accessibilityIdentifier = PayabliPayInAccessibility.fieldIdentifier(field)
 
@@ -195,25 +184,6 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
                 .font: font
             ]
         )
-    }
-
-    private func displayText(for sanitizedText: String) -> String {
-        guard protectsTextContent else { return sanitizedText }
-        guard field == .cardNumber else {
-            return sanitizedText.map { character in
-                character.wholeNumberValue == nil ? character : "•"
-            }
-            .map(String.init)
-            .joined()
-        }
-
-        var remainingDigits = sanitizedText.filter { $0.wholeNumberValue != nil }.count
-        return sanitizedText.map { character in
-            guard character.wholeNumberValue != nil else { return String(character) }
-            defer { remainingDigits -= 1 }
-            return remainingDigits <= 4 ? String(character) : "•"
-        }
-        .joined()
     }
 
     final class Coordinator: NSObject, UITextFieldDelegate {
@@ -284,10 +254,6 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
         }
 
         @objc func editingChanged(_ textField: UITextField) {
-            guard !parent.protectsTextContent else {
-                displayCurrentValue(in: textField)
-                return
-            }
             apply(textField.text ?? "", to: textField)
         }
 
@@ -298,10 +264,6 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
         func textFieldDidEndEditing(_ textField: UITextField) {
             if parent.focusedField == parent.field {
                 parent.focusedField = nil
-            }
-            guard !parent.protectsTextContent else {
-                displayCurrentValue(in: textField)
-                return
             }
             apply(textField.text ?? "", to: textField)
         }
@@ -322,83 +284,66 @@ struct PayabliPayInUIKitTextField: UIViewRepresentable {
             shouldChangeCharactersIn range: NSRange,
             replacementString string: String
         ) -> Bool {
-            guard !parent.protectsTextContent else {
-                applyProtectedChange(in: range, replacementString: string, to: textField)
-                return false
-            }
-
             let currentText = textField.text ?? ""
             guard let textRange = Range(range, in: currentText) else {
                 return false
             }
 
-            let proposedText = currentText.replacingCharacters(in: textRange, with: string)
-            let sanitizedText = parent.sanitize(proposedText)
-
-            guard sanitizedText == proposedText else {
-                apply(sanitizedText, to: textField)
-                return false
+            var editedRange = textRange
+            var proposedText = currentText.replacingCharacters(in: editedRange, with: string)
+            if string.isEmpty, currentText[textRange].count == 1,
+               parent.sanitize(proposedText) == parent.sanitize(currentText)
+            {
+                // Only a character the field inserted was deleted, and it would come straight back, so the digit next
+                // to it goes instead. UIKit selects the character first when deleting forward, not for a backspace, so
+                // deleting a space the payer selected also counts as forward.
+                let deletesForward = textField.selectedTextRange?.isEmpty == false
+                if deletesForward, textRange.upperBound < currentText.endIndex {
+                    editedRange = textRange.lowerBound ..< currentText.index(after: textRange.upperBound)
+                } else if !deletesForward, textRange.lowerBound > currentText.startIndex {
+                    editedRange = currentText.index(before: textRange.lowerBound) ..< textRange.upperBound
+                }
+                proposedText = currentText.replacingCharacters(in: editedRange, with: string)
             }
 
-            return true
+            guard editedRange != textRange || parent.sanitize(proposedText) != proposedText else {
+                return true
+            }
+
+            apply(proposedText, to: textField, cursorAfter: currentText[..<editedRange.lowerBound] + string)
+            return false
         }
 
-        private func apply(_ value: String, to textField: UITextField) {
+        /// Writes what the field accepts of a value to the field and the form.
+        ///
+        /// - Parameter value: the text to accept.
+        /// - Parameter textField: the field that draws it.
+        /// - Parameter leadingText: the part of `value` the cursor follows, or nil for the text before the cursor now.
+        private func apply(_ value: String, to textField: UITextField, cursorAfter leadingText: String? = nil) {
             let sanitizedText = parent.sanitize(value)
             if textField.text != sanitizedText {
+                let leadingText = leadingText ?? textBeforeCursor(in: textField)
                 textField.text = sanitizedText
+                placeCursor(after: parent.sanitize(leadingText), in: textField)
+            } else if let leadingText {
+                placeCursor(after: parent.sanitize(leadingText), in: textField)
             }
             if parent.text != sanitizedText {
                 parent.text = sanitizedText
             }
         }
 
-        private func applyProtectedChange(
-            in range: NSRange,
-            replacementString string: String,
-            to textField: UITextField
-        ) {
-            let currentText = parent.sanitize(parent.text)
-            let displayText = parent.displayText(for: currentText)
-            guard let displayRange = Range(range, in: displayText) else {
-                displayCurrentValue(in: textField)
-                return
-            }
-
-            let lowerOffset = displayText.distance(from: displayText.startIndex, to: displayRange.lowerBound)
-            let upperOffset = displayText.distance(from: displayText.startIndex, to: displayRange.upperBound)
-            guard let lowerBound = currentText.index(
-                currentText.startIndex,
-                offsetBy: lowerOffset,
-                limitedBy: currentText.endIndex
-            ),
-                let upperBound = currentText.index(
-                    currentText.startIndex,
-                    offsetBy: upperOffset,
-                    limitedBy: currentText.endIndex
-                )
-            else {
-                displayCurrentValue(in: textField)
-                return
-            }
-
-            let proposedText = currentText.replacingCharacters(
-                in: lowerBound ..< upperBound,
-                with: string
-            )
-            let sanitizedText = parent.sanitize(proposedText)
-            if parent.text != sanitizedText {
-                parent.text = sanitizedText
-            }
-            textField.text = parent.displayText(for: sanitizedText)
+        private func textBeforeCursor(in textField: UITextField) -> String {
+            guard let cursor = textField.selectedTextRange?.end,
+                  let before = textField.textRange(from: textField.beginningOfDocument, to: cursor)
+            else { return textField.text ?? "" }
+            return textField.text(in: before) ?? ""
         }
 
-        private func displayCurrentValue(in textField: UITextField) {
-            let sanitizedText = parent.sanitize(parent.text)
-            if parent.text != sanitizedText {
-                parent.text = sanitizedText
-            }
-            textField.text = parent.displayText(for: sanitizedText)
+        private func placeCursor(after leadingText: String, in textField: UITextField) {
+            let end = textField.endOfDocument
+            let cursor = textField.position(from: textField.beginningOfDocument, offset: leadingText.utf16.count) ?? end
+            textField.selectedTextRange = textField.textRange(from: cursor, to: cursor)
         }
     }
 }

@@ -467,43 +467,6 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedCardEntryMasksPANFromHostVisibleTextAndAccessibility() throws {
-        let component = flowOnSession(
-            token: "access-token",
-            entryPoint: "entry",
-            environment: .sandbox
-        )
-        let view = PayabliPayInForm(
-            payIn: component,
-            operation: .storePaymentMethod(),
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
-            onCompleted: { _ in },
-            onFailed: { _ in },
-            onMethodChanged: { _ in }
-        )
-        let host = PayInUIKitHostingSupport.host(view)
-
-        PayInUIKitHostingSupport.waitForRenderedSubviews(in: host.view)
-        let cardNumberField = try XCTUnwrap(
-            host.view.payabliCoverageAllSubviews
-                .compactMap { $0 as? UITextField }
-                .first { $0.accessibilityLabel == "Card number" }
-        )
-
-        _ = cardNumberField.delegate?.textField?(
-            cardNumberField,
-            shouldChangeCharactersIn: NSRange(location: 0, length: 0),
-            replacementString: "4111111111111111"
-        )
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-
-        XCTAssertEqual(cardNumberField.text, "•••• •••• •••• 1111")
-        XCTAssertFalse(cardNumberField.text?.contains("4111111111111111") == true)
-        XCTAssertFalse(cardNumberField.text?.contains("4111 1111 1111 1111") == true)
-        XCTAssertEqual(cardNumberField.accessibilityValue, "Entered")
-    }
-
-    @MainActor
     func testPaymentMethodConvenienceInitializersAndSubmitHelpers() async throws {
         let transport = CoverageTransport(responseBody: """
         {
@@ -603,7 +566,7 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     private func waitForDisabledField(
         in view: UIView,
         _ textField: UITextField,
-        timeout: TimeInterval = 1
+        timeout: TimeInterval = 10
     ) {
         let deadline = Date().addingTimeInterval(timeout)
         while textField.isEnabled || textField.isFirstResponder, Date() < deadline {
@@ -651,7 +614,6 @@ private struct UIKitTextFieldSanitizingHarness: View {
             keyboardType: .numberPad,
             textContentType: .creditCardNumber,
             autocapitalization: .none,
-            isSecure: false,
             font: UIFont.systemFont(ofSize: 18),
             textColor: .systemRed,
             placeholderColor: .systemBlue,

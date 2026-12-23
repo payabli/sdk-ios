@@ -55,7 +55,7 @@ The component supports four PayIn workflows:
 
 | Workflow | API surface | Endpoint family | Notes |
 | --- | --- | --- | --- |
-| Store card or bank account payment method | Hosted form and direct async API | `/api/TokenStorage/add` | Use hosted form when the host app must not access clear PAN. |
+| Store card or bank account payment method | Hosted form and direct async API | `/api/TokenStorage/add` | Use the hosted form when the host app should not collect card details itself. |
 | Capture transaction | Hosted form and direct async API | `/api/v2/MoneyIn/getpaid` | Hosted form collects card or bank account; direct API also supports stored, cloud, check, and cash methods. |
 | Authorize transaction | Hosted form and direct async API | `/api/v2/MoneyIn/authorize` | The hosted form collects a card only. The direct API accepts a card, a stored card, or a cloud device. |
 | Capture prior authorization | Direct async API | `/api/v2/MoneyIn/capture/{transId}` | Uses a prior authorization transaction ID. |
@@ -89,11 +89,13 @@ integrators to manually supply a `requestToken` header.
 ## Hosted Form Versus Direct API
 
 The hosted SwiftUI form and sheet are recommended for integrations where the
-host app must avoid direct access to clear card data. In hosted form mode:
+host app should not collect card or bank details itself. In hosted form mode:
 
 - the SDK owns card and bank account field state
-- clear PAN is not written into host-visible `UITextField.text`
-- accessibility values do not expose sensitive values
+- every field draws what the payer types, and VoiceOver reads it out
+- the text fields and their accessibility values hold what is typed, so host code
+  that reads the form's views can read it
+- nothing the payer types is written to a log or a telemetry event
 - completion callbacks return stored-method or transaction results, not raw
   card or bank data
 

@@ -28,8 +28,11 @@ OAuth2 credentials with a permission for each operation you use:
 
 ### Choose the form or your own UI
 
-- **The SDK's form** keeps the card number inside SDK-owned state. It isn't written into a text field's
-  `text`, an accessibility value or a callback, so your code never handles a card number.
+- **The SDK's form** collects the card details and sends them itself. It doesn't pass a card number to a
+  callback or write one to a log. The form's text fields and their accessibility values hold what the payer
+  types, so code in your app that reads the form's views can read it. Screenshots, screen recordings and the
+  app switcher show the card number, security code and account number. Set any tool that records your app's
+  views, such as session replay, to exclude the form.
 - **Your own UI** passes `PayabliPayInCardData` you collected to the direct API. Your app then handles card
   numbers and security codes, which brings it into scope for PCI DSS.
 
@@ -308,8 +311,8 @@ for the text fields.
 
 - Touch targets of at least 44 points.
 - Accessible labels, including when the visible labels are hidden.
-- Secure accessibility values for the card number and CVV, and for the account number while
-  `formatting.masksAccountNumber` is on, which is the default. The routing number isn't masked.
+- Every field draws what the payer types, the card number, CVV and account number included, and
+  VoiceOver reads out its label and value.
 - Announcements when card number validation changes.
 - Dynamic Type, with paired fields stacked at accessibility sizes.
 

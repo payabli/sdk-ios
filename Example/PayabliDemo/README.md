@@ -110,8 +110,7 @@ access token.
 
 The sample uses the public `PayabliPayIn` initializers and the
 SDK-owned transport path. This preserves the hosted-form security model: clear
-PAN is not exposed to host-visible text fields, accessibility values,
-callbacks, or custom transports.
+PAN is not exposed to callbacks or custom transports.
 
 ## Architecture notes
 

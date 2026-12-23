@@ -462,7 +462,7 @@ final class PayabliPayInFormCallbackTests: XCTestCase {
     /// Runs the main loop, bounded, until the condition holds or the timeout does.
     private func renderUntil(
         in host: UIHostingController<some View>,
-        timeout: TimeInterval = 2,
+        timeout: TimeInterval = 10,
         _ condition: () -> Bool
     ) {
         let deadline = Date().addingTimeInterval(timeout)

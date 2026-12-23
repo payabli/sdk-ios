@@ -227,9 +227,7 @@ private struct FailingForm {
     }
 
     private func field(_ name: String) -> XCUIElement {
-        let identifier = "payabli.payIn.field.\(name)"
-        // The CVV is a secure field, so it is not among the text fields.
-        return name == "cardSecurityCode" ? app.secureTextFields[identifier] : app.textFields[identifier]
+        app.textFields["payabli.payIn.field.\(name)"]
     }
 
     private func scrollTo(_ element: XCUIElement) {

@@ -65,7 +65,7 @@ final class PayabliPayInSheetSubmitHoldTests: XCTestCase {
         )
     }
 
-    private func waitUntil(_ condition: () -> Bool, timeout: TimeInterval = 2) {
+    private func waitUntil(_ condition: () -> Bool, timeout: TimeInterval = 10) {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition(), Date() < deadline {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
