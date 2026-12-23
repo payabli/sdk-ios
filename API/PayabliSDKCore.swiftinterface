@@ -351,6 +351,23 @@ public enum PayabliCore {
     get
   }
 }
+public enum LogLevel : Swift::Comparable, Swift::Sendable {
+  case debug
+  case info
+  case warn
+  case error
+  case fault
+  case none
+  public static func < (a: PayabliSDKCore::LogLevel, b: PayabliSDKCore::LogLevel) -> Swift::Bool
+  public static func == (a: PayabliSDKCore::LogLevel, b: PayabliSDKCore::LogLevel) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+extension PayabliSDKCore::PayabliSession {
+  public static func setLogLevel(_ level: PayabliSDKCore::LogLevel)
+}
 public struct PayabliConfig : Swift::Sendable {
   public let entryPoint: Swift::String
   public let environment: PayabliSDKCore::PayabliEnvironment
@@ -379,7 +396,21 @@ extension PayabliSDKCore::PayabliConfig : Swift::CustomStringConvertible {
     @objc get
   }
   @objc public static func initialize(tokenHandler: @escaping (@escaping (Swift::String?, Foundation::NSError?) -> Swift::Void) -> Swift::Void, entryPoint: Swift::String, environment: PayabliSDKCore::PayabliEnvironment) async throws
+  @objc public static func setLogLevel(_ level: PayabliSDKCore::PayabliLogLevelCode)
   @objc deinit
+}
+@objc public enum PayabliLogLevelCode : Swift::Int, Swift::Sendable {
+  case none = 0
+  case debug = 1
+  case info = 2
+  case warn = 3
+  case error = 4
+  case fault = 5
+  public init?(rawValue: Swift::Int)
+  public typealias RawValue = Swift::Int
+  public var rawValue: Swift::Int {
+    get
+  }
 }
 @_hasMissingDesignatedInitializers final public class PayabliSession : @unchecked Swift::Sendable {
   final public var deviceId: Swift::String? {
@@ -421,3 +452,7 @@ extension PayabliSDKCore::PayabliErrorCategory : Swift::RawRepresentable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::Equatable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::Hashable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::RawRepresentable {}
+extension PayabliSDKCore::LogLevel : Swift::Hashable {}
+extension PayabliSDKCore::PayabliLogLevelCode : Swift::Equatable {}
+extension PayabliSDKCore::PayabliLogLevelCode : Swift::Hashable {}
+extension PayabliSDKCore::PayabliLogLevelCode : Swift::RawRepresentable {}

@@ -43,4 +43,23 @@ public final class PayabliSessionObjC: NSObject {
             throw error.payabliNSError(domain: sessionErrorDomain)
         }
     }
+
+    /// The bridged form of `PayabliSession.setLogLevel(_:)`. No record is held back by it yet.
+    ///
+    /// Callable before `initialize`.
+    ///
+    /// - Parameter level: the lowest severity asked for.
+    @objc public static func setLogLevel(_ level: PayabliLogLevelCode) {}
+}
+
+/// ``LogLevel`` for Objective-C. Raw values are public API: do not reorder or renumber.
+///
+/// `none` is 0, so an Objective-C variable nobody set holds the level that admits nothing.
+@objc public enum PayabliLogLevelCode: Int, Sendable {
+    case none = 0
+    case debug = 1
+    case info = 2
+    case warn = 3
+    case error = 4
+    case fault = 5
 }
