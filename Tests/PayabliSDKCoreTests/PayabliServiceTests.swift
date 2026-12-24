@@ -112,6 +112,7 @@ final class PayabliServiceTests: XCTestCase {
         let request = PayabliRequest(method: .post, path: "/api/v2/MoneyIn/getpaid")
         let envelope = try await service().performV2(request, decoding: FakeData.self)
         XCTAssertTrue(envelope.isApproved)
+        XCTAssertFalse(envelope.isDeclined)
         XCTAssertEqual(envelope.data?.paymentTransId, "txn_002")
     }
 

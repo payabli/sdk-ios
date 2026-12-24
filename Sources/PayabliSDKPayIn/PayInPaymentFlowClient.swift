@@ -444,7 +444,7 @@ final class PayInPaymentFlowClient: Sendable {
             )
         }
         let decoder = JSONDecoder()
-        if let decoded = try? decoder.decode(PayabliPayInAPIResponse.self, from: response.body) {
+        if let decoded = try? decoder.decode(PayabliV2Envelope<PayabliPayInTransaction>.self, from: response.body) {
             guard decoded.isApproved else {
                 throw Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
             }
@@ -465,7 +465,7 @@ final class PayInPaymentFlowClient: Sendable {
         // A 400 skips the envelope, which decodes its body too and keeps none of the fields it names.
         if response.statusCode != 400 {
             let decoder = JSONDecoder()
-            if let decoded = try? decoder.decode(PayabliPayInAPIResponse.self, from: response.body) {
+            if let decoded = try? decoder.decode(PayabliV2Envelope<PayabliPayInTransaction>.self, from: response.body) {
                 if !decoded.isApproved || response.statusCode == declinedStatus {
                     return Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
                 }
@@ -670,7 +670,7 @@ private struct PayInPaymentFlowFailureEnvelope: Decodable {
             return true
         }
         if let code = code?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty {
-            return !code.hasPrefix("A")
+            return !PaymentAnswerCode.isApproval(code)
         }
         if !(200 ..< 300).contains(httpStatusCode), preferredMessage != nil {
             return true

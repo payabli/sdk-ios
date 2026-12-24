@@ -34,10 +34,18 @@ package enum PaymentAnswerCode: Equatable, Sendable {
         self.init(code: code)
     }
 
+    /// Whether a code is one of the approvals, which all start with `A`.
+    ///
+    /// - Parameter code: the code exactly as the service wrote it.
+    /// - Returns: true for an approval; false otherwise.
+    package static func isApproval(_ code: String) -> Bool {
+        code.hasPrefix("A")
+    }
+
     /// Whether a code is one of the declines, which all start with `D`.
     ///
     /// - Parameter code: the code exactly as the service wrote it.
-    /// - Returns: true for a decline; false for any other refusal of the payer.
+    /// - Returns: true for a decline; false otherwise.
     package static func isDecline(_ code: String) -> Bool {
         code.hasPrefix("D")
     }

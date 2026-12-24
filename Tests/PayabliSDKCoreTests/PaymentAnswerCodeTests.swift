@@ -54,10 +54,27 @@ final class PaymentAnswerCodeTests: XCTestCase {
         }
     }
 
-    func testOnlyADCodeIsADecline() {
-        XCTAssertTrue(PaymentAnswerCode.isDecline("D0200"))
-        for code in ["E9005", "E9051", "E9060", "A0001", ""] {
-            XCTAssertFalse(PaymentAnswerCode.isDecline(code), code)
+    func testOnlyAnACodeIsAnApprovalAndOnlyADCodeIsADecline() {
+        let codes: [(code: String, approval: Bool, decline: Bool)] = [
+            ("A01", true, false),
+            ("A0001", true, false),
+            ("D05", false, true),
+            ("D0200", false, true),
+            ("E99", false, false),
+            ("E9005", false, false),
+            ("E9051", false, false),
+            ("E9060", false, false),
+            ("a0001", false, false),
+            ("d0329", false, false),
+            (" A0001", false, false),
+            ("", false, false)
+        ]
+        for (code, approval, decline) in codes {
+            XCTAssertEqual(PaymentAnswerCode.isApproval(code), approval, code)
+            XCTAssertEqual(PaymentAnswerCode.isDecline(code), decline, code)
+            let envelope = PayabliV2Envelope<String>(code: code)
+            XCTAssertEqual(envelope.isApproved, approval, code)
+            XCTAssertEqual(envelope.isDeclined, decline, code)
         }
     }
 

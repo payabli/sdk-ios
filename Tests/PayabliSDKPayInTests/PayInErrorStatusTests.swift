@@ -93,6 +93,41 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(retryKeys, ["k1", "k1"])
     }
 
+    func testAnApprovalIsReadWhateverTypeItsTokenFieldHas() async throws {
+        for token in ["42", "null", #""text""#, #"{"id":1}"#] {
+            let body = #"{"code":"A0000","reason":"Approved","explanation":"Paid","action":"None","#
+                + #""data":{"paymentTransId":"trans-1"},"token":\#(token)}"#
+            let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 200, responseBody: body))
+
+            let result = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-token")
+
+            XCTAssertEqual(result.code, "A0000", token)
+            XCTAssertEqual(result.reason, "Approved", token)
+            XCTAssertEqual(result.explanation, "Paid", token)
+            XCTAssertEqual(result.action, "None", token)
+            XCTAssertEqual(result.transaction?.paymentTransId, "trans-1", token)
+        }
+    }
+
+    func testA2xxWhoseCodeIsNeitherAnApprovalNorDecidedIsAnError() async throws {
+        for code in ["E7018", "E4001", "a0000", ""] {
+            let body = #"{"code":"\#(code)","reason":"Refused","explanation":"Why","action":"Fix it","data":{"paymentTransId":"trans-1"}}"#
+            let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 200, responseBody: body))
+
+            let error = await failure {
+                _ = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-neither")
+            }
+
+            let open = try XCTUnwrap(error as? PayInOpenOutcome, "\(code): got \(error)")
+            let service = try XCTUnwrap(open.cause as? PayabliPayInError.ServiceError, "\(code): got \(open.cause)")
+            XCTAssertEqual(service.failure.code, code)
+            XCTAssertEqual(service.failure.reason, "Refused", code)
+            XCTAssertEqual(service.failure.explanation, "Why", code)
+            XCTAssertEqual(service.failure.action, "Fix it", code)
+            XCTAssertEqual(service.httpStatus, 200, code)
+        }
+    }
+
     private static let approvedBody = #"{"code":"A0000","reason":"Approved","data":{"paymentTransId":"trans-1"}}"#
 
     /// What a capture answered `status` with `body` fails with, and the keys it and a declared retry sent.

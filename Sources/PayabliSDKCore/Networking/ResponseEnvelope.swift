@@ -84,8 +84,7 @@ package enum PayabliEnvelope {
 // MARK: - MoneyIn v2 envelope
 
 /// v2 response envelope used by MoneyIn APIs: `code`, `reason`, `explanation`, `action` and `data`.
-/// Success is `code.hasPrefix("A")`. An envelope-level `token` field is not read: every authenticated
-/// request reuses the access token held by `PayabliAuth`.
+/// The answer's `token` field is not read, whatever its type.
 package struct PayabliV2Envelope<Data: Decodable>: Decodable {
     package let code: String
     package let reason: String?
@@ -93,8 +92,25 @@ package struct PayabliV2Envelope<Data: Decodable>: Decodable {
     package let action: String?
     package let data: Data?
 
-    /// `true` if `code` starts with `"A"` (Approved family).
+    package init(
+        code: String,
+        reason: String? = nil,
+        explanation: String? = nil,
+        action: String? = nil,
+        data: Data? = nil
+    ) {
+        self.code = code
+        self.reason = reason
+        self.explanation = explanation
+        self.action = action
+        self.data = data
+    }
+
     package var isApproved: Bool {
-        code.hasPrefix("A")
+        PaymentAnswerCode.isApproval(code)
+    }
+
+    package var isDeclined: Bool {
+        PaymentAnswerCode.isDecline(code)
     }
 }

@@ -1,3 +1,4 @@
+@testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
 import XCTest
 
@@ -19,7 +20,7 @@ final class PayInOutcomeRowsTests: XCTestCase {
     }
 
     func testAPaymentShowsItsCodeIdentifiersAndAmountsAndNoServiceText() {
-        let response = PayabliPayInAPIResponse(
+        let response = PayabliV2Envelope(
             code: "A0000",
             reason: "service-reason",
             explanation: "service-explanation",
