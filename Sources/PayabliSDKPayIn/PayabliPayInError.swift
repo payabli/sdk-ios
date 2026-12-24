@@ -77,7 +77,7 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
             if let open = openOutcome(of: failure) {
                 return open
             }
-            if failure.code?.hasPrefix(declinedFamily) == true {
+            if failure.code.map(PaymentAnswerCode.isDecline) == true {
                 return .paymentDeclined
             }
             guard let status = failure.status ?? failure.httpStatusCode else {
@@ -108,7 +108,8 @@ public class PayabliPayInError: PayabliError, @unchecked Sendable {
         /// - Parameter code: the code exactly as the service wrote it.
         /// - Returns: `.unknown` or `.serverError` when the code leaves the outcome open; otherwise nil.
         static func openOutcome(code: String) -> PayabliErrorType? {
-            openOutcomeType(code: code)
+            guard case let .outcomeOpen(_, type) = PaymentAnswerCode(code: code) else { return nil }
+            return type
         }
     }
 

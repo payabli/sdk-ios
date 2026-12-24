@@ -5,13 +5,10 @@ import XCTest
 /// A refusal of the key a payment carried keeps a resent key held and its clock unchanged.
 @MainActor
 extension PayInHeldKeyTests {
-    /// A JSON refusal that names no earlier payment.
     static let stillRunning = #"{"success":false,"error":"IDEMPOTENCY_IN_PROGRESS","message":"A request with this idempotency key is still running. Retry shortly.","traceId":"t"}"#
-    /// Another JSON refusal that names no earlier payment.
     static let reusedKey = #"{"success":false,"error":"IDEMPOTENCY_KEY_REUSED","message":"This idempotency key was already used with a different request.","traceId":"t"}"#
 
-    /// A resend on each money route: a declared retry, or a repeat on the same transaction.
-    private var retries: [(String, (PayabliPayIn) async throws -> PayabliPayInResult)] {
+    private var resendOnEachMoneyRoute: [(String, (PayabliPayIn) async throws -> PayabliPayInResult)] {
         [
             ("capture", { try await $0.capture(self.request(.retry)) }),
             ("authorize", { try await $0.authorize(self.request(.retry)) }),
@@ -21,7 +18,7 @@ extension PayInHeldKeyTests {
     }
 
     func testAKeyStillRunningIsRefusedOnEveryRouteAndKept() async throws {
-        for (route, send) in retries {
+        for (route, send) in resendOnEachMoneyRoute {
             PayInKeyStore.process.forgetHeld()
             let flow = makeFlow(prefix: "k")
             transport.script = [.lost, .conflict(Self.stillRunning), .approved]
@@ -82,7 +79,7 @@ extension PayInHeldKeyTests {
     }
 
     func testAPayerRefusalAtA409OrA422OnAResentKeyIsTheDeclineAndReleasesTheKey() async throws {
-        for (route, send) in retries {
+        for (route, send) in resendOnEachMoneyRoute {
             for code in ["D0001", "E9005", "E9051"] {
                 for (status, step) in Self.keyRefusalStatuses(Self.refusal(code)) {
                     PayInKeyStore.process.forgetHeld()
@@ -121,7 +118,7 @@ extension PayInHeldKeyTests {
     }
 
     func testAnOpenCodeAtA409OrA422OnAResentKeyLeavesTheOutcomeOpenAndKeepsTheKey() async throws {
-        for (route, send) in retries {
+        for (route, send) in resendOnEachMoneyRoute {
             for (code, type) in [("E9060", PayabliErrorType.unknown), ("E9999", .serverError)] {
                 for (status, step) in Self.keyRefusalStatuses(Self.refusal(code)) {
                     PayInKeyStore.process.forgetHeld()

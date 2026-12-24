@@ -97,9 +97,4 @@ package struct PayabliV2Envelope<Data: Decodable>: Decodable {
     package var isApproved: Bool {
         code.hasPrefix("A")
     }
-
-    /// `true` if `code` starts with `"D"` (Declined family).
-    package var isDeclined: Bool {
-        code.hasPrefix(declinedFamily)
-    }
 }

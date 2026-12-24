@@ -278,6 +278,15 @@ final class PayInErrorStatusTests: XCTestCase {
         }
     }
 
+    func testAServiceErrorBuiltFromACodeIsADeclineOnlyForADCode() {
+        for code in ["E9005", "E9051"] {
+            let failure = PayabliPayInFailure(code: code, httpStatusCode: 400)
+            XCTAssertEqual(PayabliPayInError.ServiceError(failure: failure).type, .validation, code)
+        }
+        let decline = PayabliPayInFailure(code: "D0200", httpStatusCode: 400)
+        XCTAssertEqual(PayabliPayInError.ServiceError(failure: decline).type, .paymentDeclined)
+    }
+
     func testACaptureAnswerThatCannotBeReadIsUndecodableAtItsStatus() async throws {
         let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 200, responseBody: "not json"))
 

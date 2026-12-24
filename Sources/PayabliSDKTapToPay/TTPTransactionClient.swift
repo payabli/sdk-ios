@@ -65,8 +65,8 @@ package final class TTPTransactionClient: Sendable {
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
-            isCallerRefusal: isPayerRefusalAnswered401,
-            isOpenOutcome: isOpenOutcomeAnswered401
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
 
         // `customerData` is the caller's whole customer record, so the body is
@@ -158,18 +158,19 @@ package final class TTPTransactionClient: Sendable {
     /// - Returns: `paymentNotOpened` for a payer refusal and `openingOutcomeUnknown` for an open-outcome code, each at
     ///   any status; otherwise nil.
     private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
-        if let code = payerRefusalCode(of: response) {
+        switch PaymentAnswerCode(response) {
+        case let .payerRefused(code):
             return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
-        }
-        if let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+        case let .outcomeOpen(code, type):
             return .openingOutcomeUnknown(
                 type: type,
                 paymentTransId: namedPayment(of: response),
                 httpStatus: response.statusCode,
                 rawCode: code
             )
+        case nil:
+            return nil
         }
-        return nil
     }
 
     /// The payment a refused answer names, when it names one.

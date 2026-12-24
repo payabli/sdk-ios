@@ -60,7 +60,7 @@ final class PayInPaymentFlowClient: Sendable {
             query: [],
             idempotencyKey: idempotencyKey,
             body: body,
-            isCallerRefusal: isPayerRefusalAnswered401
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401
         )
         // Whether a key went out, not which one: nothing reports a key, and `perform` needs only to
         // know that this route carries one so a failure that leaves the outcome open says so.
@@ -206,7 +206,7 @@ final class PayInPaymentFlowClient: Sendable {
                 query: request.queryItems(allowsACHValidation: allowsACHValidation),
                 idempotencyKey: idempotencyKey,
                 body: body,
-                isCallerRefusal: isPayerRefusalAnswered401
+                isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401
             )
             result = try await perform(
                 payabliRequest,
@@ -272,7 +272,7 @@ final class PayInPaymentFlowClient: Sendable {
             headers: Self.headers(idempotencyKey: idempotencyKey),
             body: body,
             isCallerRefusal: isCallerRefusal,
-            isOpenOutcome: isOpenOutcomeAnswered401
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
     }
 
@@ -297,8 +297,8 @@ final class PayInPaymentFlowClient: Sendable {
             route: route,
             query: query,
             headers: Self.headers(idempotencyKey: idempotencyKey),
-            isCallerRefusal: isPayerRefusalAnswered401,
-            isOpenOutcome: isOpenOutcomeAnswered401
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
     }
 
@@ -419,12 +419,23 @@ final class PayInPaymentFlowClient: Sendable {
     /// - Throws: the failure the code or a 2xx body names, or a ``StatusFailure`` for any other status.
     private func decodeAnswer(from response: PayabliResponse) throws -> PayabliPayInResult {
         let transaction = Self.namedTransaction(in: response)
-        if let code = payerRefusalCode(of: response) {
+        switch PaymentAnswerCode(response) {
+        case let .payerRefused(code):
             throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
-        }
-        if carriesOpenOutcomeCode(response), let code = serviceCode(of: response) {
+        case let .outcomeOpen(code, _):
             throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
+        case nil:
+            return try decodeByStatus(response, naming: transaction)
         }
+    }
+
+    /// Reads an answer no code decided: by its body on a 2xx, by its status otherwise.
+    ///
+    /// - Parameter response: an answer that names no ``PaymentAnswerCode``.
+    /// - Parameter transaction: the transaction the answer names, nil when it names none.
+    /// - Returns: the approval a 2xx carries.
+    /// - Throws: the failure a 2xx body names, or a ``StatusFailure`` for any other status.
+    private func decodeByStatus(_ response: PayabliResponse, naming transaction: String?) throws -> PayabliPayInResult {
         guard response.isSuccessful else {
             throw StatusFailure(
                 failure: statusFailure(of: response, naming: transaction),
@@ -447,7 +458,7 @@ final class PayInPaymentFlowClient: Sendable {
 
     /// The failure an answer's status maps to, carrying what an unapproved body says about it.
     ///
-    /// - Parameter response: an answer off a 2xx whose code decided nothing.
+    /// - Parameter response: an answer that is not a 2xx and whose code decided nothing.
     /// - Parameter transaction: the transaction the answer names, nil when it names none.
     /// - Returns: the failure a caller receives when the request's key was new. It is never an approval.
     private func statusFailure(of response: PayabliResponse, naming transaction: String?) -> any Error {
@@ -570,17 +581,13 @@ private struct NamedTransaction: Decodable {
 
 /// A failure read from an answer's status, because no code in it decided first.
 private struct StatusFailure: Error {
-    /// What the answer is when the key was new.
     let failure: any Error
-    /// The answer was a `409`.
     let isConflict: Bool
-    /// The answer refuses the idempotency key the request carried.
     let refusesKey: Bool
 }
 
 /// A money-moving request whose outcome is open, for the facade to report once it knows which key was sent.
 struct PayInOpenOutcome: Error {
-    /// The failure as a caller receives it when nothing else applies.
     let interruption: PayabliPayInError.Unsettled
     /// What failed, before it was read as an open outcome.
     let cause: any Error
