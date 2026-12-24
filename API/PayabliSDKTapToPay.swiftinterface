@@ -16,29 +16,34 @@ public enum PayabliTapToPayModule {
     get
   }
 }
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @_Concurrency::MainActor extension PayabliSDKTapToPay::PayabliTTP {
   @_Concurrency::MainActor final public func activateDevice(activationCode: Swift::String) async throws
   @objc @_Concurrency::MainActor final public func activateDevice(activationCode: Swift::String, completion: @escaping (Foundation::NSError?) -> Swift::Void)
 }
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @_Concurrency::MainActor extension PayabliSDKTapToPay::PayabliTTP {
   @_Concurrency::MainActor final public func charge(paymentDetails: PayabliSDKTapToPay::PayabliTTPPaymentDetails, customer: PayabliSDKTapToPay::PayabliTTPCustomerData = PayabliTTPCustomerData(), invoice: PayabliSDKTapToPay::PayabliTTPInvoiceData = PayabliTTPInvoiceData(), orderDescription: Swift::String? = nil, attempt: PayabliSDKCore::PayabliAttempt = .newPayment) async throws -> PayabliSDKTapToPay::TransactionResult
   @objc @_Concurrency::MainActor final public func charge(_ request: PayabliSDKTapToPay::PayabliTTPChargeRequestObjC, completion: @escaping (PayabliSDKTapToPay::PayabliTTPTransactionResultObjC?, Foundation::NSError?) -> Swift::Void)
 }
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
+@_Concurrency::MainActor extension PayabliSDKTapToPay::PayabliTTP {
+  @_Concurrency::MainActor final public func closeCapturedCharge(paymentTransId: Swift::String) async throws
+  @objc @_Concurrency::MainActor final public func closeCapturedCharge(_ paymentTransId: Swift::String, completion: @escaping (Foundation::NSError?) -> Swift::Void)
+}
+@available(iOS 18.0, *)
 @_Concurrency::MainActor extension PayabliSDKTapToPay::PayabliTTP {
   @_Concurrency::MainActor final public func initialize() async throws
   @objc @_Concurrency::MainActor final public func initialize(completion: @escaping (Foundation::NSError?) -> Swift::Void)
 }
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @_Concurrency::MainActor extension PayabliSDKTapToPay::PayabliTTP {
   @_Concurrency::MainActor final public func areTermsAccepted() async throws -> Swift::Bool
   @objc @_Concurrency::MainActor final public func areTermsAccepted(completion: @escaping (Swift::Bool, Foundation::NSError?) -> Swift::Void)
   @_Concurrency::MainActor final public func presentTerms() async throws
   @objc @_Concurrency::MainActor final public func presentTerms(completion: @escaping (Foundation::NSError?) -> Swift::Void)
 }
-@_hasMissingDesignatedInitializers @available(iOS 16.7, *)
+@_hasMissingDesignatedInitializers @available(iOS 18.0, *)
 @objc(PayabliTTP) @_Concurrency::MainActor final public class PayabliTTP : ObjectiveC::NSObject, Foundation::ObservableObject {
   @Combine::Published<PayabliSDKTapToPay::PayabliTTPSessionState> @_projectedValueProperty($sessionState) @_Concurrency::MainActor final public var sessionState: PayabliSDKTapToPay::PayabliTTPSessionState {
     get
@@ -69,7 +74,7 @@ public enum PayabliTapToPayModule {
   }
   @objc @_Concurrency::MainActor public static func create() async throws -> PayabliSDKTapToPay::PayabliTTP
   @objc @_Concurrency::MainActor final public func addSessionStateObserver(_ handler: @escaping () -> Swift::Void) -> PayabliSDKTapToPay::TapToPaySessionStateObservation
-  @available(iOS 16.7, *)
+  @available(iOS 18.0, *)
   public typealias ObjectWillChangePublisher = Combine::ObservableObjectPublisher
   @objc deinit
 }
@@ -151,9 +156,9 @@ public enum PayabliTTPFailureReason : Swift::Int, Swift::Sendable, Swift::CaseIt
 @objc(PayabliTTPPaymentDetailsObjC) final public class PayabliTTPPaymentDetailsObjC : ObjectiveC::NSObject {
   @objc final public let amount: Foundation::NSDecimalNumber
   @objc final public let serviceFee: Foundation::NSDecimalNumber
-  @objc final public let currency: Swift::String?
+  @objc final public let currency: PayabliSDKCore::PayabliCurrency
   @objc final public let paymentDescription: Swift::String?
-  @objc public init(amount: Foundation::NSDecimalNumber, serviceFee: Foundation::NSDecimalNumber, currency: Swift::String?, paymentDescription: Swift::String?)
+  @objc public init(amount: Foundation::NSDecimalNumber, serviceFee: Foundation::NSDecimalNumber, currency: PayabliSDKCore::PayabliCurrency = .usd, paymentDescription: Swift::String?)
   @objc deinit
 }
 @objc(PayabliTTPInvoiceDataObjC) final public class PayabliTTPInvoiceDataObjC : ObjectiveC::NSObject {
@@ -195,9 +200,9 @@ public struct PayabliTTPCustomerData : Swift::Sendable, Swift::Equatable {
 public struct PayabliTTPPaymentDetails : Swift::Sendable, Swift::Equatable {
   public let amount: Foundation::Decimal
   public let serviceFee: Foundation::Decimal
-  public let currency: Swift::String?
+  public let currency: PayabliSDKCore::PayabliCurrency?
   public let paymentDescription: Swift::String?
-  public init(amount: Foundation::Decimal, serviceFee: Foundation::Decimal = 0, currency: Swift::String? = nil, paymentDescription: Swift::String? = nil)
+  public init(amount: Foundation::Decimal, serviceFee: Foundation::Decimal = 0, currency: PayabliSDKCore::PayabliCurrency? = nil, paymentDescription: Swift::String? = nil)
   public static func == (a: PayabliSDKTapToPay::PayabliTTPPaymentDetails, b: PayabliSDKTapToPay::PayabliTTPPaymentDetails) -> Swift::Bool
 }
 public struct PayabliTTPInvoiceData : Swift::Sendable, Swift::Equatable {
@@ -293,6 +298,9 @@ public struct TapToPayError : PayabliSDKCore::PayabliError, PayabliSDKCore::Paya
   public let capture: PayabliSDKTapToPay::PayabliTTPCapture
   public let retryAfter: Foundation::TimeInterval?
   public let refusal: PayabliSDKTapToPay::TapToPayChargeRefusal?
+  public let httpStatus: Swift::Int?
+  public let rawCode: Swift::String?
+  public let underlying: (any Swift::Error)?
 }
 extension PayabliSDKTapToPay::TapToPayError : Foundation::CustomNSError {
   public static var errorDomain: Swift::String {
@@ -305,7 +313,7 @@ extension PayabliSDKTapToPay::TapToPayError : Foundation::CustomNSError {
     get
   }
 }
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension PayabliSDKTapToPay::PayabliTTP : Swift::Sendable {}
 extension PayabliSDKTapToPay::PayabliTTPCapture : Swift::Equatable {}
 extension PayabliSDKTapToPay::PayabliTTPCapture : Swift::Hashable {}

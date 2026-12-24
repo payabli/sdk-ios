@@ -4,26 +4,20 @@ import PayabliSDKCore
 /// The `NSError` domain every error this facade hands to an ObjC caller carries, whatever it wraps.
 private let payInObjCErrorDomain = "com.payabli.payIn"
 
-@objc(PayabliPayInStoredPaymentMethodObjC)
-public final class PayabliPayInStoredPaymentMethodObjC: NSObject {
+/// A payment method the service stored, for an Objective-C caller. Each field is
+/// ``PayabliPayInStoredMethod``'s.
+@objc(PayabliPayInStoredMethodObjC)
+public final class PayabliPayInStoredMethodObjC: NSObject {
     @objc public let storedMethodId: String?
     @objc public let method: String
     @objc public let methodReferenceId: String?
-    @objc public let resultCode: NSNumber?
-    @objc public let resultText: String?
     @objc public let customerId: NSNumber?
-    @objc public let responseText: String
-    @objc public let apiResponse: NSDictionary
 
-    init(_ method: PayabliPayInStoredPaymentMethod) {
+    init(_ method: PayabliPayInStoredMethod) {
         storedMethodId = method.storedMethodId
         self.method = Self.name(of: method.method)
         methodReferenceId = method.methodReferenceId
-        resultCode = method.resultCode.map(NSNumber.init(value:))
-        resultText = method.resultText
         customerId = method.customerId.map(NSNumber.init(value:))
-        responseText = method.responseText
-        apiResponse = Self.dictionary(from: method.apiResponse)
         super.init()
     }
 
@@ -32,15 +26,6 @@ public final class PayabliPayInStoredPaymentMethodObjC: NSObject {
         case .card: return "card"
         case .bankAccount: return "bankAccount"
         }
-    }
-
-    private static func dictionary(from response: PayabliPayInTokenStorageAPIResponse) -> NSDictionary {
-        guard let data = try? JSONEncoder().encode(response),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else {
-            return [:]
-        }
-        return object as NSDictionary
     }
 }
 
@@ -117,91 +102,40 @@ public final class PayabliPayInObjC: NSObject {
         return PayabliPayInObjC(component: PayabliPayIn(session: session))
     }
 
-    // swiftlint:disable:next function_parameter_count
-    @objc public func addCard(
-        cardNumber: String,
-        expiration: String,
-        cardholderName: String,
-        cvv: String,
-        billingZip: String,
-        createAnonymous: Bool,
-        forceCustomerCreation: Bool,
-        temporary: Bool,
-        source: String?,
-        completion: @escaping (PayabliPayInStoredPaymentMethodObjC?, NSError?) -> Void
+    /// Stores a payment method, as ``PayabliPayIn/storeMethod(_:)`` does.
+    ///
+    /// - Parameter request: the payment method to store, and what the request carries besides it.
+    /// - Parameter completion: the method the service stored, or the error the store failed with.
+    @objc(storeMethodWithRequest:completion:)
+    public func storeMethod(
+        _ request: PayabliPayInStoreRequestObjC,
+        completion: @escaping (PayabliPayInStoredMethodObjC?, NSError?) -> Void
     ) {
-        let card = PayabliPayInCardData(
-            cardNumber: cardNumber,
-            expiration: expiration,
-            cardholderName: cardholderName,
-            cvv: cvv,
-            billingZip: billingZip
-        )
-        let options = PayabliPayInOptions(
-            createAnonymous: createAnonymous,
-            forceCustomerCreation: forceCustomerCreation,
-            temporary: temporary,
-            source: source
-        )
-        addPaymentMethod(.card(card), options: options, completion: completion)
+        storeMethod(request.toSwift(), completion: completion)
     }
 
-    // swiftlint:disable:next function_parameter_count
-    @objc public func addBankAccount(
-        accountNumber: String,
-        accountType: String,
-        holderName: String,
-        routingNumber: String,
-        secCode: String?,
-        holderType: String?,
-        achValidation: Bool,
-        createAnonymous: Bool,
-        forceCustomerCreation: Bool,
-        temporary: Bool,
-        source: String?,
-        completion: @escaping (PayabliPayInStoredPaymentMethodObjC?, NSError?) -> Void
+    /// Stores the payment method the request carries, closing its digit buffers at the task's end,
+    /// on a result and a refusal alike: no host can reach them to close them itself.
+    ///
+    /// - Parameter request: the payment method to store, and what the request carries besides it.
+    /// - Parameter completion: the method the service stored, or the error the store failed with.
+    func storeMethod(
+        _ request: PayabliPayInStoreRequest,
+        completion: @escaping (PayabliPayInStoredMethodObjC?, NSError?) -> Void
     ) {
-        guard let resolvedAccountType = PayabliPayInAccountType(rawValue: accountType) else {
-            completion(nil, invalidArgument("accountType must be Checking or Savings"))
-            return
-        }
-        let resolvedSecCode: PayabliPayInSecCode
-        if let secCode {
-            guard let secCode = PayabliPayInSecCode(rawValue: secCode) else {
-                completion(nil, invalidArgument("secCode must be PPD, WEB, TEL, CCD, or BOC"))
-                return
+        Task { @MainActor in
+            defer {
+                for digits in request.instrument.sensitiveDigits {
+                    digits.close()
+                }
             }
-            resolvedSecCode = secCode
-        } else {
-            resolvedSecCode = .web
-        }
-        let resolvedHolderType: PayabliPayInAccountHolderType?
-        if let holderType {
-            guard let holderType = PayabliPayInAccountHolderType(rawValue: holderType) else {
-                completion(nil, invalidArgument("holderType must be personal or business"))
-                return
+            do {
+                let method = try await component.storeMethod(request)
+                completion(PayabliPayInStoredMethodObjC(method), nil)
+            } catch {
+                completion(nil, error.toPayabliPayInNSError())
             }
-            resolvedHolderType = holderType
-        } else {
-            resolvedHolderType = nil
         }
-
-        let ach = PayabliPayInBankAccountData(
-            accountNumber: accountNumber,
-            accountType: resolvedAccountType,
-            holderName: holderName,
-            routingNumber: routingNumber,
-            secCode: resolvedSecCode,
-            holderType: resolvedHolderType
-        )
-        let options = PayabliPayInOptions(
-            achValidation: achValidation,
-            createAnonymous: createAnonymous,
-            forceCustomerCreation: forceCustomerCreation,
-            temporary: temporary,
-            source: source
-        )
-        addPaymentMethod(.bankAccount(ach), options: options, completion: completion)
     }
 
     /// Reads a transaction back by its identifier, as ``PayabliPayIn/readTransaction(_:)`` does.
@@ -226,7 +160,7 @@ public final class PayabliPayInObjC: NSObject {
     /// Charges a payment, as ``PayabliPayIn/capture(_:)`` does.
     ///
     /// The error's `userInfo["capture"]` is `1` when the payment may have been taken, including a refusal with code
-    /// 1023 because another call for the payment is open, and `0` when it wasn't.
+    /// 1023 because another call for the payment is open and an unknown failure with code 1017, and `0` when it wasn't.
     ///
     /// - Parameter request: the payment and its settings.
     /// - Parameter completion: the result, or the error the charge failed with.
@@ -234,8 +168,30 @@ public final class PayabliPayInObjC: NSObject {
         _ request: PayabliPayInRequestObjC,
         completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
     ) {
-        let swiftRequest = request.toSwift()
-        complete(completion) { try await $0.capture(swiftRequest) }
+        do {
+            try capture(request.toSwift(), completion: completion)
+        } catch {
+            refuse(error, completion: completion)
+        }
+    }
+
+    /// Charges a payment the request carries, closing the request's digit buffers at the task's
+    /// end, on a result and a refusal alike: no host can reach them to close them itself.
+    ///
+    /// - Parameter request: the payment and its settings.
+    /// - Parameter completion: the result, or the error the charge failed with.
+    func capture(
+        _ request: PayabliPayInRequest,
+        completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
+    ) {
+        complete(completion) {
+            defer {
+                for digits in request.paymentMethod.sensitiveDigits {
+                    digits.close()
+                }
+            }
+            return try await $0.capture(request)
+        }
     }
 
     /// Holds an amount, as ``PayabliPayIn/authorize(_:)`` does.
@@ -248,8 +204,30 @@ public final class PayabliPayInObjC: NSObject {
         _ request: PayabliPayInRequestObjC,
         completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
     ) {
-        let swiftRequest = request.toSwift()
-        complete(completion) { try await $0.authorize(swiftRequest) }
+        do {
+            try authorize(request.toSwift(), completion: completion)
+        } catch {
+            refuse(error, completion: completion)
+        }
+    }
+
+    /// Holds an amount the request carries, closing the request's digit buffers at the task's end,
+    /// on a result and a refusal alike: no host can reach them to close them itself.
+    ///
+    /// - Parameter request: the payment and its settings.
+    /// - Parameter completion: the result, or the error the authorization failed with.
+    func authorize(
+        _ request: PayabliPayInRequest,
+        completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
+    ) {
+        complete(completion) {
+            defer {
+                for digits in request.paymentMethod.sensitiveDigits {
+                    digits.close()
+                }
+            }
+            return try await $0.authorize(request)
+        }
     }
 
     /// Captures an authorization, as ``PayabliPayIn/captureAuthorizedTransaction(_:)`` does.
@@ -262,8 +240,12 @@ public final class PayabliPayInObjC: NSObject {
         _ request: PayabliPayInAuthorizedRequestObjC,
         completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
     ) {
-        let swiftRequest = request.toSwift()
-        complete(completion) { try await $0.captureAuthorizedTransaction(swiftRequest) }
+        do {
+            let swiftRequest = try request.toSwift()
+            complete(completion) { try await $0.captureAuthorizedTransaction(swiftRequest) }
+        } catch {
+            refuse(error, completion: completion)
+        }
     }
 
     /// Reverses a transaction, as ``PayabliPayIn/voidTransaction(_:)`` does.
@@ -277,6 +259,14 @@ public final class PayabliPayInObjC: NSObject {
         completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void
     ) {
         complete(completion) { try await $0.voidTransaction(transId) }
+    }
+
+    /// Completes a payment call refused before anything was sent, on the main actor as every payment call completes.
+    ///
+    /// - Parameter error: the refusal.
+    /// - Parameter completion: the call's completion.
+    private func refuse(_ error: Error, completion: @escaping (PayabliPayInResultObjC?, NSError?) -> Void) {
+        complete(completion) { _ in throw error }
     }
 
     private func complete(
@@ -293,51 +283,108 @@ public final class PayabliPayInObjC: NSObject {
         }
     }
 
-    private func addPaymentMethod(
-        _ paymentMethod: PayabliPayInMethodInput,
-        options: PayabliPayInOptions,
-        completion: @escaping (PayabliPayInStoredPaymentMethodObjC?, NSError?) -> Void
-    ) {
-        Task { @MainActor in
-            do {
-                let result = try await component.addPaymentMethod(
-                    paymentMethod,
-                    options: options
-                )
-                completion(PayabliPayInStoredPaymentMethodObjC(result), nil)
-            } catch {
-                completion(nil, error.toPayabliPayInNSError())
-            }
-        }
+    /// The bank values in their Swift types, `nil` where the host passed `unspecified`.
+    struct BankValues {
+        let accountType: PayabliPayInAccountType
+        let secCode: PayabliPayInSecCode?
+        let holderType: PayabliPayInAccountHolderType?
     }
 
-    private func invalidArgument(_ message: String) -> NSError {
-        NSError(
-            domain: payInObjCErrorDomain,
-            code: -2,
-            userInfo: [NSLocalizedDescriptionKey: message]
-        )
+    /// Reads the bank values an Objective-C host passed. Objective-C passes an enum as a plain integer, so a number
+    /// that names no case can arrive, and a switch over it traps.
+    ///
+    /// - Parameter accountType: the account type the host passed.
+    /// - Parameter secCode: the SEC code the host passed.
+    /// - Parameter holderType: the holder type the host passed.
+    /// - Returns: the values in their Swift types.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` naming the request member, for a number that names no case.
+    nonisolated static func validated(
+        accountType: PayabliPayInAccountTypeCode,
+        secCode: PayabliPayInSecCodeCode,
+        holderType: PayabliPayInAccountHolderTypeCode
+    ) throws -> BankValues {
+        guard let account = PayabliPayInAccountTypeCode(rawValue: accountType.rawValue) else {
+            throw refusal(accountType.rawValue, of: PayabliPayInAccountTypeCode.self, field: PayInFieldPath.storedMethod(.achAccountType))
+        }
+        guard let sec = PayabliPayInSecCodeCode(rawValue: secCode.rawValue) else {
+            throw refusal(secCode.rawValue, of: PayabliPayInSecCodeCode.self, field: PayInFieldPath.storedMethod(.achCode))
+        }
+        guard let holder = PayabliPayInAccountHolderTypeCode(rawValue: holderType.rawValue) else {
+            throw refusal(
+                holderType.rawValue,
+                of: PayabliPayInAccountHolderTypeCode.self,
+                field: PayInFieldPath.storedMethod(.achHolderType)
+            )
+        }
+        return BankValues(accountType: account.accountType, secCode: sec.secCode, holderType: holder.holderType)
+    }
+
+    /// Reads a payment's currency as an Objective-C host set it.
+    ///
+    /// - Parameter currency: the currency the host set.
+    /// - Returns: the currency.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` naming `paymentDetails.currency`, for a number that names no case.
+    nonisolated static func validated(currency: PayabliCurrency) throws -> PayabliCurrency {
+        guard let read = PayabliCurrency(rawValue: currency.rawValue) else {
+            throw refusal(currency.rawValue, of: PayabliCurrency.self, field: PayInFieldPath.currency)
+        }
+        return read
+    }
+
+    /// Reads a payment's attempt as an Objective-C host set it.
+    ///
+    /// - Parameter attempt: the attempt the host set.
+    /// - Returns: the attempt.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` naming `attempt`, for a number that names no case.
+    nonisolated static func validated(attempt: PayabliAttempt) throws -> PayabliAttempt {
+        guard let read = PayabliAttempt(rawValue: attempt.rawValue) else {
+            throw refusal(attempt.rawValue, of: PayabliAttempt.self, field: PayInFieldPath.attempt)
+        }
+        return read
+    }
+
+    /// - Parameter value: the number the host passed.
+    /// - Parameter type: the enum it names no case of.
+    /// - Parameter field: where the member it fills sits in the request.
+    /// - Returns: the refusal, naming that member.
+    private nonisolated static func refusal(
+        _ value: Int,
+        of type: (some Any).Type,
+        field: String
+    ) -> PayabliPayInError.InvalidInput {
+        PayabliPayInError.InvalidInput(field: field, reason: "\(value) is not a \(type) value.")
     }
 }
 
 extension Error {
-    /// The `NSError` an Objective-C caller receives; an unknown outcome adds `paymentTransId` and `paymentReference`.
+    /// The `NSError` an Objective-C caller receives, adding `field`, `paymentTransId` and `paymentReference` when the
+    /// error names them, and an unknown outcome's redacted cause under `NSUnderlyingErrorKey`.
     ///
     /// - Parameter movesMoney: whether the call could take a payment, so the error says whether it may have.
     /// - Returns: the error, with `capture` set to 1 when the payment may have been taken, a refusal because another
-    ///   call for the payment is open included, and 0 when it wasn't.
+    ///   call for the payment is open and an unknown failure included, and 0 when it wasn't.
     func toPayabliPayInNSError(movesMoney: Bool = false) -> NSError {
         let error = payabliNSError(domain: payInObjCErrorDomain)
         var userInfo = error.userInfo
-        if case let .submissionInterrupted(_, _, paymentTransId, paymentReference) = self as? PayabliPayInError {
-            userInfo["paymentTransId"] = paymentTransId
-            userInfo["paymentReference"] = paymentReference
+        if let field = (self as? PayabliPayInError.InvalidInput)?.field {
+            userInfo["field"] = field as NSString
+        }
+        let failure = (self as? PayabliPayInError.Refused)?.failure ?? (self as? PayabliPayInError.ServiceError)?.failure
+        if let paymentTransId = failure?.paymentTransId {
+            userInfo["paymentTransId"] = paymentTransId as NSString
+        }
+        if let unsettled = self as? PayabliPayInError.Unsettled {
+            userInfo["paymentTransId"] = unsettled.paymentTransId
+            userInfo["paymentReference"] = unsettled.paymentReference
+            userInfo[NSUnderlyingErrorKey] = unsettled.underlying as NSError
             if movesMoney {
                 userInfo["capture"] = 1
             }
         } else if movesMoney {
-            let paymentIsOpen = (self as? any PayabliError)?.type == .paymentReferenceOpen
-            userInfo["capture"] = PayInInterruption.isCancellation(self) || paymentIsOpen ? 1 : 0
+            let type = (self as? any PayabliError)?.type
+            let mayHaveBeenTaken = PayInInterruption.isCancellation(self) || type == .paymentReferenceOpen
+                || type == .unknown
+            userInfo["capture"] = mayHaveBeenTaken ? 1 : 0
         }
         return NSError(domain: error.domain, code: error.code, userInfo: userInfo)
     }

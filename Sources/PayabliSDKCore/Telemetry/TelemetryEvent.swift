@@ -66,6 +66,7 @@ package enum TelemetryEventName {
 
     // Form
     package static let formPresented = "form.presented"
+    package static let formSubmitted = "form.submitted"
     package static let formValidationError = "form.validationError"
 
     // TTP lifecycle
@@ -75,21 +76,26 @@ package enum TelemetryEventName {
     package static let ttpAttestationStarted = "ttp.attestation.started"
     package static let ttpAttestationSucceeded = "ttp.attestation.succeeded"
     package static let ttpAttestationFailed = "ttp.attestation.failed"
-    package static let ttpAttestationQuotaExhausted = "ttp.attestation.quotaExhausted"
     package static let ttpChargeStarted = "ttp.charge.started"
     package static let ttpChargeSucceeded = "ttp.charge.succeeded"
     package static let ttpChargeFailed = "ttp.charge.failed"
     package static let ttpNfcStarted = "ttp.nfc.started"
     package static let ttpNfcSucceeded = "ttp.nfc.succeeded"
     package static let ttpNfcFailed = "ttp.nfc.failed"
+    package static let ttpCloseStarted = "ttp.close.started"
+    package static let ttpCloseSucceeded = "ttp.close.succeeded"
     package static let ttpCloseFailed = "ttp.close.failed"
     package static let ttpReinitializeStarted = "ttp.reinitialize.started"
     package static let ttpReinitializeSucceeded = "ttp.reinitialize.succeeded"
     package static let ttpStateChanged = "ttp.session.stateChanged"
+    package static let ttpDeviceChallengeCompleted = "ttp.device.challenge.completed"
+    package static let ttpDeviceRegisterCompleted = "ttp.device.register.completed"
+    package static let ttpDeviceAttestCompleted = "ttp.device.attest.completed"
+    package static let ttpDeviceActivateCompleted = "ttp.device.activate.completed"
+    package static let ttpDeviceConfigCompleted = "ttp.device.config.completed"
 
     // System
     package static let sdkInitialized = "sdk.initialized"
-    package static let sdkInitializeStarted = "sdk.initialize.started"
     package static let sdkInitializeFailed = "sdk.initialize.failed"
     /// Carries `dropped`: how many events the queue evicted since the last accepted batch, as text.
     package static let sdkTelemetryOverflow = "sdk.telemetryOverflow"

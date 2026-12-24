@@ -27,6 +27,21 @@ import os
     get
   }
 }
+@objc public enum PayabliCurrency : Swift::Int, Swift::Sendable, Swift::CaseIterable {
+  case usd = 0
+  public var code: Swift::String {
+    get
+  }
+  public init?(rawValue: Swift::Int)
+  public typealias AllCases = [PayabliSDKCore::PayabliCurrency]
+  public typealias RawValue = Swift::Int
+  nonisolated public static var allCases: [PayabliSDKCore::PayabliCurrency] {
+    get
+  }
+  public var rawValue: Swift::Int {
+    get
+  }
+}
 public enum PayabliErrorType : Swift::String, Swift::Sendable, Swift::CaseIterable {
   case missingToken
   case tokenExpired
@@ -81,11 +96,11 @@ public enum PayabliErrorType : Swift::String, Swift::Sendable, Swift::CaseIterab
   case deviceNotPending
   case terminalNotReady
   case tooManyOpenCharges
-  case paymentNotHeld
   case deviceIdentityUnavailable
   case chargeNotFinished
   case paymentNotTaken
   case contactlessDisabled
+  case merchantCredentialsRefused
   public init?(rawValue: Swift::String)
   public typealias AllCases = [PayabliSDKCore::PayabliErrorType]
   public typealias RawValue = Swift::String
@@ -133,8 +148,16 @@ public protocol PayabliError : Foundation::LocalizedError {
   var type: PayabliSDKCore::PayabliErrorType { get }
   var reason: Swift::String { get }
   var detail: Swift::String? { get }
+  var httpStatus: Swift::Int? { get }
+  var rawCode: Swift::String? { get }
 }
 extension PayabliSDKCore::PayabliError {
+  public var httpStatus: Swift::Int? {
+    get
+  }
+  public var rawCode: Swift::String? {
+    get
+  }
   public var code: Swift::Int {
     get
   }
@@ -153,45 +176,38 @@ public struct PayabliGenericError : PayabliSDKCore::PayabliError {
   public let reason: Swift::String
   public let detail: Swift::String?
   public let underlying: (any Swift::Error)?
+  public let httpStatus: Swift::Int?
+  public let rawCode: Swift::String?
   public init(type: PayabliSDKCore::PayabliErrorType, reason: Swift::String, detail: Swift::String? = nil, underlying: (any Swift::Error)? = nil)
 }
 public struct PayabliFieldError : Swift::Decodable, Swift::Sendable {
   public let message: Swift::String
   public let suggestion: Swift::String?
+  public init(message: Swift::String, suggestion: Swift::String? = nil)
   public init(from decoder: any Swift::Decoder) throws
 }
 public struct PayabliValidationError : PayabliSDKCore::PayabliError, Swift::Decodable {
-  public let problemType: Swift::String?
-  public let title: Swift::String?
-  public let status: Swift::Int?
+  public let reason: Swift::String
   public let detail: Swift::String?
-  public let instance: Swift::String?
   public let rawCode: Swift::String?
-  public let errors: [Swift::String : [PayabliSDKCore::PayabliFieldError]]?
-  public let token: Swift::String?
+  public let errors: [Swift::String : [PayabliSDKCore::PayabliFieldError]]
+  public let httpStatus: Swift::Int?
   public var type: PayabliSDKCore::PayabliErrorType {
-    get
-  }
-  public var reason: Swift::String {
     get
   }
   public var errorDescription: Swift::String? {
     get
   }
+  public init(httpStatus: Swift::Int, reason: Swift::String = "Validation failed", detail: Swift::String? = nil, rawCode: Swift::String? = nil, errors: [Swift::String : [PayabliSDKCore::PayabliFieldError]] = [:])
   public init(from decoder: any Swift::Decoder) throws
 }
 public struct PayabliServerError : PayabliSDKCore::PayabliError, Swift::Decodable, PayabliSDKCore::PayabliRetryAfter {
-  public let problemType: Swift::String?
-  public let title: Swift::String?
-  public let status: Swift::Int?
+  public let reason: Swift::String
   public let detail: Swift::String?
-  public let instance: Swift::String?
   public let httpStatus: Swift::Int?
+  public let rawCode: Swift::String?
   public let retryAfter: Foundation::TimeInterval?
   public var type: PayabliSDKCore::PayabliErrorType {
-    get
-  }
-  public var reason: Swift::String {
     get
   }
   public init(from decoder: any Swift::Decoder) throws
@@ -201,6 +217,7 @@ public struct PayabliDeclineError : PayabliSDKCore::PayabliError, Swift::Decodab
   public let reason: Swift::String
   public let explanation: Swift::String?
   public let action: Swift::String?
+  public let httpStatus: Swift::Int?
   public var type: PayabliSDKCore::PayabliErrorType {
     get
   }
@@ -227,6 +244,12 @@ public enum PayabliPaymentError : PayabliSDKCore::PayabliError, PayabliSDKCore::
     get
   }
   public var detail: Swift::String? {
+    get
+  }
+  public var httpStatus: Swift::Int? {
+    get
+  }
+  public var rawCode: Swift::String? {
     get
   }
   public var retryAfter: Foundation::TimeInterval? {
@@ -290,11 +313,11 @@ public enum PayabliPaymentError : PayabliSDKCore::PayabliError, PayabliSDKCore::
   case deviceNotPending = 3028
   case terminalNotReady = 3029
   case tooManyOpenCharges = 3030
-  case paymentNotHeld = 3031
   case deviceIdentityUnavailable = 3033
   case chargeNotFinished = 3034
   case paymentNotTaken = 3035
   case contactlessDisabled = 3036
+  case merchantCredentialsRefused = 3038
   public init?(rawValue: Swift::Int)
   public typealias AllCases = [PayabliSDKCore::PayabliErrorTypeCode]
   public typealias RawValue = Swift::Int
@@ -307,6 +330,8 @@ public enum PayabliPaymentError : PayabliSDKCore::PayabliError, PayabliSDKCore::
 }
 public struct PayabliRateLimitError : PayabliSDKCore::PayabliError, PayabliSDKCore::PayabliRetryAfter {
   public let retryAfter: Foundation::TimeInterval?
+  public let httpStatus: Swift::Int?
+  public let rawCode: Swift::String?
   public var type: PayabliSDKCore::PayabliErrorType {
     get
   }
@@ -384,6 +409,9 @@ public typealias PayabliTokenRefresh = @Sendable () async throws -> Swift::Strin
 extension PayabliSDKCore::PayabliAttempt : Swift::Equatable {}
 extension PayabliSDKCore::PayabliAttempt : Swift::Hashable {}
 extension PayabliSDKCore::PayabliAttempt : Swift::RawRepresentable {}
+extension PayabliSDKCore::PayabliCurrency : Swift::Equatable {}
+extension PayabliSDKCore::PayabliCurrency : Swift::Hashable {}
+extension PayabliSDKCore::PayabliCurrency : Swift::RawRepresentable {}
 extension PayabliSDKCore::PayabliErrorType : Swift::Equatable {}
 extension PayabliSDKCore::PayabliErrorType : Swift::Hashable {}
 extension PayabliSDKCore::PayabliErrorType : Swift::RawRepresentable {}

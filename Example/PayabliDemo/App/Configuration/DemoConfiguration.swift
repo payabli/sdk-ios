@@ -138,6 +138,16 @@ enum DemoConfiguration {
             baseURL.appendingPathComponent("health")
         }
 
+        /// Issues an activation code for a pending device, as the paypoint's backend would.
+        static var activationCodeURL: URL {
+            baseURL.appendingPathComponent("payabli/activation-code")
+        }
+
+        /// Takes this device's activation ID, so a code requested without one is issued for this device.
+        static var activationIdURL: URL {
+            baseURL.appendingPathComponent("payabli/activation-id")
+        }
+
         /// One line for the Configuration screen, so the resolved host is never
         /// a guess.
         static var explanation: String {

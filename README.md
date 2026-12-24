@@ -41,7 +41,7 @@ token in memory while the session runs.
 
 | | Requirement |
 |---|---|
-| iOS | 16.0 or later. Tap to Pay needs 16.7 or later |
+| iOS | 16.0 or later. Tap to Pay needs 18.0 or later |
 | Toolchain | Xcode 15 or later, Swift 5.9 or later |
 | Tap to Pay | A physical iPhone XS or newer. See the [Tap to Pay guide](Sources/PayabliSDKTapToPay/README.md#requirements). Card-not-present runs in the simulator |
 
@@ -106,6 +106,11 @@ Each operation needs its own permission on those credentials:
 | Activate a phone with its code | `pos_create` |
 | Take a Tap to Pay payment | `inboundpayments_create` |
 | Register an authorized app through the API | `pos_create` |
+| List authorized apps through the API | `pos_read` |
+
+Your backend's credentials need every permission your app uses, because the token they mint can only carry
+permissions the credentials have. Mint the token your app receives with only the permissions it needs. Never
+give it `pos_read` or a `device_` permission.
 
 ### Build your token endpoint
 
@@ -254,23 +259,26 @@ import PayabliSDKCore
 import PayabliSDKPayIn
 import SwiftUI
 
-let payIn = PayabliPayIn(
-    session: session,
-    operation: .capture,
-    requestConfiguration: PayabliPayInRequestConfiguration(
-        paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
-        orderId: order.id // your own reference, to find the payment if its outcome is unknown
-    )
-)
+let payIn = PayabliPayIn(session: session)
 
 struct CheckoutView: View {
     let payIn: PayabliPayIn
 
     var body: some View {
-        PayabliPayInView(
-            component: payIn,
-            onCompleted: { result in order.paymentTransId = result.transaction?.paymentTransId },
-            onError: { error in /* see Handle the outcome */ }
+        PayabliPayInForm(
+            payIn: payIn,
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
+                orderId: order.id // your own reference, to find the payment if its outcome is unknown
+            )),
+            configuration: PayabliPayInFormConfiguration(),
+            onCompleted: { success in
+                if case let .payment(result) = success {
+                    order.paymentTransId = result.transaction?.paymentTransId
+                }
+            },
+            onFailed: { error in /* see Handle the outcome */ },
+            onMethodChanged: { _ in }
         )
     }
 }
@@ -307,17 +315,45 @@ retry.
 | Outcome | Card-not-present | Tap to Pay | Retry? |
 |---|---|---|---|
 | **Charged** | The call returns a result | `charge` returns a `TransactionResult` | No |
-| **Not charged** | `PayabliPayInError.transactionFailed`, for example a decline | a `TapToPayError` whose `capture` is `.notCharged`, or a `CancellationError`, which `charge` throws only before the card is read | Yes |
-| **Unknown** | `PayabliPayInError.submissionInterrupted`, or a `CancellationError` when your app cancelled the call | an error whose `capture` is `.unknown` | Not until you've checked |
-| **Charged, not confirmed** | — | an error whose `capture` is `.charged` | No. Reconcile the payment |
+| **Not charged** | `PayabliPayInError.Refused`, for example a decline | a `TapToPayError` whose `capture` is `.notCharged`, or a `CancellationError`, which `charge` throws only before the card is read | Yes |
+| **Unknown** | `PayabliPayInError.Unsettled`, or a `CancellationError` when your app cancelled the call | an error whose `capture` is `.unknown` | Not until you've checked |
+| **Charged, not confirmed** | — | an error whose `capture` is `.charged` | No. Call `closeCapturedCharge(paymentTransId:)` |
 
 When the outcome is unknown, look the transaction up before you charge again. On card-not-present, call
 `readTransaction(_:)` and check its `status`. From your backend, use
 [`GET /api/MoneyIn/details/{transId}`](https://docs.payabli.com/developers/api-reference/moneyin/get-details-for-a-processed-transaction).
-`TapToPayError` and `PayabliPayInError.submissionInterrupted` carry the `paymentTransId` to look up when there is
-one. When there isn't one, find the transaction in the
-Payabli portal before you charge again. On card-not-present, setting `orderId` on each request lets you find it
-by your own reference. After `captureAuthorizedTransaction(_:)` or `voidTransaction(_:)`, look up the transaction ID you passed.
+`TapToPayError` and `PayabliPayInError.Unsettled` carry the `paymentTransId` to look up when there is
+one. When there isn't one, on card-not-present, read the transaction back from your backend by the `orderId` you
+set on the request, with
+[`GET /api/Query/transactions/{entry}?orderId(eq)=<orderId>`](https://docs.payabli.com/developers/api-reference/query/get-list-of-transactions-for-an-entrypoint); on Tap to Pay, find it in the
+Payabli portal. Do this before you charge again, and after your app restarts mid-payment too: the SDK holds no
+key across a relaunch, so a retry there can charge twice.
+After `captureAuthorizedTransaction(_:)` or `voidTransaction(_:)`, look up the transaction ID you passed.
+
+### What an error carries
+
+Every error the SDK throws, other than a cancellation, is a `PayabliError` with three fields to read:
+
+- `type` says what to do. Switch on it.
+- `httpStatus` is the status of the response the error came from. It is `nil` when no response came, for example
+  on a network failure or a value the SDK refused before sending.
+- `rawCode` is Payabli's own code for the condition, such as `D0329`, `E1001` or `9005`. It is `nil` when the
+  service named none, as on Tap to Pay setup and activation refusals.
+
+Two declines share a status and a `type`; only `rawCode` tells them apart:
+
+```swift
+// Two declined charges
+error.type        // .paymentDeclined     .paymentDeclined
+error.httpStatus  // 402                  402
+error.rawCode     // "D0329"              "D0583"
+```
+
+From Objective-C the error is an `NSError`: `userInfo[@"httpStatus"]` is the status as an `NSNumber` and
+`userInfo[@"rawCode"]` is the code as an `NSString`, and each key is absent when its field is `nil`. A refused
+input's `field` is `userInfo[@"field"]`, also absent when `nil`. Where Swift's `underlying` names the failing type,
+`userInfo[NSUnderlyingErrorKey]` is an `NSError` whose `localizedDescription` is that type's name; its message is
+never included.
 
 Each guide lists its errors in full: [card-not-present](Sources/PayabliSDKPayIn/README.md#outcomes-and-errors)
 and [Tap to Pay](Sources/PayabliSDKTapToPay/README.md#outcomes-and-errors).
@@ -331,6 +367,14 @@ and [Tap to Pay](Sources/PayabliSDKTapToPay/README.md#outcomes-and-errors).
 - The checklists for what you use: [card-not-present](Sources/PayabliSDKPayIn/README.md#go-live) and
   [Tap to Pay](Sources/PayabliSDKTapToPay/README.md#go-live).
 
+The SDK uses the platform trust store and offers no pinning. Your app may pin its own servers, but not
+Payabli's. `NSPinnedDomains` in your app's `Info.plist` also applies to the SDK's connections, so do not
+add a Payabli host to it, or a parent domain that covers one through `NSIncludesSubdomains`. Payabli
+rotates its certificates without notice to apps, and a pin on them stops payments.
+
+If the device trusts a certificate authority that an attacker controls, such as a rogue enterprise root,
+the attacker could read or alter SDK traffic, including card and bank data.
+
 ## Reference
 
 ### Guides
@@ -341,6 +385,7 @@ and [Tap to Pay](Sources/PayabliSDKTapToPay/README.md#outcomes-and-errors).
 | [Tap to Pay](Sources/PayabliSDKTapToPay/README.md) | Entitlements, authorized apps, activation, Apple's terms, states and errors |
 | [`Documentation/PayInIntegrationGuide.md`](Documentation/PayInIntegrationGuide.md) and [`PayInOverview.md`](Documentation/PayInOverview.md) | Every card-not-present configuration and styling option |
 | [Sample app](Example/PayabliDemo/) | Running both ways to pay against your sandbox paypoint |
+| [Other technologies](Documentation/OtherTechnologies.md) | Taking payments from a React Native or Flutter app through your own native module |
 | [Payabli developer documentation](https://docs.payabli.com/guides/mobile-components-overview) | The API, OAuth, test accounts and the portal |
 
 ### Language support
@@ -353,9 +398,14 @@ The SDK is written in Swift, and the card-not-present form is a SwiftUI view.
   `createWithCompletionHandler:`. Its `charge:completion:` takes a `PayabliTTPChargeRequestObjC`, built with
   `initWithPaymentDetails:`, whose `customer`, `invoice`, `orderDescription` and `attempt` are optional and take the
   Swift defaults when unset. For card-not-present, Objective-C uses `PayabliPayInObjC`, built with
-  `createAndReturnError:` on the same session. It offers `addCard` and `addBankAccount`, and `capture`,
-  `authorize`, `captureAuthorizedTransaction` and `voidTransaction`, which take a `PayabliPayInRequestObjC` or
+  `createAndReturnError:` on the same session. It offers `storeMethod`, which takes a
+  `PayabliPayInStoreRequestObjC` built with its `card` or `bankAccount` factory — `bankAccount` returns nil when
+  a named value is none of those listed — and completes with a `PayabliPayInStoredMethodObjC`. It also offers
+  `capture`, `authorize`, `captureAuthorizedTransaction` and `voidTransaction`, which take a `PayabliPayInRequestObjC` or
   `PayabliPayInAuthorizedRequestObjC` and complete with a `PayabliPayInResultObjC`.
+  A payment's currency is a `PayabliCurrency`. `PayabliTTPPaymentDetailsObjC` takes it as `PayabliCurrencyUsd`, and
+  the two card-not-present requests default to it. Objective-C always sends it. A `currency` or `attempt` set to a
+  number that names no case completes with 1016 `VALIDATION_ERROR` before anything is sent.
 - **Objective-C errors.** An SDK error reaches Objective-C as an `NSError` whose `code` is its catalog
   number, with the type's name in `userInfo["PayabliErrorType"]`. `PayabliErrorTypeCode` names every catalog
   number, so compare the code of an error carrying `PayabliErrorType` against a case rather than a number:
@@ -374,140 +424,8 @@ The SDK is written in Swift, and the card-not-present form is a SwiftUI view.
   `captureAuthorizedTransaction` or `voidTransaction` carries `userInfo["capture"]`: `1` when the payment may have been
   taken, including a refusal with code 1023 because another call for the payment is open, and `0` when it wasn't.
   When it's `1`, `userInfo["paymentTransId"]` holds the transaction ID and
-  `userInfo["paymentReference"]` the payment's reference; each is absent when there is none. Errors from `PayabliSessionObjC`'s initializer are in `com.payabli.session`.
-
-### Other technologies
-
-> [!NOTE]
-> **Guidance only:** This section suggests one way to take Payabli payments from a React Native or Flutter app.
-> It's guidance, not a supported implementation. Payabli doesn't state that any example here is a complete or
-> direct implementation, or that it fits your app as written. The examples are subject to limitations, including
-> the frameworks' own versions and requirements, and Payabli doesn't build or test them. Your team designs,
-> builds, tests and maintains its integration, and is responsible for it.
-
-There is no React Native or Flutter package. Your app adds a small native module that exposes a few calls to
-JavaScript or Dart, and runs this SDK underneath on iOS and the Payabli Android SDK on Android. The same applies to any
-other technology, such as .NET MAUI: it binds the Objective-C surface in [Language support](#language-support).
-
-A module keeps these rules:
-
-- **Card data never crosses into JavaScript or Dart.** The module presents the SDK's own form and the Tap to Pay
-  sheet, and returns only the outcome.
-- **The token is fetched natively.** The module's `tokenProvider` calls your token endpoint from Swift. If it
-  routes through JavaScript or Dart instead, give each request its own pending promise or future and fail it after
-  30 seconds: one shared slot can leave a request waiting forever.
-- **Every call resolves or rejects exactly once**, including when the customer closes the form.
-
-Give the module the same calls on both platforms, so your JavaScript or Dart has one code path:
-
-| Call | What it does | Result |
-|---|---|---|
-| `initialize(entryPoint, environment)` | Starts the app's one Payabli session | nothing, or an error with a `code` |
-| `payWithCard({ amount, orderId })` | Presents the card-not-present form | a `PaymentOutcome` |
-| `tapToPay({ amount, orderId })` | Takes a Tap to Pay payment | a `PaymentOutcome` |
-| `presentTerms()` | Shows Apple's Tap to Pay terms to the merchant | whether they accepted |
-| `activateDevice(code)` | Activates this phone with its 6-digit code | nothing, or an error with a `code` |
-| `sessionState` (a stream) | Tap to Pay readiness, one value per change | `idle`, `attestingDevice`, `fetchingConfig`, `initializingReader`, `ready`, `sessionExpired`, `reinitializing`, `pendingActivation`, `pendingTerms`, `charging` or `failed` |
-
-A `PaymentOutcome` maps [Handle the outcome](#handle-the-outcome) to three answers: `charged` (store
-`paymentTransId`, don't charge again), `notCharged` (the customer can try again) and `unknown` (look the payment
-up by `paymentTransId` before charging again; without one, find it by your `orderId` on card-not-present, or in
-the Payabli portal for Tap to Pay). `tapToPay` answers a fourth, `unsupported`,
-where Tap to Pay isn't available. A failure that isn't a payment outcome, such as a session that didn't start,
-rejects the call in React Native and throws a `PlatformException` in Flutter, with a `code`.
-
-**React Native.** Create the module with the [Expo Modules API](https://docs.expo.dev/modules/overview/)
-(`npx create-expo-module@latest --local`), and declare it in TypeScript:
-
-```ts
-import { NativeModule, requireNativeModule } from 'expo';
-
-export type PaymentRequest = { amount: number; orderId: string };
-export type PaymentOutcome =
-  | { status: 'charged' | 'notCharged' | 'unknown'; paymentTransId: string | null }
-  | { status: 'unsupported' };
-
-declare class PayabliModule extends NativeModule<{
-  onSessionState(event: { state: string }): void;
-}> {
-  initialize(entryPoint: string, environment: 'sandbox' | 'production'): Promise<void>;
-  payWithCard(request: PaymentRequest): Promise<PaymentOutcome>;
-  tapToPay(request: PaymentRequest): Promise<PaymentOutcome>;
-  presentTerms(): Promise<boolean>;
-  activateDevice(code: string): Promise<void>;
-}
-
-export const Payabli = requireNativeModule<PayabliModule>('Payabli');
-
-// const outcome = await Payabli.payWithCard({ amount: 12.34, orderId: 'A-1001' });
-```
-
-The Swift half is an `AsyncFunction` per call, run on the main queue so the SDK's screens can be presented.
-Expo Go can't load your own native code, so run a development build (`npx expo run:ios`). React Native's
-[Turbo Native Modules](https://reactnative.dev/docs/turbo-native-modules-introduction) work too: declare the same
-calls as a spec, and have the module's Objective-C++ class call a Swift file that makes the SDK calls. The
-card-not-present form is a SwiftUI view, which Objective-C can't present.
-
-**Flutter.** Describe the calls once with [Pigeon](https://pub.dev/packages/pigeon), which generates the Dart API
-and the Swift and Kotlin interfaces your native code implements:
-
-```dart
-import 'package:pigeon/pigeon.dart';
-
-enum PaymentStatus { charged, notCharged, unknown, unsupported }
-
-class PaymentRequest {
-  PaymentRequest({required this.amount, required this.orderId});
-  double amount;
-  String orderId;
-}
-
-class PaymentResult {
-  PaymentResult({required this.status});
-  PaymentStatus status;
-  String? paymentTransId;
-}
-
-@HostApi()
-abstract class PayabliHostApi {
-  @async
-  void initialize(String entryPoint, bool sandbox);
-  @async
-  PaymentResult payWithCard(PaymentRequest request);
-  @async
-  PaymentResult tapToPay(PaymentRequest request);
-  @async
-  bool presentTerms();
-  @async
-  void activateDevice(String code);
-}
-```
-
-Generate the code, naming where each file goes in your app:
-
-```sh
-dart run pigeon --input pigeons/payabli_api.dart \
-  --dart_out lib/payabli_api.g.dart \
-  --swift_out ios/Runner/PayabliApi.g.swift \
-  --kotlin_out android/app/src/main/kotlin/com/example/app/PayabliApi.g.kt \
-  --kotlin_package com.example.app
-```
-
-Then implement `PayabliHostApi` in Swift and set it up on the engine's binary messenger at startup. Without Pigeon, a `MethodChannel` and an `EventChannel`
-([platform channels](https://docs.flutter.dev/platform-integration/platform-channels)) carry the same calls.
-
-Each call is one SDK call underneath:
-
-| Call | iOS | Android |
-|---|---|---|
-| `initialize` | `PayabliSession.initialize(config:)` | `PayabliSession.initialize(config, HostBindings(context))` |
-| `payWithCard` | present `PayabliPayInView` for a `PayabliPayIn` with `operation: .capture` | show `PayabliPayInForm` in an activity |
-| `tapToPay` | `PayabliTTP.create()`, `initialize()`, then `charge(paymentDetails:)` | answer `unsupported` |
-| `presentTerms` | `presentTerms()`, then `areTermsAccepted()` | answer `false` |
-| `activateDevice` | `activateDevice(activationCode:)`, then `initialize()` | reject with `UNSUPPORTED` |
-| `sessionState` | `PayabliTTP`'s `$sessionState` | send `idle` once |
-
-Tap to Pay needs a physical iPhone, and the setup in the [Tap to Pay guide](Sources/PayabliSDKTapToPay/README.md).
+  `userInfo["paymentReference"]` the payment's reference; each is absent when there is none. A refusal or a service
+  error also carries `userInfo["paymentTransId"]` when the service's answer named a transaction. Errors from `PayabliSessionObjC`'s initializer are in `com.payabli.session`.
 
 ## Sample app and testing
 
@@ -554,8 +472,7 @@ A value that's missing, blank or isn't printable ASCII is left out. The header c
 
 - **Depend on the latest version** as [Installation](#installation) describes. Each version and its
   notes are on the [Releases](https://github.com/payabli/sdk-ios/releases) page.
-- **`main` holds the latest release.** Work toward the next release isn't published for integration; depend on a
-  released version.
+- **Depend on a tagged version, not a branch.** Branches carry unreleased work.
 - **When a stable version is released,** this section says so.
 
 ## Support

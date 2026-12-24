@@ -3,7 +3,7 @@
 import PayabliSDKTestUtils
 import XCTest
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPSessionInitTests: XCTestCase {
     func testTwoFacadesShareTheSameSession() throws {
@@ -13,7 +13,7 @@ final class PayabliTTPSessionInitTests: XCTestCase {
 
             tokenProvider: { "shared-token" }
         )
-        let session = PayabliSession(config: config)
+        let session = PayabliSession(config: config, wiring: .production, sink: SdkStateSink(), predecessor: nil)
 
         let ttp1 = PayabliTTP(
             session: session,

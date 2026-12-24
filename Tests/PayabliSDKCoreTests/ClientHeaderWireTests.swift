@@ -21,6 +21,7 @@ final class ClientHeaderWireTests: XCTestCase {
         let service = PayabliService.makeWithChain(
             environment: .sandbox,
             readToken: { try await auth.currentAccessToken() },
+            readHeldToken: { await auth.heldToken() },
             client: facts,
             session: StubURLProtocol.makeSession(),
             logger: logger
@@ -88,8 +89,12 @@ final class ClientHeaderWireTests: XCTestCase {
         defer { stub.uninstall() }
         let session = try PayabliSession(
             config: PayabliConfig(entryPoint: "e", environment: .sandbox, tokenProvider: { "tok" }),
-            urlSession: StubURLProtocol.makeSession(),
-            deviceIdentity: DeviceIdentity { "0123456789abcdef0123456789abcdef" }
+            wiring: SessionWiring(
+                urlSession: StubURLProtocol.makeSession(),
+                deviceIdentity: DeviceIdentity { "0123456789abcdef0123456789abcdef" }
+            ),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         _ = try await session.transport.perform(PayabliRequest(method: .get, path: "/api/v2/ping"))

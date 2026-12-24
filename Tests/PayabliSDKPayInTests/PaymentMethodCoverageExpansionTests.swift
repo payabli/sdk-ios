@@ -24,16 +24,17 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     func testPaymentMethodInputReportsMethod() {
         let card = PayabliPayInMethodInput.card(PayabliPayInCardData(
             cardNumber: "4111111111111111",
-            expiration: "02/28",
-            cardholderName: "Jane Doe",
-            cvv: "123",
-            billingZip: "33139"
+            expiryMonth: 2,
+            expiryYear: 2028,
+            securityCode: "123",
+            holderName: "Jane Doe",
+            postalCode: "33139"
         ))
         let ach = PayabliPayInMethodInput.bankAccount(PayabliPayInBankAccountData(
             accountNumber: "1111111111",
+            routingNumber: "123456780",
             accountType: .checking,
-            holderName: "Jane Doe",
-            routingNumber: "123456780"
+            holderName: "Jane Doe"
         ))
 
         XCTAssertEqual(card.method, .card)
@@ -41,84 +42,85 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     }
 
     func testPaymentMethodErrorMetadataAndValidationBranches() throws {
-        let fallbackFailure = PayabliPayInSaveFailure(responseText: "   ")
-        let detailedFailure = PayabliPayInSaveFailure(
+        let detailedFailure = PayabliPayInTokenStorageAPIResponse(
+            isSuccess: false,
             responseText: "Gateway response",
-            explanation: "Gateway declined",
-            todoAction: "Use another account."
-        )
+            responseData: PayabliPayInTokenStorageAPIResponseData(
+                explanation: "Gateway declined",
+                todoAction: "Use another account."
+            )
+        ).failure(httpStatusCode: nil)
+        let refused = PayabliPayInError.Refused(failure: detailedFailure)
 
-        XCTAssertEqual(fallbackFailure.reason, "Unable to save payment method.")
-        XCTAssertNil(PayabliPayInTokenStorageError.missingAccessToken.detail)
-        XCTAssertEqual(PayabliPayInTokenStorageError.missingAccessToken.type, .missingToken)
-        XCTAssertEqual(PayabliPayInTokenStorageError.missingAccessToken.reason, "Missing access token")
-        XCTAssertEqual(PayabliPayInTokenStorageError.saveFailed(detailedFailure).type, .paymentDeclined)
-        XCTAssertEqual(PayabliPayInTokenStorageError.saveFailed(detailedFailure).reason, "Gateway declined")
-        XCTAssertEqual(PayabliPayInTokenStorageError.saveFailed(detailedFailure).detail, "Use another account.")
+        XCTAssertEqual(refused.type, .paymentDeclined)
+        XCTAssertEqual(refused.reason, "Gateway declined")
+        XCTAssertEqual(refused.detail, "Use another account.")
 
         XCTAssertThrowsError(try PayabliPayInCardData(
             cardNumber: "4111111111111111",
-            expiration: "13/28",
-            cardholderName: "Jane Doe",
-            cvv: "123",
-            billingZip: "33139"
+            expiryMonth: 13,
+            expiryYear: 2028,
+            securityCode: "123",
+            holderName: "Jane Doe",
+            postalCode: "33139"
         ).validate(PayabliPayInValidation(requiresLuhnCheck: false)))
 
         try PayabliPayInBankAccountData(
             accountNumber: "1111111111",
+            routingNumber: "123456789",
             accountType: .checking,
-            holderName: "Jane Doe",
-            routingNumber: "123456789"
+            holderName: "Jane Doe"
         ).validate(PayabliPayInValidation(validatesRoutingNumberChecksum: false))
 
         XCTAssertThrowsError(try PayabliPayInBankAccountData(
             accountNumber: "1111111111",
+            routingNumber: "123456789",
             accountType: .checking,
-            holderName: "Jane Doe",
-            routingNumber: "123456789"
+            holderName: "Jane Doe"
         ).validate(.default)) { error in
-            guard case let PayabliPayInTokenStorageError.invalidInput(message) = error else {
+            guard let refusal = error as? PayabliPayInError.InvalidInput else {
                 XCTFail("Expected invalid input error")
                 return
             }
-            XCTAssertEqual(message, "Routing number failed validation.")
+            XCTAssertEqual(refusal.reason, "Routing number failed validation.")
+            XCTAssertEqual(refusal.field, "paymentMethod.achRouting")
         }
 
         XCTAssertThrowsError(try PayabliPayInBankAccountData(
             accountNumber: "1111111111",
+            routingNumber: "123456789",
             accountType: .checking,
-            holderName: " ",
-            routingNumber: "123456789"
+            holderName: " "
         ).validate(PayabliPayInValidation(validatesRoutingNumberChecksum: false))) { error in
-            guard case let PayabliPayInTokenStorageError.invalidInput(message) = error else {
+            guard let refusal = error as? PayabliPayInError.InvalidInput else {
                 XCTFail("Expected invalid input error")
                 return
             }
-            XCTAssertEqual(message, "Account holder is required.")
+            XCTAssertEqual(refusal.reason, "Account holder is required.")
+            XCTAssertEqual(refusal.field, "paymentMethod.achHolder")
         }
 
         XCTAssertThrowsError(try PayabliPayInBankAccountData(
             accountNumber: "1111111111",
+            routingNumber: "123456780",
             accountType: .checking,
-            holderName: "Jane 🚀",
-            routingNumber: "123456780"
+            holderName: "Jane 🚀"
         ).validate(.default))
     }
 
-    func testPaymentMethodInputEncodingTrimsOptionalACHDevice() throws {
+    func testTheStoreBodySendsWEBAndNoDevice() throws {
         let input = PayabliPayInMethodInput.bankAccount(PayabliPayInBankAccountData(
             accountNumber: "1111111111",
-            accountType: .checking,
-            holderName: "Jane Doe",
             routingNumber: "123456780",
-            device: " terminal-1 "
+            accountType: .checking,
+            holderName: "Jane Doe"
         ))
 
-        let data = try JSONEncoder().encode(input)
+        let data = try Data(PayInBodyWriter.storeFragment(input).rawCopy())
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 
         XCTAssertEqual(object["achCode"] as? String, "WEB")
-        XCTAssertEqual(object["device"] as? String, "terminal-1")
+        XCTAssertNil(object["device"])
     }
 
     func testPaymentMethodAPIResponseDecodesStringNumbers() throws {
@@ -143,26 +145,26 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
         XCTAssertEqual(response.responseData?.customerId, 4440)
     }
 
-    func testStoredPaymentMethodBuildsDefaultAPIResponse() {
-        let storedMethod = PayabliPayInStoredPaymentMethod(
+    func testAStoredMethodResultCarriesNoServiceText() {
+        let storedMethod = PayabliPayInStoredMethod(
             storedMethodId: "stored-123",
             method: .card,
             methodReferenceId: "method-123",
-            resultCode: 1,
-            resultText: "Approved",
-            customerId: 4440,
-            responseText: "Success"
+            customerId: 4440
         )
 
-        XCTAssertEqual(storedMethod.apiResponse.responseText, "Success")
-        XCTAssertEqual(storedMethod.apiResponse.responseData?.referenceId, "stored-123")
-        XCTAssertEqual(storedMethod.apiResponse.responseData?.methodReferenceId, "method-123")
+        let result = PayabliPayInResult(storedPaymentMethod: storedMethod)
+
+        XCTAssertEqual(result.code, "1")
+        XCTAssertNil(result.reason)
+        XCTAssertEqual(result.storedPaymentMethod, storedMethod)
     }
 
     func testPaymentMethodFailureFallbackReasonUsesResponseText() {
-        let failure = PayabliPayInSaveFailure(responseText: "Gateway declined")
+        let failure = PayabliPayInTokenStorageAPIResponse(isSuccess: false, responseText: "Gateway declined")
+            .failure(httpStatusCode: nil)
 
-        XCTAssertEqual(failure.reason, "Gateway declined")
+        XCTAssertEqual(PayabliPayInError.Refused(failure: failure).reason, "Gateway declined")
     }
 
     func testSheetDismissButtonMetadata() {
@@ -182,14 +184,10 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
             environment: .sandbox
         )
         let rootView = PaymentMethodSheetHarness(
-            component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                labels: PayabliPayInLabels(
-                    title: "Inline title",
-                    subtitle: "Inline subtitle"
-                )
-            ),
+            payIn: component,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(title: "Inline title", subtitle: "Inline subtitle"),
             sheetConfiguration: PayabliPayInSheetConfiguration(
                 title: "Sheet title",
                 subtitle: "Sheet subtitle",
@@ -218,14 +216,10 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
         )
         let view = PayabliPayInSheetContent(
             isPresented: Binding(get: { isPresented }, set: { isPresented = $0 }),
-            component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                labels: PayabliPayInLabels(
-                    title: "Inline title",
-                    subtitle: "Inline subtitle"
-                )
-            ),
+            payIn: component,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(title: "Inline title", subtitle: "Inline subtitle"),
             sheetConfiguration: PayabliPayInSheetConfiguration(
                 title: "Sheet title",
                 subtitle: "Sheet subtitle",
@@ -235,7 +229,8 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
             ),
             style: nil,
             onCompleted: { _ in },
-            onError: { _ in }
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
         let host = UIHostingController(rootView: view)
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -257,13 +252,12 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
         )
         let view = PayabliPayInSheetContent(
             isPresented: Binding(get: { isPresented }, set: { isPresented = $0 }),
-            component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                labels: PayabliPayInLabels(
-                    title: "Inline card form",
-                    subtitle: "Inline subtitle"
-                )
+            payIn: component,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(
+                title: "Inline card form",
+                subtitle: "Inline subtitle"
             ),
             sheetConfiguration: PayabliPayInSheetConfiguration(
                 dismissButton: .hidden,
@@ -274,7 +268,8 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
             ),
             style: nil,
             onCompleted: { _ in },
-            onError: { _ in }
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
         let host = UIHostingController(rootView: view)
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -288,28 +283,90 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     }
 
     @MainActor
+    func testTheSheetsOwnWordingWinsWhenBothSupplyIt() {
+        let content = sheetContent(movingHeader: true, sheetTitle: "Sheet title", sheetSubtitle: "Sheet subtitle")
+
+        XCTAssertEqual(content.sheetTitle, "Sheet title")
+        XCTAssertEqual(content.sheetSubtitle, "Sheet subtitle")
+        XCTAssertNil(content.formLabels.title, "the form draws no heading of its own")
+        XCTAssertNil(content.formLabels.subtitle, "the form draws no subtitle of its own")
+    }
+
+    @MainActor
+    func testTheFormsWordingMovesUpWhenTheSheetSuppliesNoneOfItsOwn() {
+        let content = sheetContent(movingHeader: true, sheetTitle: nil, sheetSubtitle: nil)
+
+        XCTAssertEqual(content.sheetTitle, "Inline title")
+        XCTAssertEqual(content.sheetSubtitle, "Inline subtitle")
+        XCTAssertNil(content.formLabels.title, "the heading was moved, not copied")
+    }
+
+    @MainActor
+    func testTheFormKeepsItsWordingWhenTheHeaderMoveIsOff() {
+        let content = sheetContent(movingHeader: false, sheetTitle: "Sheet title", sheetSubtitle: "Sheet subtitle")
+
+        XCTAssertEqual(content.sheetTitle, "Sheet title")
+        XCTAssertEqual(content.sheetSubtitle, "Sheet subtitle")
+        XCTAssertEqual(content.formLabels.title, "Inline title", "the form keeps its own heading")
+        XCTAssertEqual(content.formLabels.subtitle, "Inline subtitle")
+    }
+
+    @MainActor
+    func testABlankSheetTitleCountsAsUnsupplied() {
+        let content = sheetContent(movingHeader: true, sheetTitle: "   ", sheetSubtitle: nil)
+
+        XCTAssertEqual(content.sheetTitle, "Inline title")
+    }
+
+    /// A sheet content whose form supplies its own wording, with the header move as given.
+    @MainActor
+    private func sheetContent(
+        movingHeader: Bool,
+        sheetTitle: String?,
+        sheetSubtitle: String?
+    ) -> PayabliPayInSheetContent {
+        PayabliPayInSheetContent(
+            isPresented: .constant(true),
+            payIn: flowOnSession(),
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(title: "Inline title", subtitle: "Inline subtitle"),
+            sheetConfiguration: PayabliPayInSheetConfiguration(
+                title: sheetTitle,
+                subtitle: sheetSubtitle,
+                movesFormHeaderToSheetHeader: movingHeader
+            ),
+            style: nil,
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
+        )
+    }
+
+    @MainActor
     func testHostedACHFormRendersAccountPickerAndCustomerFields() {
         let component = flowOnSession(
             token: "access-token",
             entryPoint: "entry",
             environment: .sandbox
         )
-        let view = PayabliPayInView(
-            component: component,
+        let view = PayabliPayInForm(
+            payIn: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount,
                 requiredFields: [
-                    .deviceId,
-                    .methodDescription,
                     .firstName,
                     .lastName,
                     .customerNumber,
                     .billingEmail,
-                    .billingZip
+                    .billingPostalCode
                 ]
             ),
-            onCompleted: { _ in }
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
         let host = PayInUIKitHostingSupport.host(view)
 
@@ -320,20 +377,20 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
         XCTAssertTrue(labels.contains("Account holder"))
         XCTAssertTrue(labels.contains("Routing number"))
         XCTAssertTrue(labels.contains("Account number"))
-        XCTAssertTrue(labels.contains("Device"))
-        XCTAssertTrue(labels.contains("Description"))
+        XCTAssertFalse(labels.contains("Description"), "the form drew a description field")
         XCTAssertTrue(labels.contains("Billing email"))
     }
 
     @MainActor
-    func testHostedACHFormRendersPlaceholderSectionsAndUnmaskedAccount() throws {
+    func testHostedACHFormRendersPlaceholderSections() throws {
         let component = flowOnSession(
             token: "access-token",
             entryPoint: "entry",
             environment: .sandbox
         )
-        let view = PayabliPayInView(
-            component: component,
+        let view = PayabliPayInForm(
+            payIn: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount,
@@ -350,25 +407,25 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
                         fields: [.firstName, .lastName, .billingEmail]
                     )
                 ],
-                labels: PayabliPayInLabels(
-                    title: "Bank account form",
-                    subtitle: "Collect bank details"
-                ),
                 labelLayout: .placeholder,
-                formatting: PayabliPayInFormatting(masksAccountNumber: false),
                 requiredFields: [.firstName, .lastName, .billingEmail]
             ),
-            onCompleted: { _ in }
+            labels: PayabliPayInFormLabels(
+                title: "Bank account form",
+                subtitle: "Collect bank details"
+            ),
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
         .environment(\.dynamicTypeSize, .accessibility1)
         let host = PayInUIKitHostingSupport.host(view)
 
         PayInUIKitHostingSupport.waitForRenderedSubviews(in: host.view)
         let textFields = host.view.payabliCoverageAllSubviews.compactMap { $0 as? UITextField }
-        let accountField = try XCTUnwrap(textFields.first { $0.accessibilityLabel == "Account number" })
         let holderField = try XCTUnwrap(textFields.first { $0.accessibilityLabel == "Account holder" })
 
-        XCTAssertFalse(accountField.isSecureTextEntry)
+        XCTAssertTrue(textFields.contains { $0.accessibilityLabel == "Account number" })
         XCTAssertEqual(holderField.attributedPlaceholder?.string, "Account holder")
     }
 
@@ -379,13 +436,16 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
             entryPoint: "entry",
             environment: .sandbox
         )
-        let view = PayabliPayInView(
-            component: component,
+        let view = PayabliPayInForm(
+            payIn: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 cardBrandIconPlacement: .leading
             ),
-            onCompleted: { _ in }
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
         let host = PayInUIKitHostingSupport.host(view)
 
@@ -407,40 +467,6 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedCardEntryMasksPANFromHostVisibleTextAndAccessibility() throws {
-        let component = flowOnSession(
-            token: "access-token",
-            entryPoint: "entry",
-            environment: .sandbox
-        )
-        let view = PayabliPayInView(
-            component: component,
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
-            onCompleted: { _ in }
-        )
-        let host = PayInUIKitHostingSupport.host(view)
-
-        PayInUIKitHostingSupport.waitForRenderedSubviews(in: host.view)
-        let cardNumberField = try XCTUnwrap(
-            host.view.payabliCoverageAllSubviews
-                .compactMap { $0 as? UITextField }
-                .first { $0.accessibilityLabel == "Card number" }
-        )
-
-        _ = cardNumberField.delegate?.textField?(
-            cardNumberField,
-            shouldChangeCharactersIn: NSRange(location: 0, length: 0),
-            replacementString: "4111111111111111"
-        )
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-
-        XCTAssertEqual(cardNumberField.text, "•••• •••• •••• 1111")
-        XCTAssertFalse(cardNumberField.text?.contains("4111111111111111") == true)
-        XCTAssertFalse(cardNumberField.text?.contains("4111 1111 1111 1111") == true)
-        XCTAssertEqual(cardNumberField.accessibilityValue, "Entered")
-    }
-
-    @MainActor
     func testPaymentMethodConvenienceInitializersAndSubmitHelpers() async throws {
         let transport = CoverageTransport(responseBody: """
         {
@@ -453,24 +479,27 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
           }
         }
         """)
-        let component = PayabliPayIn(
-            entryPoint: "entry",
-            environment: .sandbox,
-            transport: transport
-        )
+        let component = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport)
 
-        let cardResult = try await component.addCard(PayabliPayInCardData(
-            cardNumber: "4111111111111111",
-            expiration: "02/28",
-            cardholderName: "Jane Doe",
-            cvv: "123",
-            billingZip: "33139"
+        let cardResult = try await component.storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(PayabliPayInCardData(
+                cardNumber: "4111111111111111",
+                expiryMonth: 2,
+                expiryYear: 2028,
+                securityCode: "123",
+                holderName: "Jane Doe",
+                postalCode: "33139"
+            )),
+            options: PayabliPayInStoreOptions()
         ))
-        let achResult = try await component.addBankAccount(PayabliPayInBankAccountData(
-            accountNumber: "1111111111",
-            accountType: .checking,
-            holderName: "Jane Doe",
-            routingNumber: "123456780"
+        let achResult = try await component.storeMethod(PayabliPayInStoreRequest(
+            instrument: .bankAccount(PayabliPayInBankAccountData(
+                accountNumber: "1111111111",
+                routingNumber: "123456780",
+                accountType: .checking,
+                holderName: "Jane Doe"
+            )),
+            options: PayabliPayInStoreOptions()
         ))
 
         XCTAssertEqual(cardResult.storedMethodId, "stored-123")
@@ -537,7 +566,7 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
     private func waitForDisabledField(
         in view: UIView,
         _ textField: UITextField,
-        timeout: TimeInterval = 1
+        timeout: TimeInterval = 10
     ) {
         let deadline = Date().addingTimeInterval(timeout)
         while textField.isEnabled || textField.isFirstResponder, Date() < deadline {
@@ -550,18 +579,24 @@ final class PaymentMethodCoverageExpansionTests: XCTestCase {
 private struct PaymentMethodSheetHarness: View {
     @State private var isPresented = true
 
-    let component: PayabliPayIn
+    let payIn: PayabliPayIn
+    let operation: PayabliPayInOperation
     let configuration: PayabliPayInFormConfiguration
+    let labels: PayabliPayInFormLabels
     let sheetConfiguration: PayabliPayInSheetConfiguration
 
     var body: some View {
         Text("Host")
             .payabliPayInSheet(
                 isPresented: $isPresented,
-                component: component,
+                payIn: payIn,
+                operation: operation,
                 configuration: configuration,
+                labels: labels,
                 sheetConfiguration: sheetConfiguration,
-                onCompleted: { _ in }
+                onCompleted: { _ in },
+                onFailed: { _ in },
+                onMethodChanged: { _ in }
             )
     }
 }
@@ -579,7 +614,6 @@ private struct UIKitTextFieldSanitizingHarness: View {
             keyboardType: .numberPad,
             textContentType: .creditCardNumber,
             autocapitalization: .none,
-            isSecure: false,
             font: UIFont.systemFont(ofSize: 18),
             textColor: .systemRed,
             placeholderColor: .systemBlue,

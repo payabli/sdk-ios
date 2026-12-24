@@ -52,9 +52,9 @@ final class PayInAuthorizeClientTests: XCTestCase {
         let methods: [PayabliPayInPaymentMethod] = [
             .bankAccount(PayabliPayInPaymentMethod.BankAccount(data: PayabliPayInBankAccountData(
                 accountNumber: "1111111111111",
+                routingNumber: "123456780",
                 accountType: .checking,
-                holderName: "John Doe",
-                routingNumber: "123456780"
+                holderName: "John Doe"
             ))),
             .check(PayabliPayInPaymentMethod.Check(holderName: "John Doe")),
             .cash
@@ -92,8 +92,8 @@ final class PayInAuthorizeClientTests: XCTestCase {
         do {
             _ = try await authorize(method, on: transport)
             XCTFail("\(method.method) must be refused", file: file, line: line)
-        } catch let PayabliPayInError.invalidInput(message) {
-            XCTAssertEqual(message, expected, file: file, line: line)
+        } catch let refusal as PayabliPayInError.InvalidInput {
+            XCTAssertEqual(refusal.reason, expected, file: file, line: line)
         } catch {
             XCTFail("Wrong error: \(error)", file: file, line: line)
         }

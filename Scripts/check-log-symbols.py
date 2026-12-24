@@ -1,0 +1,710 @@
+#!/usr/bin/env python3
+"""Fail when the compiled SDK can write to the log or the console anywhere but the unified-log sink, or when a file
+outside the three that declare it widens what a log record may hold.
+
+It reads the arm64 object files the builds in CONFIGURATIONS leave, one per source file, so code that only a device,
+the simulator, Debug or Release compiles is read too. A call into another file or module is an undefined symbol of
+the caller's object, and a declaration is a defined one, so an attribute, an access level, a re-exporting import, a
+comment that switches a lint rule off, or a vendored or linked folder hides neither. What objects cannot show is a
+call that reaches an allowed runtime function from code that is not the compiler's: a listed symbol called with
+arguments the compiler would not pass, a function named after another module's, or a standard-library function bound
+to the runtime's symbol. Each needs a name in SOURCE_RULES, so shipped source may hold none of them.
+
+The checks:
+  * no object but the sink's calls a unified-log function or the `os` module;
+  * no object calls a function in WRITERS, C_WRITERS, LOOKUPS or SWIFT_LOOKUPS, or one starting with a prefix in
+    C_PREFIXES;
+  * no object calls a symbol that is not Swift's unless log-symbols-allowed.txt lists it, so a C function or a
+    selector this file does not name is refused until someone reads it. A selector in an object's
+    `__objc_selrefs`, which a `super` call or a `#selector` names, counts as a call of its stub;
+  * no object calls a Swift symbol of a module outside MODULES. A Swift writer inside those modules is refused only
+    when WRITERS names it, so a module joins MODULES after its writers are listed;
+  * no Swift file under SOURCE_FOLDERS, and no package manifest, holds a name in SOURCE_RULES, even in a comment;
+  * only the three vocabulary files define a `PayabliLoggable` conformance, a `logDescription`, a member of
+    `PayabliLogMessage` or of its interpolation type, or a declaration whose `where` clause makes a type the same as
+    one of them; and those files refer to nothing another SDK file defines but a type's or a protocol's descriptor
+    and the numbers in NUMBER_CALLS, so what they log is written in them;
+  * every other file calls only the `PayabliLogMessage` members a literal with interpolation compiles to, and `+`;
+  * the sink's text is the one this check was last changed against.
+
+What it does not see: a write to a file, such as one opened at `/dev/stderr`, a message the Swift runtime prints
+about a misuse, such as a crash or a checked continuation never resumed, with a string the caller passed, a value or a
+function pointer made by reinterpreting memory (`unsafeBitCast`, `load(as:)`), a call a vocabulary declaration makes
+through a protocol on a value whose type it does not name, a class's method table or a function value it did not
+make, a stored property or an enum payload of a type another file declares, which it reads with no call, a
+conformance or a description the runtime finds while it runs, as `String(describing: Optional(value))` makes it do
+for a type the file names (no code here does that today; a later change narrows the vocabulary to the logging files
+and refuses those lookups there), compiler flags passed outside
+the manifest, a manifest that compiles another file as the sink or adds a target outside SOURCE_FOLDERS or in another
+language, and code compiled only for x86_64.
+
+    python3 Scripts/check-log-symbols.py <derived data path> [repository root]
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+SINK_SOURCE = "Sources/PayabliSDKCore/Logging/UnifiedLogSink.swift"
+SINK_SHA256 = "cb09e81763f361231c185a03aa79a9273f9216096bfb0b0a19ae1daf8b128d08"
+SINK = "PayabliSDKCore/UnifiedLogSink.o"
+VOCABULARY = {"PayabliSDKCore/PayabliLogMessage.o", "PayabliSDKCore/PayabliError.o",
+              "PayabliSDKTapToPay/LoggableVocabularies.o"}
+SHIPPED = {"PayabliCardReaderCore", "PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay", "PayabliSDKTelemetry"}
+# Each build the check needs. Release is built without optimization, so the objects hold the SDK's own calls rather
+# than framework code inlined into them. Only arm64 is read: an x86_64 object names no selector in its calls.
+CONFIGURATIONS = ("Debug-iphonesimulator", "Release-iphoneos", "Release-iphonesimulator")
+OBJECTS = "Build/Intermediates.noindex/*.build/{configuration}/*.build/Objects-normal/arm64/*.o"
+BUILDS = (
+    "xcodebuild build-for-testing -scheme PayabliSDK-Package -destination 'platform=iOS Simulator,name=<device>' "
+    "-derivedDataPath <path>, and for each of 'generic/platform=iOS' and 'generic/platform=iOS Simulator': "
+    "xcodebuild build -scheme PayabliSDK-Package -configuration Release -destination <it> -derivedDataPath <path> "
+    "SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=singlefile"
+)
+# Xcode 27 names a target's folder `<target>-t.build` (`-p` for a test bundle); an older Xcode may leave out the
+# suffix, so it is optional.
+TARGET = re.compile(r"(?P<name>.+?)(?:-[a-z])?\.build")
+# A test bundle is a product of its own; the fixtures target is a target that only test bundles link.
+TEST_ONLY = re.compile(r".+Tests(?:-p)?\.build|PayabliSDKTestUtils(?:-t)?\.build")
+
+# The unified log's C functions, by prefix, and its Swift module. Only the sink calls them.
+UNIFIED_LOG_PREFIXES = ("os_log", "os_signpost", "os_activity", "os_trace", "os_state")
+# A conversion in a unified-log format, with its privacy in braces when it has one. `%%` is a literal percent sign.
+CONVERSION = re.compile(r"%(?:\{(?P<privacy>[^}]*)\})?[-+ #0-9.*'lhqLztj]*[A-Za-z@]")
+# C names, without the leading underscore Mach-O adds. A C function answers to `@_silgen_name` whether or not any
+# module declares it, so these are refused in every object, the sink's included.
+C_WRITERS = {
+    "NSLog", "NSLogv", "CFLog", "CFLogv", "syslog", "vsyslog", "puts", "putc", "putchar", "putc_unlocked",
+    "putchar_unlocked", "printf", "vprintf", "fprintf", "vfprintf", "fputs", "fputc", "fwrite", "perror", "CFShow",
+    "CFShowStr", "write", "pwrite", "writev", "dprintf", "vdprintf", "fdopen", "funopen", "__stdoutp", "__stderrp",
+    "syscall", "__syscall", "OBJC_CLASS_$_NSFileHandle",
+}
+C_PREFIXES = ("asl_", "_simple_asl", "_CFLog", "swift_report", "_swift_stdlib_report", "objc_msgSend$performSelector")
+# These report an initializer a class inherits and does not implement, from the standard library's stub for one, which
+# passes static strings. Swift code reaches them through a BINDING attribute, a SHIMS module, or the standard
+# library's `_unimplementedInitializer`, which stops the app right after it reports: a crash, a stated limit.
+C_ALLOWED = {"_swift_stdlib_reportUnimplementedInitializerInFile", "_swift_stdlib_reportUnimplementedInitializer"}
+# Attributes that bind a declaration to a symbol by name, or give it a name or a role its own name does not show.
+BINDING = re.compile(r"_silgen_name|_cdecl|_extern\b|_implements\b|_dynamicReplacement\b"
+                     r"|(?<![\w@])@\s*abi\b|(?<![\w@])@\s*c\b")
+# The runtime's shims modules, such as `SwiftShims`, declare functions the compiler's code calls, the reporters above
+# among them.
+SHIMS = re.compile(r"\b\w*Shims\b")
+# The standard library's functions bound to a runtime symbol the allowed list holds. These find a type by its mangled
+# name. The others in the interfaces of the modules in MODULES read or write a key path, report a throw, or run an
+# actor or a task.
+RUNTIME_LOOKUP = re.compile(r"\b_getTypeByMangledNameIn\w*")
+# The standard library's builtin literal initializers, such as `StaticString(_builtinUnicodeScalarLiteral:)`, the only
+# public way to make a literal-only type from a value.
+BUILTIN = re.compile(r"\b_builtin\w*")
+# Attributes that copy a function's body into its caller's object, so the call leaves no symbol behind. Any
+# `@inline` but `@inline(never)` on one line is refused, however it is spelled or split.
+INLINING = re.compile(r"\b_transparent\b|\b_alwaysEmitIntoClient\b|@\s*inline\b(?!\s*\(\s*never\s*\))")
+# Settings that pass the compiler a flag or rename a module, past every rule above.
+COMPILER_FLAGS = re.compile(r"\b(?:unsafeFlags|moduleAliases)\b")
+# What compiles source these checks do not read: another package, a macro, or a plugin that writes source at build time.
+OTHER_SOURCE = re.compile(r"\b(?:CompilerPluginSupport|PackagePlugin)\b|\.\s*`?(?:package|macro|plugin)`?\s*\(")
+# What a Swift file under SOURCE_FOLDERS may not name, even in a comment, and why.
+SOURCE_RULES = (
+    (BINDING, "which binds a symbol by name, or names one differently from its source, past the checks. Use a "
+              "plain declaration instead"),
+    (SHIMS, "a runtime shims module, which declares functions only the compiler's code calls. Use the standard "
+            "library instead"),
+    (RUNTIME_LOOKUP, "which finds a type by its mangled name through a runtime function allowed for the compiler. "
+                     "Name the type in code instead"),
+    (BUILTIN, "which makes a literal-only type, such as StaticString, from a runtime value. Write a literal instead"),
+    (INLINING, "which copies a function's body into another file's object, past the vocabulary check. Call it "
+               "instead"),
+    (COMPILER_FLAGS, "which passes the compiler a flag or renames a module past these checks. Change the code "
+                     "instead"),
+    (OTHER_SOURCE, "which compiles source these checks do not read. Write it in SOURCE_FOLDERS instead"),
+)
+SOURCE_FOLDERS = ("Sources", "ThirdParty")
+# The package manifests, read with SOURCE_RULES too.
+MANIFESTS = "Package*.swift"
+# Where each kind of target's sources may live: shipped code only where the source rules read it.
+TARGET_FOLDERS = {"regular": SOURCE_FOLDERS, "test": ("Tests",)}
+# SwiftPM reads a manifest once, on one machine; a manifest that branches on where it runs can build something else
+# elsewhere.
+BRANCHES = re.compile(r"\bProcessInfo\b|\bContext\s*\.|#\s*if\b|\bgetenv\b")
+# Every symbol that is not Swift's, measured from the builds above. A register variant of a retain or release, and a
+# module's autolink marker, differ by compiler and are allowed by shape.
+ALLOWED_FILE = "Scripts/log-symbols-allowed.txt"
+ALLOWED_SHAPE = re.compile(r"_objc_(?:retain|release)_x\d+|__swift_FORCE_LOAD_\$_\w+")
+# The modules the SDK's Swift symbols come from, measured, besides its own targets. `os` is the sink's alone, which
+# the unified-log rule decides.
+MODULES = {
+    "Combine", "CoreGraphics", "CryptoKit", "Dispatch", "Foundation", "Network", "ObjectiveC", "ProximityReader",
+    "Swift", "SwiftUI", "__C", "__C_Synthesized", "os", "Builtin",
+}
+LOOKUPS = {
+    "dlsym", "dlvsym", "dlopen", "NSAddressOfSymbol", "NSLookupSymbolInImage", "NSLookupAndBindSymbol",
+    "CFBundleGetFunctionPointerForName", "CFBundleGetFunctionPointersForNames", "CFBundleGetDataPointerForName",
+    "CFBundleGetDataPointersForNames", "NSSelectorFromString", "sel_registerName", "sel_getUid", "objc_getClass",
+    "objc_lookUpClass", "objc_getRequiredClass", "objc_msgSend",
+}
+# A Darwin variant of a C function carries one of these after its name.
+DARWIN_VARIANT = re.compile(r"(?:\$(?:UNIX2003|DARWIN_EXTSN|NOCANCEL|INODE64|1050))+$")
+# Swift declarations, as the demangler names them, that write to the log, the console or a file descriptor: every one
+# in the public interfaces of the modules in MODULES, swept for any name holding print, dump, log, repl, trace, write
+# or a standard stream. A write to a file by its path is a stated limit, and a network send is not a write to the log.
+# Combine's `print` operator returns a `Publishers.Print`, and `DispatchIO` is `__C.OS_dispatch_io`.
+WRITERS = (
+    "Swift.print", "Swift.debugPrint", "Swift.dump", "Swift._print_unlocked", "Swift._debugPrint_unlocked",
+    "Swift._replPrintLiteralString", "Swift._replDebugPrintln", "Swift.String._dump",
+    "Foundation.NSLog", "Darwin.stdout", "Darwin.stderr",
+    "MetricKit.mxSignpost", "SwiftUI.View._printChanges",
+    "SwiftUI.View._logChanges", "SwiftUI.ViewModifier._printChanges", "SwiftUI.ViewModifier._logChanges",
+    "Combine.Publishers.Print", "__C.NSFileHandle", "__C.OS_dispatch_io",
+)
+# These make a selector or find a type from a runtime string, as `sel_registerName` and `objc_getClass` do.
+# RUNTIME_LOOKUP names the others, which compile to a call of a runtime symbol.
+SWIFT_LOOKUPS = ("ObjectiveC.Selector.init", "Swift._typeByName")
+SWIFT_LOOKUP = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in SWIFT_LOOKUPS)})(?=[(<.\s]|$)")
+# A selector made from a string through its literal conformance, as `T(stringLiteral:)` in a generic function or on
+# an opened existential does: the conformance, the selector's type, and the literal initializers called through a
+# protocol.
+SELECTOR_LITERAL = re.compile(r"ObjectiveC\.Selector : Swift\.ExpressibleBy|^type metadata (?:accessor )?for "
+                              r"ObjectiveC\.Selector$|^dispatch thunk of Swift\.ExpressibleBy"
+                              r"(?:String|ExtendedGraphemeCluster|UnicodeScalar)Literal\.init")
+WRITER = re.compile(rf"(?<![\w.])(?:{'|'.join(re.escape(name) for name in WRITERS)})(?=[(<.\s]|$)")
+
+# The names that say what a log record may hold. A declaration whose context names one, in a `where` clause too,
+# extends what may be logged.
+VOCABULARY_NAMES = {"PayabliLoggable", "PayabliLogMessage", "logDescription"}
+# What a vocabulary file may refer to that another SDK file defines: the descriptor of a type it conforms, or of a
+# protocol one of its types conforms to.
+DESCRIPTOR_KINDS = {"NominalTypeDescriptor", "ProtocolDescriptor"}
+# The functions of other files a vocabulary file may call. Each returns a number, which any log record may hold.
+NUMBER_CALLS = {"PayabliSDKCore.PayabliErrorTypeCode.rawValue.getter : Swift.Int"}
+# One line of the demangler's tree: its depth, its kind, and the name or index it holds.
+TREE_LINE = re.compile(r'(?P<indent>(?:  )*)kind=(?P<kind>\w+)(?:, text="(?P<text>.*)"|, index=-?\d+)?')
+MESSAGE = "PayabliSDKCore.PayabliLogMessage."
+MESSAGE_MEMBER = re.compile(rf"(?<![\w.]){re.escape(MESSAGE)}(?P<member>.*)")
+ALLOWED_MEMBER = re.compile(
+    r"init\((?:stringLiteral|stringInterpolation):"
+    r"|StringInterpolation\.(?:init\(literalCapacity:|appendLiteral\(|appendInterpolation[(<])"
+    r"|\+ infix\("
+)
+
+
+
+def run(command: list[str], stdin: str = "") -> str:
+    """Run `command` and return what it printed, failing the check when it fails.
+
+    - Parameter command: the program and its arguments.
+    - Parameter stdin: text for its standard input.
+    - Returns: its standard output.
+    """
+    result = subprocess.run(command, input=stdin, capture_output=True, text=True, check=False, timeout=300)
+    if result.returncode:
+        raise SystemExit(f"error: {' '.join(command[:3])} exited {result.returncode}\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def symbols(objects: list[Path], flags: list[str]) -> dict[Path, list[tuple[str, str]]]:
+    """List each object's symbols, raw and demangled.
+
+    - Parameter objects: the object files.
+    - Parameter flags: `nm` flags choosing which symbols.
+    - Returns: each object's symbols, as pairs of the raw name and the demangled one.
+    """
+    listed: dict[Path, list[str]] = {path: [] for path in objects}
+    for line in run(["xcrun", "nm", "-A", "-j", *flags, *map(str, objects)]).splitlines():
+        path, _, symbol = line.partition(": ")
+        if path and symbol:
+            listed[Path(path)].append(symbol)
+    names = demangle([symbol for path in objects for symbol in listed[path]])
+    return {path: [(symbol, names[symbol]) for symbol in listed[path]] for path in objects}
+
+
+def demangle(raw: list[str]) -> dict[str, str]:
+    """Demangle symbols, failing the check when the demangler does not answer one line for each.
+
+    - Parameter raw: raw symbols.
+    - Returns: each symbol's demangled name.
+    """
+    unique = sorted(set(raw))
+    if not unique:
+        return {}
+    demangled = run(["xcrun", "swift-demangle", "--compact"], "\n".join(unique) + "\n").splitlines()
+    if len(demangled) != len(unique):
+        raise SystemExit(f"error: the demangler returned {len(demangled)} names for {len(unique)} symbols")
+    return dict(zip(unique, demangled))
+
+
+def manifest_problems(root: Path) -> list[str]:
+    """Read the package manifest as SwiftPM evaluates it, and name what brings in code the object check does not read.
+
+    The source rules read the manifest's text, which a comment, a raw string or a function value can disguise; SwiftPM's
+    own reading cannot be disguised. It evaluates the manifest this toolchain selects, so the text rules stay for the
+    others and for branches it does not take.
+
+    - Parameter root: the repository root.
+    - Returns: one error line per dependency, target that is not source or tests, plugin use and unsafe flag; empty
+      when the root has no manifest, since nothing then builds.
+    """
+    if not (root / "Package.swift").is_file():
+        return []
+    cache_folder = os.environ.get("CHECK_LOG_SYMBOLS_MANIFEST_CACHE")
+    key = hashlib.sha256((root / "Package.swift").read_bytes()).hexdigest()
+    cached = Path(cache_folder) / f"{key}.json" if cache_folder else None
+    if cached and cached.is_file():
+        printed = cached.read_text(encoding="utf-8")
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            try:
+                result = subprocess.run(["xcrun", "swift", "package", "dump-package", "--package-path", str(root),
+                                         "--scratch-path", scratch], capture_output=True, text=True, check=False,
+                                        timeout=300)
+            except subprocess.TimeoutExpired:
+                return ["Package.swift: error: SwiftPM did not read it within 300 seconds"]
+        if result.returncode:
+            reason = (result.stderr.strip().splitlines() or ["no output"])[-1]
+            return [f"Package.swift: error: SwiftPM could not read it ({reason}), so what it builds is unknown"]
+        printed = result.stdout
+        if cached:
+            cached.write_text(printed, encoding="utf-8")
+    package = json.loads(printed)
+    problems = [f"Package.swift: error: depends on another package, whose code the check does not read"
+                for _ in package.get("dependencies", [])]
+    for target in package.get("targets", []):
+        name, kind = target.get("name"), target.get("type")
+        if kind not in ("regular", "test"):
+            problems.append(f"Package.swift: error: declares the {kind} target {name}, which the check does not read")
+        if target.get("pluginUsages"):
+            problems.append(f"Package.swift: error: {name} uses a build plugin, which writes code the check does not "
+                            "read")
+        if kind != "test" and name.endswith("Tests"):
+            problems.append(f"Package.swift: error: {name} is named like a test bundle, whose objects the check skips")
+        if not target.get("path"):
+            # SwiftPM picks the folder of a target with no path among several, a link among them included.
+            problems.append(f"Package.swift: error: {name} names no path, so which folder it compiles is SwiftPM's "
+                            "choice; name one")
+        # Resolved first, so `Sources/../Other` or a link under `Sources/` is read where it leads.
+        place = (root / target["path"]).resolve() if target.get("path") else None
+        folders = TARGET_FOLDERS.get(kind, ())
+        if place and not any(place.is_relative_to((root / folder).resolve()) for folder in folders):
+            problems.append(f"Package.swift: error: {name} is compiled from {target['path']}, outside "
+                            f"{', '.join(folders) or 'any folder'}")
+        if '"unsafeFlags"' in json.dumps(target.get("settings", [])):
+            problems.append(f"Package.swift: error: {name} passes unsafe compiler flags, which the check does not see")
+    return problems
+
+
+def clear_formats(path: Path) -> list[str] | None:
+    """Read the unified-log formats a compiled object holds, and name each one that does not mark every value private.
+
+    The compiler folds a `Logger` call's message, privacy included, into a format in the object's `__oslogstring`
+    section, so this reads what the build writes rather than the source.
+
+    - Parameter path: the object.
+    - Returns: each format with a conversion whose privacy is not `private`, or nil when the object holds no format.
+    """
+    printed = run(["xcrun", "otool", "-v", "-s", "__TEXT", "__oslogstring", str(path)])
+    formats = [line.split(None, 1)[1] if len(line.split(None, 1)) > 1 else ""
+               for line in printed.splitlines()[2:] if re.match(r"[0-9a-f]+\s", line)]
+    if not formats:
+        return None
+    clear = []
+    for text in formats:
+        for match in CONVERSION.finditer(text.replace("%%", "")):
+            privacy = {part.strip() for part in (match["privacy"] or "").split(",")}
+            if "private" not in privacy:
+                clear.append(text)
+                break
+    return clear
+
+
+def without_comments(text: str) -> str:
+    """Blank every comment in Swift source, keeping line breaks and string literals.
+
+    - Parameter text: the source.
+    - Returns: the source with each comment's characters but its line breaks replaced by spaces, so a rule that reads
+      the text whole is not split by a comment and still reports the right line.
+    """
+    out: list[str] = []
+    index, depth, quote = 0, 0, ""
+    while index < len(text):
+        two, char = text[index:index + 2], text[index]
+        if depth:
+            if two == "/*":
+                depth, step = depth + 1, 2
+            elif two == "*/":
+                depth, step = depth - 1, 2
+            else:
+                step = 1
+            out.append("".join("\n" if c == "\n" else " " for c in text[index:index + step]))
+        elif quote:
+            step = 2 if char == "\\" else len(quote) if text.startswith(quote, index) else 1
+            # A one-line string ends at its line break, so a quote this does not model (a raw string's backslash, a
+            # regex literal) costs one line, not the rest of the file.
+            quote = "" if (text.startswith(quote, index) and char != "\\") or (quote == '"' and char == "\n") else quote
+            out.append(text[index:index + step])
+        elif two == "//":
+            end = text.find("\n", index)
+            step = (len(text) if end < 0 else end) - index
+            out.append(" " * step)
+        elif two == "/*":
+            depth, step = 1, 2
+            out.append("  ")
+        elif char == '"':
+            quote = '"""' if text.startswith('"""', index) else '"'
+            step = len(quote)
+            out.append(quote)
+        else:
+            step = 1
+            out.append(char)
+        index += step
+    return "".join(out)
+
+
+def selectors(objects: list[Path]) -> dict[Path, list[str]]:
+    """List the selectors each object references, from its `__objc_selrefs` section.
+
+    - Parameter objects: the object files.
+    - Returns: each object's selectors.
+    """
+    files = {str(path): path for path in objects}
+    found: dict[Path, list[str]] = {path: [] for path in objects}
+    current = None
+    for line in run(["xcrun", "otool", "-V", "-s", "__DATA", "__objc_selrefs", *files]).splitlines():
+        if line.endswith(":") and line[:-1] in files:
+            current = files[line[:-1]]
+        elif current and (match := re.search(r"L_selector_data\((.+)\)$", line)):
+            found[current].append(match[1])
+    return found
+
+
+def modules(raw: list[str]) -> dict[str, set[str]]:
+    """Return the modules each Swift symbol names, from the demangler's tree. A structural type such as `Any` or `()`
+    names none.
+
+    - Parameter raw: raw symbols.
+    - Returns: for each Swift symbol, every module its tree names.
+    """
+    swift = sorted({symbol for symbol in raw if symbol.startswith(("_$s", "$s"))})
+    named: dict[str, set[str]] = {}
+    parsed: set[str] = set()
+    current = ""
+    for line in run(["xcrun", "swift-demangle", "--tree-only"], "\n".join(swift) + "\n").splitlines():
+        if line.startswith("Demangling for "):
+            current = line.removeprefix("Demangling for ")
+            named[current] = set()
+        elif line == "kind=Global":
+            parsed.add(current)
+        elif match := re.search(r'kind=(?:Module|BuiltinTypeName), text="([^".]*)', line):
+            named.setdefault(current, set()).add(match[1])
+    missing = [symbol for symbol in swift if symbol not in parsed]
+    if missing:
+        raise SystemExit(f"error: the demangler could not read {missing[0]} and {len(missing) - 1} more")
+    return named
+
+
+def c_name(symbol: str) -> str | None:
+    """Return the C name of a symbol that is not Swift's, without its Mach-O underscore and Darwin variant.
+
+    - Parameter symbol: a raw symbol.
+    - Returns: the name, or nil for a Swift symbol.
+    """
+    if symbol.startswith(("_$s", "$s")):
+        return None
+    return DARWIN_VARIANT.sub("", symbol[1:] if symbol.startswith("_") else symbol)
+
+
+def call_problem(name: str, raw: str, demangled: str, context: Context) -> str | None:
+    """Return why one object may not call one symbol.
+
+    - Parameter name: the object, as `<target>/<file>.o`.
+    - Parameter raw: the symbol as the object names it.
+    - Parameter demangled: the same symbol, demangled.
+    - Parameter context: the allowed symbols, the modules of each Swift symbol, and the SDK's own modules.
+    - Returns: the refusal, or nil when the call is allowed.
+    """
+    function = c_name(raw)
+    if function is not None and function not in C_ALLOWED:
+        if function in C_WRITERS or function.startswith(C_PREFIXES):
+            return f"calls {function}, which writes to the log or the console"
+        if function in LOOKUPS:
+            return f"calls {function}, which finds a function or a class by its name"
+    if WRITER.search(demangled):
+        return f"calls {demangled}, which writes to the log or the console"
+    if SWIFT_LOOKUP.search(demangled) or SELECTOR_LITERAL.search(demangled):
+        return f"calls {demangled}, which finds a method or a type by its name"
+    if name != SINK and ((function or "").lstrip("_").startswith(UNIFIED_LOG_PREFIXES)
+                         or "os" in context.modules.get(raw, set())):
+        return (f"calls {demangled}, from the unified log's module. Only {SINK_SOURCE} uses it; log through "
+                "PayabliLogger")
+    member = MESSAGE_MEMBER.search(demangled)
+    if name not in VOCABULARY and member and not ALLOWED_MEMBER.match(member["member"]):
+        return f"calls {demangled}. Build a PayabliLogMessage from a literal with interpolation"
+    if function is not None and raw not in context.allowed and not ALLOWED_SHAPE.fullmatch(raw):
+        return (f"calls {raw}, which {ALLOWED_FILE} does not list. List it once it is shown to write nothing to the "
+                "log or the console and to find nothing by its name")
+    unknown = sorted(context.modules.get(raw, set()) - MODULES - context.own)
+    if unknown:
+        return (f"calls {demangled}, from {', '.join(unknown)}. Add a module to MODULES in this check "
+                "once it is shown to reach no log or console writer")
+    return None
+
+
+@dataclass
+class Node:
+    """One node of the demangler's tree."""
+
+    kind: str
+    text: str
+    children: list[Node]
+
+
+def trees(raw: list[str]) -> dict[str, Node]:
+    """Return the demangler's tree of each Swift symbol, failing the check when one cannot be read.
+
+    - Parameter raw: raw symbols.
+    - Returns: for each Swift symbol, its `Global` node.
+    """
+    swift = sorted({symbol for symbol in raw if symbol.startswith(("_$s", "$s"))})
+    found: dict[str, Node] = {}
+    current, path = "", []
+    for line in run(["xcrun", "swift-demangle", "--tree-only"], "\n".join(swift) + "\n").splitlines():
+        if line.startswith("Demangling for "):
+            current, path = line.removeprefix("Demangling for "), []
+            continue
+        match = TREE_LINE.fullmatch(line)
+        if not line.strip() or (match is None and not current):
+            continue
+        depth = len(match["indent"]) // 2 if match else -1
+        if match is None or depth > len(path) or (depth == 0) != (match["kind"] == "Global"):
+            raise SystemExit(f"error: the demangler's tree of {current} has a line this check cannot read: {line}")
+        node = Node(match["kind"], match["text"] or "", [])
+        del path[depth:]
+        if path:
+            path[-1].children.append(node)
+        else:
+            found[current] = node
+        path.append(node)
+    missing = [symbol for symbol in swift if symbol not in found]
+    if missing:
+        raise SystemExit(f"error: the demangler could not read {missing[0]} and {len(missing) - 1} more")
+    return found
+
+
+def context_names(node: Node, in_signature: bool = False) -> set[str]:
+    """Return the names a declaration's context holds: the types and members it is declared in, and the requirements
+    of a constrained extension. A declaration's own type, the type a compiler helper such as `outlined copy of` is
+    about, and the generic signature of anything but an extension are not its context.
+
+    - Parameter node: a node of the demangler's tree.
+    - Parameter in_signature: whether the node is inside an extension's generic signature, whose requirements are
+      context.
+    - Returns: the text of every `Identifier` reached.
+    """
+    names = {node.text} if node.kind == "Identifier" else set()
+    in_signature = in_signature or node.kind == "DependentGenericSignature"
+    for child in node.children:
+        if in_signature or child.kind not in ("Type", "LabelList", "DependentGenericSignature") or \
+                (child.kind == "DependentGenericSignature" and node.kind == "Extension"):
+            names |= context_names(child, in_signature)
+    return names
+
+
+def requirement_names(node: Node) -> set[str]:
+    """Return the names the same-type requirements in a tree hold, wherever they are: in an extension's `where`
+    clause, or in a member's own, which sits in the member's type.
+
+    - Parameter node: a node of the demangler's tree.
+    - Returns: the text of every `Identifier` inside a same-type requirement.
+    """
+    if node.kind == "DependentGenericSameTypeRequirement":
+        return context_names(node, in_signature=True)
+    names: set[str] = set()
+    for child in node.children:
+        names |= requirement_names(child)
+    return names
+
+
+def foreign_references(name: str, undefined: list[tuple[str, str]], owners: dict[str, set[str]],
+                       context: Context) -> list[str]:
+    """Return what a vocabulary object refers to that another SDK file defines, past what its declarations need.
+
+    - Parameter name: the vocabulary object, as `<target>/<file>.o`.
+    - Parameter undefined: the symbols it refers to and does not define, raw and demangled.
+    - Parameter owners: for each symbol a shipped object outside the vocabulary defines, those objects.
+    - Parameter context: the trees of the symbols the SDK defines.
+    - Returns: one refusal for each symbol another file defines, unless it is a descriptor in DESCRIPTOR_KINDS or a
+      function in NUMBER_CALLS. A call, a key path, a function value, a conformance and a global all name one.
+    """
+    problems = []
+    for raw, demangled in undefined:
+        tree = context.trees.get(raw)
+        if raw in owners and demangled not in NUMBER_CALLS and \
+                not (tree and tree.children and tree.children[0].kind in DESCRIPTOR_KINDS):
+            problems.append(f"{name}: error: refers to {demangled}, which {', '.join(sorted(owners[raw]))} declares. "
+                            "Write what a log record holds in the vocabulary files")
+    return problems
+
+
+def declares_vocabulary(tree: Node | None) -> bool:
+    """Return whether a defined symbol declares what a log record may hold.
+
+    - Parameter tree: the demangler's tree of a Swift symbol, nil for any other.
+    - Returns: true for a declaration whose context names `PayabliLoggable`, `PayabliLogMessage` or `logDescription`:
+      a member of either type, a `logDescription` itself, the witness of it every `PayabliLoggable` conformance
+      defines, or a member of an extension constrained to either type; or one whose same-type requirement names one,
+      such as a member whose own `where` clause makes `Self` the message's interpolation type.
+    """
+    return bool(tree and (context_names(tree) | requirement_names(tree)) & VOCABULARY_NAMES)
+
+
+@dataclass(frozen=True)
+class Context:
+    """What `object_problems` reads besides the symbols: the allowed symbols, the modules each Swift symbol it calls
+    names, the SDK's own modules, and the tree of each Swift symbol the SDK defines."""
+
+    allowed: frozenset[str]
+    modules: dict[str, set[str]]
+    own: frozenset[str]
+    trees: dict[str, Node]
+
+
+def object_problems(name: str, undefined: list[tuple[str, str]], defined: list[tuple[str, str]],
+                    context: Context) -> list[str]:
+    """Return why one object is refused.
+
+    - Parameter name: the object, as `<target>/<file>.o`.
+    - Parameter undefined: the symbols it calls.
+    - Parameter defined: the symbols it declares, private ones included.
+    - Parameter context: what `call_problem` reads besides the symbol.
+    - Returns: one refusal per symbol, empty when the object is allowed.
+    """
+    problems = [problem for raw, demangled in undefined if (problem := call_problem(name, raw, demangled, context))]
+    if name not in VOCABULARY:
+        problems += [f"defines {demangled}. What a log record may hold is declared in PayabliLogMessage.swift, "
+                     "PayabliError.swift and LoggableVocabularies.swift"
+                     for raw, demangled in defined if declares_vocabulary(context.trees.get(raw))]
+    return sorted(set(problems))
+
+
+def main() -> int:
+    """Check the objects under the derived data path in the first argument, against the repository root in the second.
+
+    - Returns: 0 when nothing is refused, 1 when something is, 2 without a derived data path.
+    """
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    derived = Path(sys.argv[1]).resolve()
+    root = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
+    failed = False
+
+    sink_source = root / SINK_SOURCE
+    digest = hashlib.sha256(sink_source.read_bytes()).hexdigest() if sink_source.is_file() else "missing"
+    if digest != SINK_SHA256:
+        print(f"{SINK_SOURCE}: error: its text is not the one this check was last changed against. Review the "
+              f"change, then set SINK_SHA256 in Scripts/check-log-symbols.py to {digest}", file=sys.stderr)
+        failed = True
+    sources = [source for folder in SOURCE_FOLDERS for source in sorted((root / folder).rglob("*.swift"))]
+    for problem in manifest_problems(root):
+        print(problem, file=sys.stderr)
+        failed = True
+    for source in sources + sorted(root.glob(MANIFESTS)):
+        # Swift reads a NUL as a space, and Python's `\s` does not.
+        text = source.read_text(encoding="utf-8", errors="replace").replace("\0", " ")
+        found: set[tuple[int, str]] = set()
+        for number, line in enumerate(text.split("\n"), 1):
+            for pattern, why in SOURCE_RULES:
+                if match := pattern.search(line):
+                    found.add((number, why))
+                    print(f"{source.relative_to(root)}:{number}: error: names {match[0]}, {why}", file=sys.stderr)
+                    failed = True
+        # The whole text again without its comments, so a comment or a line break between two tokens of a spelling
+        # does not hide it.
+        code = without_comments(text)
+        if source.name.startswith("Package"):
+            for match in BRANCHES.finditer(code):
+                number = code.count("\n", 0, match.start()) + 1
+                print(f"{source.relative_to(root)}:{number}: error: names {match[0]}, so it can build something else "
+                      "where it runs", file=sys.stderr)
+                failed = True
+        for pattern, why in SOURCE_RULES:
+            for match in pattern.finditer(code):
+                number = code.count("\n", 0, match.start()) + 1
+                if (number, why) not in found:
+                    found.add((number, why))
+                    print(f"{source.relative_to(root)}:{number}: error: names {' '.join(match[0].split())}, {why}",
+                          file=sys.stderr)
+                    failed = True
+
+    shipped: list[tuple[str, Path]] = []
+    missing: list[str] = []
+    for configuration in CONFIGURATIONS:
+        found = [(f"{TARGET.fullmatch(path.parents[2].name)['name']}/{path.name}", path)
+                 for path in sorted(derived.glob(OBJECTS.format(configuration=configuration)))
+                 if not TEST_ONLY.fullmatch(path.parents[2].name)]
+        names = {name for name, _ in found}
+        missing += [f"{configuration} {target}" for target in sorted(SHIPPED - {name.split("/")[0] for name in names})]
+        missing += [f"{configuration} {SINK}"] if SINK not in names else []
+        shipped += found
+    if missing:
+        layout = OBJECTS.format(configuration="*").removesuffix("/Objects-normal/arm64/*.o")
+        folders = sorted({f"{path.parent.name}/{path.name}" for path in derived.glob(layout)})
+        print(f"error: no objects for {'; '.join(missing)} under {derived}. Build them first: {BUILDS}. Target "
+              f"folders found: {', '.join(folders) or 'none'}", file=sys.stderr)
+        return 1
+
+    allowed_file = root / ALLOWED_FILE
+    if not allowed_file.is_file():
+        print(f"error: {ALLOWED_FILE} is missing", file=sys.stderr)
+        return 1
+    allowed = frozenset(line.strip() for line in allowed_file.read_text(encoding="utf-8").splitlines()
+                        if line.strip() and not line.startswith("#"))
+    paths = [path for _, path in shipped]
+    undefined, defined = symbols(paths, ["-u"]), symbols(paths, ["-U"])
+    unread: set[Path] = set()
+    for path, names in selectors(paths).items():
+        if not names and any(raw.startswith("_objc_msgSendSuper") for raw, _ in undefined[path]):
+            unread.add(path)
+        if names:
+            # An older compiler sends every message through `objc_msgSend` instead of a stub per selector; the
+            # selectors are still in this object's `__objc_selrefs`, each read below as its stub. Without one read,
+            # the bare send stays and is refused as a lookup.
+            undefined[path] = [(raw, name) for raw, name in undefined[path] if raw != "_objc_msgSend"]
+        undefined[path] += [(f"_objc_msgSend${name}", f"_objc_msgSend${name}") for name in names]
+    context = Context(allowed, modules([raw for path in paths for raw, _ in undefined[path]]),
+                      frozenset(name.split("/")[0] for name, _ in shipped),
+                      trees([raw for path in paths for raw, _ in defined[path]]))
+    owners: dict[str, set[str]] = {}
+    for name, path in shipped:
+        for raw, _ in defined[path] if name not in VOCABULARY else ():
+            owners.setdefault(raw, set()).add(name)
+    problems: set[str] = {f"{name}: error: sends to a superclass, and no selector was read from it"
+                          for name, path in shipped if path in unread}
+    for name, path in shipped:
+        if name == SINK and not any(raw.lstrip("_").startswith(UNIFIED_LOG_PREFIXES) for raw, _ in undefined[path]):
+            problems.add(f"{SINK}: error: calls no unified-log function in {path.parents[3].name}, so the symbols "
+                         "read here are not the ones a build writes")
+        if name == SINK and path.parents[3].name.startswith("Release"):
+            clear = clear_formats(path)
+            problems |= {f"{SINK}: error: writes {text!r} in {path.parents[3].name}, which a release build must "
+                         "write private" for text in clear or ()}
+            if clear is None:
+                problems.add(f"{SINK}: error: holds no unified-log format in {path.parents[3].name}, so what it "
+                             "writes was not read")
+        problems |= {f"{name}: error: {problem}" for problem in object_problems(name, undefined[path], defined[path],
+                                                                                context)}
+        problems |= set(foreign_references(name, undefined[path], owners, context) if name in VOCABULARY else ())
+    for problem in sorted(problems):
+        print(problem, file=sys.stderr)
+    return 1 if problems or failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

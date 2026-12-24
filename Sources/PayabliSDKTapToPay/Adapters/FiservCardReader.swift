@@ -8,7 +8,7 @@ import PayabliSDKCore
 /// `TapToPayProvider` adapter over the vendored `PayabliCardReaderCore`. `charges(amount:)` reads and charges
 /// in one call, so `startReading` returns the processor response as `providerResponseJSON`, forwarded verbatim.
 /// `/config` credentials live in RAM only, dropped once `buildReader` hands them over; a retry refetches them.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package static var providerId: String {
         "fiserv"
@@ -62,10 +62,10 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
     private let lock = NSLock()
     private var credentials: Credentials?
-    private let logger = PayabliLogger(category: .taptopay)
+    private let logger: PayabliLogger
 
     #if canImport(PayabliCardReaderCore)
-        private var reader: FiservTTPCardReader?
+        private var reader: ReaderCharging?
     #endif
 
     /// Set only by a test, so the linked, unlinked and platform-error answers are
@@ -74,8 +74,8 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     private var injectedLinkStateSource: AccountLinking?
 
     /// Whatever `prepareReader()` last built, which in a shipped build is the vendored reader and
-    /// in a test is the injected one. Held apart from `reader` because that stays the vendored
-    /// type the charge path needs.
+    /// in a test is the injected one. Held apart from `reader`, which is what `startReading()`
+    /// charges on.
     private var preparedReader: ReaderSetup?
 
     /// Builds the reader `prepareReader()` drives. Set only by a test; `nil` in every shipped
@@ -112,6 +112,15 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         lock.unlock()
     }
 
+    #if canImport(PayabliCardReaderCore)
+        /// Injects the reader `startReading()` charges on. Tests only.
+        ///
+        /// - Parameter charging: the reader to charge on, or `nil` for none.
+        func setReader(_ charging: ReaderCharging?) {
+            lock.withLock { reader = charging }
+        }
+    #endif
+
     /// Injects the platform support answer `checkEligibility()` reads. Tests only.
     ///
     /// - Parameter supported: the answer to give instead of asking the platform, or `nil` to ask it.
@@ -121,7 +130,20 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         lock.unlock()
     }
 
-    package init() {}
+    /// - Parameter logger: where the reader's setup and charges are logged.
+    package init(logger: PayabliLogger = PayabliLogger(category: .taptopay)) {
+        self.logger = logger
+    }
+
+    /// The record a charge opens with. It leaves out the invoice number, which is the merchant's own text, and the order id.
+    ///
+    /// - Parameter request: the charge being sent to the processor.
+    /// - Parameter currency: the currency the reader is armed in, or nil before it is configured.
+    /// - Returns: the amount as charged, the currency and the Payabli transaction id.
+    static func chargeLine(for request: CardReadRequest, currency: String?) -> PayabliLogMessage {
+        "[fiserv.charges] → amount=\(request.amount.roundedAsCharged) currency=\(identifier: currency) " +
+            "merchantTxId=\(transactionId: request.merchantTransactionId)"
+    }
 
     /// Injects `Credentials` directly. Facade path uses `configure(credentials:)`.
     ///
@@ -160,7 +182,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     package func configure(credentials raw: [String: String]) throws {
         let missing = Self.requiredCredentialKeys.filter { Self.trimmed(raw[$0]).isEmpty }
         guard missing.isEmpty else {
-            logger.warning("[fiserv.configure] required credentials blank: \(missing.joined(separator: ", "))")
+            logger.warning("[fiserv.configure] required credentials blank: \(safe: missing.joined(separator: ", "))")
             throw PayabliTTPError.readerCredentialsUnusable
         }
         guard let environment = ReaderEnvironment(rawValue: Self.trimmed(raw["environment"]).lowercased()) else {
@@ -175,7 +197,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
         let missingOptional = Self.optionalCredentialKeys.filter { raw[$0]?.isEmpty != false }
         if !missingOptional.isEmpty {
             logger.warning(
-                "[fiserv.configure] optional credentials missing, using defaults: \(missingOptional.joined(separator: ", "))"
+                "[fiserv.configure] optional credentials missing, using defaults: \(safe: missingOptional.joined(separator: ", "))"
             )
         }
 
@@ -202,13 +224,13 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
     /// Whether an OS version can run Tap to Pay.
     ///
     /// - Parameter version: The OS version to check.
-    /// - Returns: `true` for iOS 16.7 or later.
+    /// - Returns: `true` for iOS 18.0 or later.
     static func supportsTapToPay(_ version: OperatingSystemVersion) -> Bool {
-        (version.majorVersion, version.minorVersion) >= (16, 7)
+        (version.majorVersion, version.minorVersion) >= (18, 0)
     }
 
     /// Platform and `PaymentCardReader` check, run before `/config`, so it needs no credentials. It checks
-    /// the OS too, because an Objective-C caller below 16.7 gets only a compiler warning.
+    /// the OS too, because an Objective-C caller below 18.0 gets only a compiler warning.
     ///
     /// - Returns: whether this device is eligible to read cards, as success or the refusal naming why it is not.
     package func checkEligibility() async -> Result<Void, PayabliTTPError> {
@@ -240,7 +262,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
 
             logger.info("[fiserv.prepare] → requesting session")
             do {
-                try await newReader.requestSessionToken()
+                try await newReader.requestSessionToken(clientRequestId: UUID().uuidString)
 
                 do {
                     try await newReader.initializeSession(onReaderEvent: onReaderEvent)
@@ -326,25 +348,18 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
                 createToken: false
             )
 
-            logger.info(
-                "[fiserv.charges] → amount=\(amount) " +
-                    "currency=\(credentials?.currencyCode ?? "?") " +
-                    "merchantTxId=\(request.merchantTransactionId) " +
-                    "merchantOrderId=\(request.merchantOrderId ?? "<nil>") " +
-                    "invoice=\(request.merchantInvoiceNumber ?? "<nil>")"
-            )
-            // The atomic card-reader API has no slot for customer data; it ships
-            // at /initiate only. A single-argument message renders `.public`, so
-            // the line above carries the invoice number and nothing naming the
-            // customer.
+            logger.info(Self.chargeLine(for: request, currency: credentials?.currencyCode))
 
             let started = Date()
             let response: Models.CommerceHubResponse
             do {
                 response = try await reader.charges(
+                    clientRequestId: UUID().uuidString,
                     amount: amount,
                     transactionType: .sale,
-                    transactionDetailsRequest: details
+                    transactionDetailsRequest: details,
+                    referenceTransactionDetailsRequest: nil,
+                    paymentTokenSourceRequest: nil
                 )
             } catch {
                 throw Self.mapReadError(error)
@@ -356,7 +371,7 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             // card's expiry, so the log gets the shape of the response.
             logger.info(
                 "[fiserv.charges] ← OK (\(elapsedMs)ms) bytes=\(result.providerResponseJSON?.count ?? 0) " +
-                    "cardNetwork=\(result.cardNetwork ?? "<nil>") state=\(result.providerState ?? "<nil>")"
+                    "cardNetwork=\(identifier: result.cardNetwork) state=\(identifier: result.providerState)"
             )
             return result
         #else
@@ -467,16 +482,23 @@ package final class FiservCardReader: TapToPayProvider, @unchecked Sendable {
             }
         }
 
+        /// Reads the reader's answer to a charge. Only an answer whose type is the charge's own names the charge's
+        /// outcome. Any other answer, such as the cancel the reader sends after a timed-out charge, names none
+        /// whatever its state: a declined cancel is a refused void, and the sale may have captured.
+        ///
+        /// - Parameter response: the reader's answer, the charge's or another transaction's.
+        /// - Returns: the read result, with the response forwarded as it came.
         static func readResult(from response: Models.CommerceHubResponse) throws -> CardReadResult {
             let responseJSON = try encode(response)
             let state = response.gatewayResponse?.transactionState
+            let isChargesOwn = response.gatewayResponse?.transactionType?.uppercased() == "CHARGE"
             return CardReadResult(
                 provider: providerId,
                 encryptedPayload: Data(),
                 cardNetwork: extractCardNetwork(from: responseJSON),
                 providerMetadata: [:],
                 providerResponseJSON: responseJSON,
-                outcome: outcome(ofGatewayState: state),
+                outcome: isChargesOwn ? outcome(ofGatewayState: state) : .indeterminate,
                 providerState: state
             )
         }

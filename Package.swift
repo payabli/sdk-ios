@@ -6,8 +6,8 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [
         // iOS-only. 16.0 is what Core and PayIn need (`ContinuousClock`, `PresentationDetent`); Tap to Pay
-        // needs 16.7 and carries `@available(iOS 16.7, *)`. Editors other than Xcode take the iOS triple
-        // from `.sourcekit-lsp/config.json`.
+        // needs 18.0, the vendored card reader's declared floor, and carries `@available(iOS 18.0, *)`.
+        // Editors other than Xcode take the iOS triple from `.sourcekit-lsp/config.json`.
         .iOS("16.0")
     ],
     products: [
@@ -122,17 +122,17 @@ let package = Package(
         ),
         .testTarget(
             name: "PayabliSDKPayInTests",
-            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn"],
+            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTestUtils"],
             path: "Tests/PayabliSDKPayInTests"
         ),
         .testTarget(
             name: "PayabliSDKCrossCapabilityTests",
-            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay"],
+            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn", "PayabliSDKTapToPay", "PayabliSDKTestUtils"],
             path: "Tests/PayabliSDKCrossCapabilityTests"
         ),
         .testTarget(
             name: "PayabliSDKObjCTests",
-            dependencies: ["PayabliSDKCore"],
+            dependencies: ["PayabliSDKCore", "PayabliSDKPayIn"],
             path: "Tests/PayabliSDKObjCTests"
         ),
         .testTarget(

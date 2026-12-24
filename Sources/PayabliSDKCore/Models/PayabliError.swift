@@ -94,13 +94,21 @@ public enum PayabliErrorType: String, Sendable, CaseIterable {
     case deviceNotPending = "DEVICE_NOT_PENDING"
     case terminalNotReady = "TERMINAL_NOT_READY"
     case tooManyOpenCharges = "TOO_MANY_OPEN_CHARGES"
-    case paymentNotHeld = "PAYMENT_NOT_HELD"
     case deviceIdentityUnavailable = "DEVICE_IDENTITY_UNAVAILABLE"
     case chargeNotFinished = "CHARGE_NOT_FINISHED"
     case paymentNotTaken = "PAYMENT_NOT_TAKEN"
     /// The device's contactless radio is switched off. Part of the published catalog, and never reported on iOS:
     /// an iPhone has no switch for its contactless radio.
     case contactlessDisabled = "CONTACTLESS_DISABLED"
+    /// The payment processor refused this merchant's account, so the card was not charged. Charging again fails the
+    /// same way until the merchant's processor setup is fixed.
+    case merchantCredentialsRefused = "MERCHANT_CREDENTIALS_REFUSED"
+}
+
+extension PayabliErrorType: PayabliLoggable {
+    package var logDescription: String {
+        rawValue
+    }
 }
 
 /// What a host does about a failure. Each ``PayabliErrorType`` belongs to one.
@@ -196,11 +204,11 @@ public extension PayabliErrorType {
         case .deviceNotPending: .deviceNotPending
         case .terminalNotReady: .terminalNotReady
         case .tooManyOpenCharges: .tooManyOpenCharges
-        case .paymentNotHeld: .paymentNotHeld
         case .deviceIdentityUnavailable: .deviceIdentityUnavailable
         case .chargeNotFinished: .chargeNotFinished
         case .paymentNotTaken: .paymentNotTaken
         case .contactlessDisabled: .contactlessDisabled
+        case .merchantCredentialsRefused: .merchantCredentialsRefused
         }
     }
 
@@ -273,12 +281,13 @@ public extension PayabliErrorType {
         case .deviceNotPending: "This device is not waiting for activation."
         case .terminalNotReady: "The terminal is not ready for this call."
         case .tooManyOpenCharges: "Too many charges are waiting to be resolved."
-        case .paymentNotHeld: "No captured payment is held under that identifier."
         case .deviceIdentityUnavailable: "This device cannot be identified."
         case .chargeNotFinished:
             "An earlier charge on this device hasn't finished. Check that payment before charging again, or wait four minutes."
         case .paymentNotTaken: "The payment was not taken, and the card was not charged. Try again."
         case .contactlessDisabled: "Contactless (NFC) is turned off on this device. Turn it on in Settings."
+        case .merchantCredentialsRefused:
+            "The processor refused this merchant's account. Contact Payabli support to check the merchant's processor setup."
         }
     }
 
@@ -290,7 +299,7 @@ public extension PayabliErrorType {
         case .permissionDenied, .invalidConfiguration, .deviceServicesOutdated, .devicePendingActivation,
              .deviceSetupNotConfigured, .entryPointRefused, .readerCredentialsUnusable, .termsNotAccepted,
              .cardPresentNotEnabled, .activationCodeExpired, .activationAttemptsExhausted, .activationCodeNotIssued,
-             .contactlessDisabled:
+             .contactlessDisabled, .merchantCredentialsRefused:
             .configuration
         case .paymentDeclined, .paymentNotOpened, .cardDeclined:
             .declined
@@ -301,7 +310,7 @@ public extension PayabliErrorType {
              .transactionNotFound, .paymentNotTaken:
             .retryLater
         case .validation, .sessionNotInitialized, .activationCodeMalformed, .activationCodeIncorrect, .deviceNotPending, .terminalNotReady,
-             .tooManyOpenCharges, .paymentNotHeld, .retryNotSamePayment, .paymentReferenceOpen:
+             .tooManyOpenCharges, .retryNotSamePayment, .paymentReferenceOpen:
             .invalidRequest
         case .deviceSetupUnsupported, .deviceSetupRefused, .deviceOSUnsupported, .deviceHardwareUnsupported,
              .readerDeviceRefused, .deviceIdentityUnavailable:
@@ -325,9 +334,30 @@ public protocol PayabliError: LocalizedError, Sendable {
 
     /// Optional detailed explanation.
     var detail: String? { get }
+
+    /// The status line of the response this failure was read from, never a body's own `status` field.
+    ///
+    /// `nil` when no response was read: the request never reached the service, its answer was lost, or the
+    /// SDK refused the call before sending it.
+    var httpStatus: Int? { get }
+
+    /// The service's own code for this failure, for example `E1001`.
+    ///
+    /// `nil` when no response was read, when the response named no code, or when its body could not be read.
+    var rawCode: String? { get }
 }
 
 public extension PayabliError {
+    /// `nil`, for a failure that was not read from a response.
+    var httpStatus: Int? {
+        nil
+    }
+
+    /// `nil`, for a failure that was not read from a response.
+    var rawCode: String? {
+        nil
+    }
+
     /// The catalog number.
     var code: Int {
         type.number
@@ -343,10 +373,9 @@ public extension PayabliError {
         type.message
     }
 
-    /// What `localizedDescription` returns, which is what a host app puts in
-    /// front of a merchant. Without this every one of these reads "The
-    /// operation couldn't be completed. (Module.Type error N.)", and the
-    /// `reason` the SDK went to the trouble of parsing never leaves the SDK.
+    /// What `localizedDescription` returns: the reason, then the detail when it adds to it. This is the
+    /// service's text and can repeat what was submitted, so don't show it to a payer or an operator, or log it.
+    /// Show a message for `category`, and log `code`.
     var errorDescription: String? {
         guard let detail, !detail.isEmpty, detail != reason else { return reason }
         return "\(reason): \(detail)"
@@ -359,17 +388,66 @@ public struct PayabliGenericError: PayabliError {
     public let reason: String
     public let detail: String?
     public let underlying: Error?
+    public let httpStatus: Int?
+    public let rawCode: String?
+    /// The token-provider call this SDK raised the error into, which a copy built with the public initializer does not
+    /// carry.
+    package let raisedInto: UUID?
 
+    /// A failure no response was read for, so it carries no status and no code.
+    ///
+    /// - Parameter type: the catalog entry.
+    /// - Parameter reason: short human-readable summary.
+    /// - Parameter detail: longer explanation, when there is one.
+    /// - Parameter underlying: the failure this one reports, when there is one.
     public init(
         type: PayabliErrorType,
         reason: String,
         detail: String? = nil,
         underlying: Error? = nil
     ) {
+        self.init(type: type, reason: reason, detail: detail, underlying: underlying, httpStatus: nil, rawCode: nil)
+    }
+
+    /// A failure read from a response.
+    ///
+    /// - Parameter type: the catalog entry.
+    /// - Parameter reason: short human-readable summary.
+    /// - Parameter detail: longer explanation, when there is one.
+    /// - Parameter underlying: the failure this one reports, when there is one.
+    /// - Parameter httpStatus: the response's status line.
+    /// - Parameter rawCode: the code the response's body named, when it named one.
+    package init(
+        type: PayabliErrorType,
+        reason: String,
+        detail: String? = nil,
+        underlying: Error? = nil,
+        httpStatus: Int?,
+        rawCode: String?
+    ) {
         self.type = type
         self.reason = reason
         self.detail = detail
         self.underlying = underlying
+        self.httpStatus = httpStatus
+        self.rawCode = rawCode
+        raisedInto = nil
+    }
+
+    /// The refusal of a token read made from inside the provider call `mintID`.
+    ///
+    /// - Parameter type: the catalog entry.
+    /// - Parameter reason: short human-readable summary.
+    /// - Parameter detail: longer explanation.
+    /// - Parameter mintID: the provider call the refusal is raised into.
+    package init(type: PayabliErrorType, reason: String, detail: String, raisedInto mintID: UUID) {
+        self.type = type
+        self.reason = reason
+        self.detail = detail
+        underlying = nil
+        httpStatus = nil
+        rawCode = nil
+        raisedInto = mintID
     }
 }
 
@@ -379,6 +457,13 @@ public struct PayabliGenericError: PayabliError {
 public struct PayabliFieldError: Decodable, Sendable {
     public let message: String
     public let suggestion: String?
+
+    /// - Parameter message: what is wrong with the field.
+    /// - Parameter suggestion: how to correct it, when there is a way to say so.
+    public init(message: String, suggestion: String? = nil) {
+        self.message = message
+        self.suggestion = suggestion
+    }
 
     /// Reads both shapes the platform sends: a bare string becomes `message` with
     /// no suggestion, and the declared object decodes as-is. Both are live.
@@ -402,38 +487,37 @@ public struct PayabliFieldError: Decodable, Sendable {
 
 /// HTTP 400 validation error (RFC 7807).
 public struct PayabliValidationError: PayabliError, Decodable {
-    public let problemType: String?
-    public let title: String?
-    public let status: Int?
+    static let defaultReason = "Validation failed"
+
+    public let reason: String
     public let detail: String?
-    public let instance: String?
     public let rawCode: String?
-    public let errors: [String: [PayabliFieldError]]?
-    public let token: String?
+
+    /// The rejected fields, keyed by name. Empty when the service named none, or named them in a shape that
+    /// could not be read.
+    public let errors: [String: [PayabliFieldError]]
+
+    public let httpStatus: Int?
 
     public var type: PayabliErrorType {
         .validation
     }
 
-    public var reason: String {
-        title ?? "Validation failed"
-    }
-
     /// Appends each rejected field and the message the server sent for it, which
-    /// is the part that says what to correct. The title alone is usually
-    /// "Validation failed", which tells a merchant nothing.
+    /// is the part that says what to correct. The reason alone is usually
+    /// "Validation failed", which names no field.
     ///
     /// `suggestion` is left out: it can quote a corrected value, and a value is
     /// what this must not carry.
     ///
-    /// For display. A message is server text and can echo request data, so it
-    /// belongs in front of a person rather than in a log.
+    /// Like every error's description, this is the service's text and can repeat what was submitted, so it is
+    /// neither shown to a payer nor logged.
     public var errorDescription: String? {
         var parts = [reason]
         if let detail, !detail.isEmpty, detail != reason {
             parts.append(detail)
         }
-        for (field, entries) in (errors ?? [:]).sorted(by: { $0.key < $1.key }) {
+        for (field, entries) in errors.sorted(by: { $0.key < $1.key }) {
             for entry in entries {
                 parts.append("\(field): \(entry.message)")
             }
@@ -441,133 +525,130 @@ public struct PayabliValidationError: PayabliError, Decodable {
         return parts.joined(separator: " · ")
     }
 
+    /// Builds the error the service answers a refused request with, for a host's own tests.
+    ///
+    /// - Parameter httpStatus: the status the response carried.
+    /// - Parameter reason: the refusal's summary.
+    /// - Parameter detail: the service's explanation, if any.
+    /// - Parameter rawCode: the code the response's body named, if any.
+    /// - Parameter errors: the rejected fields, keyed by name.
+    public init(
+        httpStatus: Int,
+        reason: String = "Validation failed",
+        detail: String? = nil,
+        rawCode: String? = nil,
+        errors: [String: [PayabliFieldError]] = [:]
+    ) {
+        self.init(httpStatus: Optional(httpStatus), reason: reason, detail: detail, rawCode: rawCode, errors: errors)
+    }
+
+    private init(
+        httpStatus: Int?,
+        reason: String,
+        detail: String?,
+        rawCode: String?,
+        errors: [String: [PayabliFieldError]]
+    ) {
+        self.httpStatus = httpStatus
+        self.reason = reason
+        self.detail = detail
+        self.rawCode = rawCode
+        self.errors = errors
+    }
+
     /// `errors` decodes separately because the synthesised decoder throws on a
-    /// present-but-mismatched value, taking `title`, `detail` and `type` with it.
+    /// present-but-mismatched value, taking `title` and `detail` with it.
     /// One unreadable entry drops the whole map.
     ///
     /// - Parameter decoder: the validation body's container, whose `errors` map decodes alone so one unreadable entry drops only the map.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        problemType = try container.decodeIfPresent(String.self, forKey: .problemType)
-        title = try container.decodeIfPresent(String.self, forKey: .title)
-        status = try container.decodeIfPresent(Int.self, forKey: .status)
+        reason = try container.decodeIfPresent(String.self, forKey: .title) ?? Self.defaultReason
         detail = try container.decodeIfPresent(String.self, forKey: .detail)
-        instance = try container.decodeIfPresent(String.self, forKey: .instance)
-        rawCode = try container.decodeIfPresent(String.self, forKey: .rawCode)
-        token = try container.decodeIfPresent(String.self, forKey: .token)
-        errors = try? container.decodeIfPresent([String: [PayabliFieldError]].self, forKey: .errors)
+        rawCode = (try? container.decodeIfPresent(String.self, forKey: .rawCode)) ?? nil
+        errors = ((try? container.decodeIfPresent([String: [PayabliFieldError]].self, forKey: .errors)) ?? nil) ?? [:]
+        httpStatus = nil
     }
 
-    /// The empty error, for a 400 whose body will not decode at all.
-    init() {
-        self.init(detail: nil)
-    }
-
-    /// The error for a route that refuses a request with prose alone and names no field.
+    /// The same error, carrying the response's status and the code its body named.
     ///
-    /// - Parameter detail: The route's own explanation of the refusal.
-    package init(detail: String?) {
-        problemType = nil
-        title = nil
-        status = nil
-        self.detail = detail
-        instance = nil
-        rawCode = nil
-        errors = nil
-        token = nil
+    /// - Parameter httpStatus: the status the response itself carried.
+    /// - Parameter rawCode: the code the response's body named, or nil when it named none or could not be read.
+    /// - Returns: the same error with `httpStatus` and `rawCode` set.
+    package func carrying(httpStatus: Int?, rawCode: String?) -> PayabliValidationError {
+        PayabliValidationError(httpStatus: httpStatus, reason: reason, detail: detail, rawCode: rawCode, errors: errors)
     }
 
     enum CodingKeys: String, CodingKey {
-        case problemType = "type"
-        case title, status, detail, instance, errors, token
+        case title, detail, errors
         case rawCode = "code"
     }
 }
 
 /// HTTP 500 server error.
 public struct PayabliServerError: PayabliError, Decodable, PayabliRetryAfter {
-    public let problemType: String?
-    public let title: String?
-    public let status: Int?
+    static let defaultReason = "Internal server error"
+
+    public let reason: String
     public let detail: String?
-    public let instance: String?
-
-    /// The status the response itself carried, which is not always the `status` its body names.
     public let httpStatus: Int?
-
+    public let rawCode: String?
     public let retryAfter: TimeInterval?
 
     public var type: PayabliErrorType {
         .serverError
     }
 
-    public var reason: String {
-        title ?? "Internal server error"
-    }
-
     /// The empty error, for a 5xx whose body will not decode at all.
     ///
-    /// - Parameter httpStatus: the status the response itself carried, which the body's `status` does not always name.
+    /// - Parameter httpStatus: the status the response itself carried.
     /// - Parameter retryAfter: the delay the response's `Retry-After` header named, if any.
     init(httpStatus: Int? = nil, retryAfter: TimeInterval? = nil) {
-        problemType = nil
-        title = nil
-        status = nil
-        detail = nil
-        instance = nil
-        self.httpStatus = httpStatus
-        self.retryAfter = retryAfter
+        self.init(reason: Self.defaultReason, detail: nil, httpStatus: httpStatus, rawCode: nil, retryAfter: retryAfter)
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        problemType = try container.decodeIfPresent(String.self, forKey: .problemType)
-        title = try container.decodeIfPresent(String.self, forKey: .title)
-        status = try container.decodeIfPresent(Int.self, forKey: .status)
+        reason = try container.decodeIfPresent(String.self, forKey: .title) ?? Self.defaultReason
         detail = try container.decodeIfPresent(String.self, forKey: .detail)
-        instance = try container.decodeIfPresent(String.self, forKey: .instance)
         httpStatus = nil
+        rawCode = (try? container.decodeIfPresent(String.self, forKey: .rawCode)) ?? nil
         retryAfter = nil
     }
 
     private init(
-        problemType: String?,
-        title: String?,
-        status: Int?,
+        reason: String,
         detail: String?,
-        instance: String?,
         httpStatus: Int?,
+        rawCode: String?,
         retryAfter: TimeInterval?
     ) {
-        self.problemType = problemType
-        self.title = title
-        self.status = status
+        self.reason = reason
         self.detail = detail
-        self.instance = instance
         self.httpStatus = httpStatus
+        self.rawCode = rawCode
         self.retryAfter = retryAfter
     }
 
-    /// The same error, carrying the two things only the response envelope knows.
+    /// The same error, carrying what only the response envelope knows and the code its body named.
     ///
-    /// - Parameter httpStatus: the status the response itself carried, not the body's `status` field.
+    /// - Parameter httpStatus: the status the response itself carried.
+    /// - Parameter rawCode: the code the response's body named, or nil when it named none or could not be read.
     /// - Parameter retryAfter: the delay the response's `Retry-After` header named, if any.
-    /// - Returns: the same error with `httpStatus` and `retryAfter` filled in.
-    func carrying(httpStatus: Int, retryAfter: TimeInterval?) -> PayabliServerError {
+    /// - Returns: the same error with `httpStatus`, `rawCode` and `retryAfter` set.
+    package func carrying(httpStatus: Int, rawCode: String?, retryAfter: TimeInterval?) -> PayabliServerError {
         PayabliServerError(
-            problemType: problemType,
-            title: title,
-            status: status,
+            reason: reason,
             detail: detail,
-            instance: instance,
             httpStatus: httpStatus,
+            rawCode: rawCode,
             retryAfter: retryAfter
         )
     }
 
     enum CodingKeys: String, CodingKey {
-        case problemType = "type"
-        case title, status, detail, instance
+        case title, detail
+        case rawCode = "code"
     }
 }
 
@@ -578,6 +659,8 @@ public struct PayabliDeclineError: PayabliError, Decodable {
     public let reason: String
     public let explanation: String?
     public let action: String?
+
+    public let httpStatus: Int?
 
     static let defaultReason = "Payment declined (402)"
 
@@ -607,10 +690,11 @@ public struct PayabliDeclineError: PayabliError, Decodable {
     /// - Parameter decoder: the declined-payment body, whose missing `code` or `reason` degrades that field alone.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        rawCode = try container.decodeIfPresent(String.self, forKey: .rawCode)
+        rawCode = (try? container.decodeIfPresent(String.self, forKey: .rawCode)) ?? nil
         reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? Self.defaultReason
         explanation = try container.decodeIfPresent(String.self, forKey: .explanation)
         action = try container.decodeIfPresent(String.self, forKey: .action)
+        httpStatus = nil
     }
 
     /// The empty decline, for a 402 whose body will not decode at all.
@@ -619,6 +703,24 @@ public struct PayabliDeclineError: PayabliError, Decodable {
         reason = Self.defaultReason
         explanation = nil
         action = nil
+        httpStatus = nil
+    }
+
+    private init(copying source: PayabliDeclineError, httpStatus: Int?, rawCode: String?) {
+        self.rawCode = rawCode
+        reason = source.reason
+        explanation = source.explanation
+        action = source.action
+        self.httpStatus = httpStatus
+    }
+
+    /// The same decline, carrying the response's status and the code its body named.
+    ///
+    /// - Parameter httpStatus: the status the response itself carried.
+    /// - Parameter rawCode: the code the response's body named, or nil when it named none or could not be read.
+    /// - Returns: the same decline with `httpStatus` and `rawCode` set.
+    package func carrying(httpStatus: Int?, rawCode: String?) -> PayabliDeclineError {
+        PayabliDeclineError(copying: self, httpStatus: httpStatus, rawCode: rawCode)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -660,6 +762,14 @@ public enum PayabliPaymentError: PayabliError, PayabliRetryAfter, Sendable {
 
     public var detail: String? {
         asPayabliError.detail
+    }
+
+    public var httpStatus: Int? {
+        asPayabliError.httpStatus
+    }
+
+    public var rawCode: String? {
+        asPayabliError.rawCode
     }
 
     /// Defers to the wrapped error for the same reason `code` does: a `catch` or a cast written against

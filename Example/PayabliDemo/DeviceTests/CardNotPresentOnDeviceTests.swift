@@ -36,7 +36,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     /// still be valid.
     func testEARejectedTokenIsReplacedOnceAndReused() async throws {
         let calls = ProviderCalls()
-        let auth = PayabliAuth(config: try PayabliConfig(
+        let config = try PayabliConfig(
             entryPoint: named.entry,
             environment: named.environment,
 
@@ -44,7 +44,15 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
                 await calls.increment()
                 return try await Secrets.fetchAccessToken()
             }
-        ))
+        )
+        let auth = PayabliAuth(
+            config: config,
+            telemetrySession: TelemetrySessionContext(
+                sessionId: UUID().uuidString,
+                entry: config.entryPoint,
+                environment: config.environment.name
+            )
+        )
 
         let fresh = try await auth.invalidateAndRefresh(rejectedToken: "refused-by-the-service")
         XCTAssertFalse(fresh.isEmpty)
@@ -64,12 +72,16 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     /// The test card, from the file the app prefills its form from.
     private func card() throws -> PayabliPayInCardData {
         let values = try XCTUnwrap(DebugPrefill.values, "DebugPrefill.json is not in the bundle")
+        let expiry = try XCTUnwrap(values.cardExpiration).split(separator: "/")
+        let month = try XCTUnwrap(expiry.first.flatMap { Int($0) }, "cardExpiration is not MM/YY")
+        let year = try XCTUnwrap(expiry.last.flatMap { Int($0) }, "cardExpiration is not MM/YY")
         return PayabliPayInCardData(
             cardNumber: try XCTUnwrap(values.cardNumber).filter(\.isNumber),
-            expiration: try XCTUnwrap(values.cardExpiration),
-            cardholderName: QAIdentity.current.holderName,
-            cvv: try XCTUnwrap(values.cardCvv),
-            billingZip: try XCTUnwrap(values.cardZip)
+            expiryMonth: month,
+            expiryYear: 2000 + year,
+            securityCode: try XCTUnwrap(values.cardSecurityCode),
+            holderName: QAIdentity.current.holderName,
+            postalCode: try XCTUnwrap(values.cardPostalCode)
         )
     }
 
@@ -83,7 +95,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
             environment: named.environment,
 
             tokenProvider: { try await Secrets.fetchPaymentMethodAccessToken() }
-        ))
+        ), wiring: .production, sink: SdkStateSink(), predecessor: nil)
     }
 
     /// The request the app's capture screen builds, with this run's card in it.
@@ -104,13 +116,13 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
 
     /// A card is stored and comes back with a token to charge later.
     func testAStoringACardReturnsAToken() async throws {
-        let stored = try await makeFlow().addCard(
-            try card(),
-            options: PayabliPayInTokenStorageOptions(
+        let stored = try await makeFlow().storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(try card()),
+            options: PayabliPayInStoreOptions(
                 forceCustomerCreation: true,
                 customerData: PayInDemoCustomer.customerData
             )
-        )
+        ))
 
         // The token itself is never printed. `PayabliLogger`'s rules put tokens
         // outside every privacy level, and a stored method is reusable, so a run's
@@ -204,6 +216,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         // The reversal button is disabled while a submission is in flight, so a flow that
         // never reports the capture finished would leave it permanently untappable.
         XCTAssertFalse(flow.isSubmitting, "the capture never reported itself finished")
+        await waitUntilSaved(transId, on: flow)
 
         // Reported either way. Letting this throw would end the test on a captured payment whose
         // identifier never reached the output, leaving nothing to reconcile it by.
@@ -239,13 +252,13 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
 
     /// A card stored in this run, charged as the method and identifier the store returned.
     private func storedCard(on flow: PayabliPayIn) async throws -> PayabliPayInPaymentMethod {
-        let stored = try await flow.addCard(
-            try card(),
-            options: PayabliPayInTokenStorageOptions(
+        let stored = try await flow.storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(try card()),
+            options: PayabliPayInStoreOptions(
                 forceCustomerCreation: true,
                 customerData: PayInDemoCustomer.customerData
             )
-        )
+        ))
         let storedMethodId = try XCTUnwrap(stored.storedMethodId, "no stored method came back")
         return .stored(PayabliPayInPaymentMethod.Stored(method: stored.method, storedMethodId: storedMethodId))
     }
@@ -284,6 +297,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         let transId = try XCTUnwrap(captured.transaction?.paymentTransId)
 
         // A read that fails still reverses the capture, so a failed run leaves nothing standing.
+        await waitUntilSaved(transId, on: flow)
         let before: PayabliPayInTransaction
         do {
             before = try await flow.readTransaction(transId)
@@ -337,16 +351,37 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
             }
             XCTFail("a retry naming no payment was not refused: code=\(charged.code)")
         } catch {
-            XCTAssertEqual(
-                error as? PayabliPayInError,
-                .invalidInput("A retry must name the paymentReference of the payment it repeats.")
-            )
+            let refusal = error as? PayabliPayInError.InvalidInput
+            XCTAssertEqual(refusal?.reason, "A retry must name the paymentReference of the payment it repeats.")
+            XCTAssertEqual(refusal?.field, "paymentReference")
         }
         let sent = await recorder.sent
         XCTAssertEqual(sent, 0, "a request was sent")
     }
 
     // MARK: - Void
+
+    /// Reads `transId` until the service finds it, every 10 seconds for at most 5 minutes.
+    ///
+    /// A paypoint can save a payment after answering it; until then a void is refused and a read is
+    /// not found. Reading is safe to repeat, voiding is not. Past the ceiling the caller goes on.
+    ///
+    /// - Parameters:
+    ///   - transId: The payment's identifier, as the charge returned it.
+    ///   - flow: The flow that took the payment.
+    private func waitUntilSaved(_ transId: String, on flow: PayabliPayIn) async {
+        let deadline = ContinuousClock.now + .seconds(300)
+        while ContinuousClock.now < deadline {
+            do {
+                _ = try await flow.readTransaction(transId)
+                return
+            } catch {
+                guard (error as? any PayabliError)?.type == .transactionNotFound else { return }
+                LiveEnvironment.report("PAYABLI_NOT_SAVED_YET env=\(named.name) transId=\(transId)")
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
 
     /// Reverses a transaction through the SDK's own member, which is what gives this
     /// path product coverage rather than coverage of a request the test wrote itself.
@@ -360,6 +395,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         on flow: PayabliPayIn,
         whenLeftStanding standing: String
     ) async {
+        await waitUntilSaved(transId, on: flow)
         do {
             let reversed = try await flow.voidTransaction(transId)
             LiveEnvironment.report(

@@ -2,12 +2,8 @@
 @testable import PayabliSDKPayIn
 import XCTest
 
-/// Every money-moving route carries an idempotency key, whether or not the caller supplied one.
-///
-/// Without one the service recognises no repeat, so a double submit or a retry is a second payment.
-/// These cases drive the facade rather than the client, because reserving the key is the facade's job
-/// and a client test cannot tell a reserved key from a caller's.
-/// The fixtures both idempotency suites drive, so neither carries a copy of them.
+/// The fixtures both idempotency suites drive. Every money-moving route carries an idempotency key,
+/// and these cases drive the facade, which reserves it.
 @MainActor
 enum PayInFixture {
     // MARK: - Support
@@ -16,13 +12,10 @@ enum PayInFixture {
     static func interruption(
         _ failure: any Error
     ) -> (type: PayabliErrorType, causeType: String)? {
-        guard
-            case let .submissionInterrupted(type, causeType, _, _) =
-            failure as? PayabliPayInError
-        else {
+        guard let unsettled = failure as? PayabliPayInError.Unsettled else {
             return nil
         }
-        return (type, causeType)
+        return (unsettled.type, unsettled.redactedCause.originalType)
     }
 
     static func makeFlow(
@@ -48,10 +41,11 @@ enum PayInFixture {
                 ? .card(PayabliPayInPaymentMethod.Card(
                     data: PayabliPayInCardData(
                         cardNumber: "4111 1111 1111 1111",
-                        expiration: "02/27",
-                        cardholderName: "John Cassian",
-                        cvv: "999",
-                        billingZip: "12345"
+                        expiryMonth: 2,
+                        expiryYear: 2037,
+                        securityCode: "999",
+                        holderName: "John Cassian",
+                        postalCode: "12345"
                     ),
                     saveIfSuccess: false
                 ))
@@ -132,11 +126,21 @@ final class RecordingIdempotencyTransport: PayabliTransport, @unchecked Sendable
         return recorded.count
     }
 
+    /// Copies of each body as it arrived: the SDK overwrites its own once the call ends.
+    var sentBodies: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return bodiesSent
+    }
+
+    private var bodiesSent: [String] = []
+
     func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
         // It stands for the service, so every call has reached the HTTP layer.
         PayabliSendMark.current?.set()
         lock.lock()
         recorded.append(request.headers["idempotencyKey"])
+        bodiesSent.append(String(bytes: Array(request.body ?? Data()), encoding: .utf8) ?? "")
         let nth = recorded.count - 1
         lock.unlock()
 
@@ -145,6 +149,34 @@ final class RecordingIdempotencyTransport: PayabliTransport, @unchecked Sendable
         }
         let body = bodies.isEmpty ? Data() : bodies[min(nth, bodies.count - 1)]
         return PayabliResponse(statusCode: status, headers: [:], body: body)
+    }
+
+    func performV2<T: Decodable & Sendable>(
+        _ request: PayabliRequest,
+        decoding: T.Type
+    ) async throws -> PayabliV2Envelope<T> {
+        let response = try await perform(request)
+        try mapPayabliHTTPError(response: response)
+        return try decodePayabliV2Envelope(T.self, from: response)
+    }
+}
+
+/// An error a host might throw, carrying a message no boundary may hand on.
+struct HostThrew: Error {
+    let message = "a message the boundary must not carry"
+}
+
+/// Throws where the service would answer, without the mark that says a request may have left, so the
+/// outcome of a money-moving call stays known.
+final class ForeignErrorTransport: PayabliTransport, @unchecked Sendable {
+    private let failure: any Error
+
+    init(failure: any Error) {
+        self.failure = failure
+    }
+
+    func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
+        throw failure
     }
 
     func performV2<T: Decodable & Sendable>(

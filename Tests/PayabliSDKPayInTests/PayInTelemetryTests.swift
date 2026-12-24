@@ -44,7 +44,34 @@ final class PayInTelemetryTests: XCTestCase {
         XCTAssertEqual(event.properties["outcome"], "declined")
         XCTAssertEqual(event.properties["code"], "PAYMENT_DECLINED")
         XCTAssertEqual(event.properties["error_number"], String((told as? any PayabliError)?.code ?? -1))
-        XCTAssertEqual(event.properties["failure_type"], "PayabliPayInError")
+        XCTAssertEqual(event.properties["failure_type"], "Refused")
+    }
+
+    func testAFailedTokenProviderReportsTheTypeItThrewRatherThanTheSDKsWrapper() async throws {
+        let config = try PayabliConfig(
+            entryPoint: "entry",
+            environment: .sandbox,
+            tokenProvider: { throw URLError(.notConnectedToInternet) }
+        )
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(telemetryTransport: recorder),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
+        TelemetryRecorders.install(session.telemetry)
+        addTeardownBlock { TelemetryRecorders.clear() }
+        let flow = PayabliPayIn(session: session)
+
+        let told = await PayInFixture.failure { _ = try await flow.capture(PayInFixture.request(cardOnly: true)) }
+
+        XCTAssertEqual((told as? any PayabliError)?.type, .tokenProviderFailed)
+        await TelemetryRecorders.settled()
+        await session.telemetry.flush()
+        let captures = await recorder.events.filter { $0.event == "payin.capture.completed" }
+        XCTAssertEqual(captures.count, 1)
+        XCTAssertEqual(captures.first?.properties["code"], "TOKEN_PROVIDER_FAILED")
+        XCTAssertEqual(captures.first?.properties["failure_type"], "URLError")
     }
 
     func testAnAuthorizationReportsItsOwnEvent() async throws {
@@ -75,23 +102,29 @@ final class PayInTelemetryTests: XCTestCase {
         XCTAssertEqual(PayInReports.method(of: .bankAccount(PayabliPayInPaymentMethod.BankAccount(
             data: PayabliPayInBankAccountData(
                 accountNumber: "1111111111",
+                routingNumber: "123456780",
                 accountType: .checking,
-                holderName: "Jane",
-                routingNumber: "123456780"
+                holderName: "Jane"
             )
         ))), "bank")
         XCTAssertEqual(PayInReports.method(of: .check(PayabliPayInPaymentMethod.Check(holderName: "Jane"))), "check")
     }
 
     func testAConvertedTypeIsNamedAsItsOwnSourceSpellsIt() {
-        let interrupted = PayabliPayInError.submissionInterrupted(
+        let interrupted = PayabliPayInError.Unsettled(
             type: .unknown,
-            causeType: "Module.Wrap<Module.Inner>",
+            cause: Wrap<Inner>(),
             paymentTransId: nil,
             paymentReference: nil
         )
 
         XCTAssertEqual(PayInReports.failureType(of: interrupted), "Wrap<Inner>")
+    }
+
+    func testAPlatformErrorNothingConvertedIsNamedByItsSwiftType() {
+        XCTAssertEqual(PayInReports.failureType(of: URLError(.badServerResponse)), "URLError")
+        XCTAssertEqual(PayInReports.failureType(of: CocoaError(.fileNoSuchFile)), "CocoaError")
+        XCTAssertEqual(PayInReports.failureType(of: POSIXError(.ENOENT)), "POSIXError")
     }
 
     func testCapturingAnAuthorizationIsReportedAsACaptureWithNoMethod() async throws {
@@ -130,7 +163,10 @@ final class PayInTelemetryTests: XCTestCase {
     func testStoringACardReportsTheStoreEvent() async throws {
         let flow = makeFlow(RecordingIdempotencyTransport(body: Self.stored))
 
-        _ = try await flow.addCard(Self.card)
+        _ = try await flow.storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(Self.card),
+            options: PayabliPayInStoreOptions()
+        ))
 
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.storeMethod.completed")
@@ -166,8 +202,7 @@ final class PayInTelemetryTests: XCTestCase {
         _ = await PayInFixture.failure { _ = try await flow.capture(Self.heldKeyRequest(.newPayment, cvv: "123")) }
         let told = await PayInFixture.failure { _ = try await flow.capture(Self.heldKeyRequest(.retry, cvv: "")) }
 
-        let reports = try XCTUnwrap(flow.reports)
-        await reports.sent()
+        await TelemetryRecorders.settled()
         await telemetry?.flush()
         let events = await recorder.events
         XCTAssertEqual(events.count, 2, "\(events.map(\.event))")
@@ -204,7 +239,12 @@ final class PayInTelemetryTests: XCTestCase {
     func testACancelledStoreIsNotOpenAndReportsUserCancelled() async throws {
         let flow = makeFlow(RecordingIdempotencyTransport(failure: CancellationError()))
 
-        let told = await PayInFixture.failure { _ = try await flow.addCard(Self.card) }
+        let told = await PayInFixture.failure {
+            _ = try await flow.storeMethod(PayabliPayInStoreRequest(
+                instrument: .card(Self.card),
+                options: PayabliPayInStoreOptions()
+            ))
+        }
 
         XCTAssertTrue(told is CancellationError, "\(told)")
         let event = try await onlyEvent(of: flow)
@@ -216,13 +256,13 @@ final class PayInTelemetryTests: XCTestCase {
     func testAFormCaptureCancelledAfterTheHandOffHandsTheHostAnOpenOutcomeTypedUserCancelled() async throws {
         let transport = ScriptedTransport()
         transport.script = [.cancelled(afterHandOff: true), .approved]
-        let flow = makeFlow(transport, operation: .capture)
-        flow.configure(requestConfiguration: PayabliPayInRequestConfiguration(
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
-            paymentReference: "p1"
-        ))
+        let flow = makeFlow(transport)
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
+                paymentReference: "p1"
+            )),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         viewModel.cardNumber = "4111111111111111"
@@ -233,13 +273,13 @@ final class PayInTelemetryTests: XCTestCase {
 
         let told = await PayInFixture.failure { _ = try await viewModel.submit() }
 
-        guard case let .submissionInterrupted(type, causeType, _, reference) = told as? PayabliPayInError else {
-            return XCTFail("expected submissionInterrupted, got \(told)")
+        guard let unsettled = told as? PayabliPayInError.Unsettled else {
+            return XCTFail("expected Unsettled, got \(told)")
         }
-        XCTAssertEqual(type, .userCancelled)
-        XCTAssertEqual(causeType, "Swift.CancellationError")
-        XCTAssertEqual(reference, "p1")
-        XCTAssertEqual(viewModel.errorMessage, PayabliPayInFailureMessage.text(for: .outcomeUnknown, operation: .capture))
+        XCTAssertEqual(unsettled.type, .userCancelled)
+        XCTAssertEqual(unsettled.redactedCause.originalType, "Swift.CancellationError")
+        XCTAssertEqual(unsettled.paymentReference, "p1")
+        XCTAssertEqual(viewModel.failureMessage, PayabliPayInFailureMessage.text(for: .outcomeUnknown, operation: .capture))
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.properties["origin"], "form")
         XCTAssertEqual(event.properties["outcome"], "interrupted")
@@ -269,6 +309,7 @@ final class PayInTelemetryTests: XCTestCase {
         let flow = makeFlow(RecordingIdempotencyTransport(body: Self.stored))
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         viewModel.cardNumber = "4111111111111111"
@@ -290,6 +331,7 @@ final class PayInTelemetryTests: XCTestCase {
         let flow = makeFlow(transport)
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
 
@@ -306,20 +348,26 @@ final class PayInTelemetryTests: XCTestCase {
 
     func testAFormRefusalTheFlowNeverSeesIsReportedByTheForm() async throws {
         let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
-        let flow = makeFlow(transport, operation: .capture)
+        let flow = makeFlow(transport)
         let viewModel = PayabliPayInViewModel(
             component: flow,
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34, currency: .usd)
+            )),
+            configuration: PayabliPayInFormConfiguration(
+                allowedMethods: [.card],
+                defaultMethod: .card,
+                requiredFields: [.cardholderName]
+            )
         )
         viewModel.cardNumber = "4111111111111111"
         viewModel.cardExpiration = "12/30"
         viewModel.cardCvv = "123"
-        viewModel.cardholderName = "Jane"
         viewModel.cardZip = "12345"
 
         _ = await PayInFixture.failure { _ = try await viewModel.submit() }
 
-        XCTAssertEqual(transport.count, 0, "no request configuration, so nothing was sent")
+        XCTAssertEqual(transport.count, 0, "a required field was empty, so nothing was sent")
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.capture.completed")
         XCTAssertEqual(event.properties["origin"], "form")
@@ -328,12 +376,12 @@ final class PayInTelemetryTests: XCTestCase {
 
     func testAFormAmountRefusalIsReportedOnceByTheFlow() async throws {
         let transport = RecordingIdempotencyTransport(body: PayInFixture.approved)
-        let flow = makeFlow(transport, operation: .capture)
-        flow.configure(requestConfiguration: PayabliPayInRequestConfiguration(
-            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: 1.00, currency: "USD")
-        ))
+        let flow = makeFlow(transport)
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .capture(PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1.00, serviceFee: -0.10, currency: .usd)
+            )),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         viewModel.cardNumber = "4111111111111111"
@@ -344,7 +392,7 @@ final class PayInTelemetryTests: XCTestCase {
 
         _ = await PayInFixture.failure { _ = try await viewModel.submit() }
 
-        XCTAssertEqual(transport.count, 0, "a fee equal to the total is refused before sending")
+        XCTAssertEqual(transport.count, 0, "a negative fee is refused before sending")
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.capture.completed")
         XCTAssertEqual(event.properties["origin"], "form")
@@ -355,6 +403,7 @@ final class PayInTelemetryTests: XCTestCase {
         let flow = makeFlow(RecordingIdempotencyTransport(body: Data(#"{"responseText":"Bad"}"#.utf8), status: 400))
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         viewModel.cardNumber = "4111111111111111"
@@ -370,11 +419,12 @@ final class PayInTelemetryTests: XCTestCase {
         XCTAssertEqual(event.properties["outcome"], "refused")
     }
 
-    func testASecondFormSubmissionWhileOneRunsIsCountedByItsOutcomeAlone() async throws {
+    func testASecondFormSubmissionWhileOneRunsIsCountedByItsOutcomeAlone() async {
         let transport = GatedTransport(RecordingIdempotencyTransport(body: Self.stored))
         let flow = makeFlow(transport)
         let viewModel = PayabliPayInViewModel(
             component: flow,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], defaultMethod: .card)
         )
         viewModel.cardNumber = "4111111111111111"
@@ -389,8 +439,7 @@ final class PayInTelemetryTests: XCTestCase {
         transport.open()
         _ = try? await first.value
 
-        let reports = try XCTUnwrap(flow.reports)
-        await reports.sent()
+        await TelemetryRecorders.settled()
         await telemetry?.flush()
         let refused = await recorder.events.filter { $0.properties["outcome"] == "refused_locally" }
         XCTAssertEqual(refused.count, 1)
@@ -406,17 +455,14 @@ final class PayInTelemetryTests: XCTestCase {
 
         let event = try await onlyEvent(of: flow)
         let values = event.properties.values.joined(separator: " ")
-        for forbidden in ["4111", "John", "Cassian", "999", "12345", "02/27"] {
+        for forbidden in ["4111", "John", "Cassian", "999", "12345", "02/37"] {
             XCTAssertFalse(values.contains(forbidden), forbidden)
         }
     }
 
     // MARK: - Helpers
 
-    private func makeFlow(
-        _ transport: any PayabliTransport,
-        operation: PayabliPayInOperation = .storePaymentMethod
-    ) -> PayabliPayIn {
+    private func makeFlow(_ transport: any PayabliTransport) -> PayabliPayIn {
         let telemetry = TelemetryClient(
             configuration: .init(entry: "entry", environment: "sandbox"),
             transport: recorder,
@@ -426,23 +472,19 @@ final class PayInTelemetryTests: XCTestCase {
             queued: []
         )
         self.telemetry = telemetry
-        return PayabliPayIn(
-            entryPoint: "entry",
-            environment: .sandbox,
-            transport: transport,
-            operation: operation,
-            telemetry: telemetry
-        )
+        TelemetryRecorders.install(telemetry)
+        addTeardownBlock { TelemetryRecorders.clear() }
+        return PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport)
     }
 
     /// The one event the flow reported, failing rather than reading past the end.
     private func onlyEvent(of flow: PayabliPayIn, file: StaticString = #filePath, line: UInt = #line) async throws
         -> TelemetryEvent
     {
-        let reports = try XCTUnwrap(flow.reports, file: file, line: line)
-        await reports.sent()
+        await TelemetryRecorders.settled()
         await telemetry?.flush()
-        let events = await recorder.events
+        // The form's own events are PayInFormTelemetryTests'.
+        let events = await recorder.events.filter { !$0.event.hasPrefix("form.") }
         XCTAssertEqual(events.count, 1, "\(events.map(\.event))", file: file, line: line)
         return try XCTUnwrap(events.first, file: file, line: line)
     }
@@ -452,10 +494,11 @@ final class PayInTelemetryTests: XCTestCase {
         PayabliPayInRequest(
             paymentMethod: .card(PayabliPayInPaymentMethod.Card(data: PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "12/30",
-                cardholderName: "Jane",
-                cvv: cvv,
-                billingZip: "12345"
+                expiryMonth: 12,
+                expiryYear: 2030,
+                securityCode: cvv,
+                holderName: "Jane",
+                postalCode: "12345"
             ))),
             options: PayabliPayInRequestConfiguration(
                 paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
@@ -467,10 +510,11 @@ final class PayInTelemetryTests: XCTestCase {
 
     private static let card = PayabliPayInCardData(
         cardNumber: "4111111111111111",
-        expiration: "12/30",
-        cardholderName: "Jane",
-        cvv: "123",
-        billingZip: "12345"
+        expiryMonth: 12,
+        expiryYear: 2030,
+        securityCode: "123",
+        holderName: "Jane",
+        postalCode: "12345"
     )
 
     private static let stored = Data("""
@@ -482,6 +526,10 @@ final class PayInTelemetryTests: XCTestCase {
     {"PaymentTransId": "101-abc", "TransStatus": 5, "Method": "card", "TotalAmount": 1.10}
     """.utf8)
 }
+
+private struct Wrap<Wrapped>: Error {}
+
+private struct Inner {}
 
 /// Records every event the client sends.
 private actor RecordingTelemetryTransport: TelemetryTransport {

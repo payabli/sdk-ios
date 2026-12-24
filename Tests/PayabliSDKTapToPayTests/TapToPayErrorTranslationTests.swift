@@ -5,7 +5,7 @@ import XCTest
 
 /// What a host is handed for each failure the SDK raises: always a `TapToPayError`, under the catalog entry
 /// for its cause, still naming the payment it belongs to.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 final class TapToPayErrorTranslationTests: XCTestCase {
     override func tearDown() {
         StubURLProtocol.handler = nil
@@ -72,7 +72,7 @@ final class TapToPayErrorTranslationTests: XCTestCase {
     }
 
     func testACaseWithNoTextCarriesNoDetail() throws {
-        XCTAssertNil(try translated(PayabliTTPError.devicePendingActivation).detail)
+        XCTAssertNil(try translated(PayabliTTPError.devicePendingActivation()).detail)
     }
 
     func testATransportFailureKeepsItsCodeReasonAndDetail() throws {
@@ -189,8 +189,7 @@ final class TapToPayErrorTranslationTests: XCTestCase {
             .deviceSetupNotConfigured, .deviceIdentityUnavailable, .tooManyOpenCharges, .chargeNotFinished
         ]
         let notProducedYet: Set<PayabliErrorType> = [
-            .deviceServicesOutdated, // a Google Play cause, which this platform has no counterpart for
-            .paymentNotHeld, // no close call on this platform yet
+            .deviceServicesOutdated, // a Google Play cause, which this platform never raises
             .contactlessDisabled // an iPhone has no switch for its contactless radio
         ]
         let produced = fromTheTable.union(fromActivation).union(raisedDirectly)
@@ -242,12 +241,14 @@ final class TapToPayErrorTranslationTests: XCTestCase {
             switch error {
             case .nfcFailed, .outcomeUnknown, .updateFailed:
                 XCTAssertEqual(error.capture, .unknown, "\(error) was raised once a card was asked for")
+            case .openingOutcomeUnknown:
+                XCTAssertEqual(error.capture, .unknown, "\(error) was answered by a processor that may have taken it")
             case .notInitialized, .invalidState, .notReady, .devicePendingActivation, .attestationRevoked,
                  .attestationFailed, .deviceSetupRequired, .deviceSetupRefused, .entryPointRefused, .configFailed,
                  .cardPresentNotEnabled, .readerSetupFailed, .readerCredentialsUnusable, .readerHardwareUnsupported,
                  .readerUnavailable, .guardFailed, .readerDeviceRefused, .readerSessionExpired, .paymentNotOpened,
                  .tokenExpired, .activationFailed, .activationCodeMalformed, .networkError, .termsNotAccepted,
-                 .readerOSVersionNotSupported, .cardDeclined, .paymentNotTaken:
+                 .readerOSVersionNotSupported, .cardDeclined, .paymentNotTaken, .merchantCredentialsRefused:
                 XCTAssertEqual(error.capture, .notCharged, "\(error) took no money")
             }
         }
@@ -286,6 +287,25 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         XCTAssertEqual(nsError.userInfo["PayabliErrorType"] as? String, PayabliErrorType.cardDeclined.rawValue)
         XCTAssertEqual(nsError.userInfo["capture"] as? Int, PayabliTTPCapture.notCharged.rawValue)
         XCTAssertEqual(nsError.userInfo["paymentTransId"] as? String, "TXN-9")
+    }
+
+    func testAnObjectiveCCallerReceivesTheMerchantCredentialsRefusalCodeCaptureAndPayment() throws {
+        let host = try translated(PayabliTTPError.merchantCredentialsRefused(paymentTransId: "TXN-9"))
+        let nsError = host.toPayabliNSError()
+        XCTAssertEqual(nsError.domain, "com.payabli.ttp")
+        XCTAssertEqual(nsError.code, PayabliErrorTypeCode.merchantCredentialsRefused.rawValue)
+        XCTAssertEqual(nsError.userInfo["PayabliErrorType"] as? String, "MERCHANT_CREDENTIALS_REFUSED")
+        XCTAssertEqual(nsError.userInfo["capture"] as? Int, PayabliTTPCapture.notCharged.rawValue)
+        XCTAssertEqual(nsError.userInfo["paymentTransId"] as? String, "TXN-9")
+    }
+
+    func testANoRecordCloseCarriesTheServicesDetail() throws {
+        let notTaken = try translated(PayabliTTPError.paymentNotTaken(paymentTransId: "TXN-9", detail: "the service's words"))
+        let refused = try translated(
+            PayabliTTPError.merchantCredentialsRefused(paymentTransId: "TXN-9", detail: "the service's words")
+        )
+        XCTAssertEqual(notTaken.detail, "the service's words")
+        XCTAssertEqual(refused.detail, "the service's words")
     }
 
     func testAnObjectiveCCallerReceivesThePaymentNotTakenCodeCaptureAndPayment() throws {
@@ -349,10 +369,11 @@ final class TapToPayErrorTranslationTests: XCTestCase {
     /// A transaction client on a stubbed network, the way the facade holds one.
     private func makeClient() throws -> TTPTransactionClient {
         let config = try PayabliConfig(entryPoint: "myEntry", environment: .sandbox, tokenProvider: { "seed" })
-        let auth = PayabliAuth(config: config)
+        let auth = PayabliAuth(config: config, telemetrySession: .of(config))
         let service = PayabliService(
             environment: .sandbox,
             readToken: { try await auth.currentAccessToken() },
+            readHeldToken: { await auth.heldToken() },
             client: .none,
             session: StubURLProtocol.makeSession()
         )
@@ -378,7 +399,7 @@ final class TapToPayErrorTranslationTests: XCTestCase {
                 entryPoint: "myEntry",
                 deviceId: "dev_1",
                 idempotencyKey: "key-1",
-                paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: "USD")
+                paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd)
             )
             XCTFail("initiate succeeded", file: file, line: line)
         } catch {
@@ -421,21 +442,25 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         case .cardDeclined: return .cardDeclined
         case .outcomeUnknown: return .paymentOutcomeUnknown
         case .paymentNotTaken: return .paymentNotTaken
+        case .merchantCredentialsRefused: return .merchantCredentialsRefused
+        case let .openingOutcomeUnknown(_, _, _, rawCode): return rawCode == "E9060" ? .unknown : .serverError
         }
     }
 
     private static let allSamples: [PayabliTTPError] = [
         .notInitialized,
+        .openingOutcomeUnknown(type: .unknown, paymentTransId: "TXN-9", httpStatus: 401, rawCode: "E9060"),
+        .openingOutcomeUnknown(type: .serverError, paymentTransId: nil, httpStatus: 401, rawCode: "E9999"),
         .invalidState(current: .ready, attempted: "x"),
         .notReady(current: .idle),
-        .devicePendingActivation,
+        .devicePendingActivation(),
         .attestationRevoked(reason: "x"),
         .attestationFailed(reason: "x"),
         .deviceSetupRequired(reason: "x"),
         .deviceSetupRefused(reason: "x"),
         .entryPointRefused(reason: "x"),
         .configFailed(reason: "x"),
-        .cardPresentNotEnabled,
+        .cardPresentNotEnabled(),
         .readerSetupFailed(reason: "x"),
         .readerCredentialsUnusable,
         .readerHardwareUnsupported,
@@ -454,6 +479,7 @@ final class TapToPayErrorTranslationTests: XCTestCase {
         .readerOSVersionNotSupported(),
         .cardDeclined(paymentTransId: "TXN"),
         .outcomeUnknown(paymentTransId: "TXN"),
-        .paymentNotTaken(paymentTransId: "TXN")
+        .paymentNotTaken(paymentTransId: "TXN"),
+        .merchantCredentialsRefused(paymentTransId: "TXN")
     ]
 }

@@ -18,7 +18,7 @@ final class PayInPaymentFlowClient: Sendable {
         idempotencyKey: String
     ) async throws -> PayabliPayInResult {
         try await performTransaction(
-            path: "/api/v2/MoneyIn/getpaid",
+            route: PayInRoutes.capture,
             entryPoint: entryPoint,
             request: request,
             idempotencyKey: idempotencyKey,
@@ -32,10 +32,10 @@ final class PayInPaymentFlowClient: Sendable {
         idempotencyKey: String
     ) async throws -> PayabliPayInResult {
         guard request.paymentMethod.isAuthorizable else {
-            throw PayabliPayInError.invalidInput("This payment method cannot be authorized.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.paymentMethod, reason: "This payment method cannot be authorized.")
         }
         return try await performTransaction(
-            path: "/api/v2/MoneyIn/authorize",
+            route: PayInRoutes.authorize,
             entryPoint: entryPoint,
             request: request,
             idempotencyKey: idempotencyKey,
@@ -49,16 +49,18 @@ final class PayInPaymentFlowClient: Sendable {
     ) async throws -> PayabliPayInResult {
         let transId = request.transId.payabliCaptureTrimmed
         guard !transId.isEmpty else {
-            throw PayabliPayInError.invalidInput("Transaction ID is required.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.transId, reason: "Transaction ID is required.")
         }
         try request.paymentDetails.validate()
 
-        let body = AuthorizedCaptureBody(paymentDetails: request.paymentDetails)
+        let body = try PayInPaymentFlowJSONBody.encode(AuthorizedCaptureBody(paymentDetails: request.paymentDetails))
         let payabliRequest = try buildRequest(
-            path: "/api/v2/MoneyIn/capture/\(PercentEncoding.segment(transId))",
+            path: PercentEncoding.path(from: PayInRoutes.captureAuthorized, segment: PercentEncoding.segment(transId)),
+            route: PayInRoutes.captureAuthorized,
             query: [],
             idempotencyKey: idempotencyKey,
-            body: body
+            body: body,
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401
         )
         // Whether a key went out, not which one: nothing reports a key, and `perform` needs only to
         // know that this route carries one so a failure that leaves the outcome open says so.
@@ -79,17 +81,16 @@ final class PayInPaymentFlowClient: Sendable {
     ) async throws -> PayabliPayInResult {
         let transId = transId.payabliCaptureTrimmed
         guard !transId.isEmpty else {
-            throw PayabliPayInError.invalidInput("Transaction ID is required.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.transId, reason: "Transaction ID is required.")
         }
-        // `.` and `..` are unreserved, so the encoder passes them through as themselves and the
-        // identifier names a route rather than a transaction. Refused here because whether a value is
-        // usable is the caller's question rather than the encoder's.
+        // `.` and `..` are unreserved, so the encoder passes them through and the path would name another route.
         guard transId != ".", transId != ".." else {
-            throw PayabliPayInError.invalidInput("Transaction ID is required.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.transId, reason: "Transaction ID is required.")
         }
 
         let payabliRequest = try buildRequest(
-            path: "/api/v2/MoneyIn/void/\(PercentEncoding.segment(transId))",
+            path: PercentEncoding.path(from: PayInRoutes.void, segment: PercentEncoding.segment(transId)),
+            route: PayInRoutes.void,
             query: [],
             idempotencyKey: idempotencyKey
         )
@@ -107,11 +108,12 @@ final class PayInPaymentFlowClient: Sendable {
     func details(transId: String) async throws -> PayabliPayInTransaction {
         let transId = transId.payabliCaptureTrimmed
         guard !transId.isEmpty, transId != ".", transId != ".." else {
-            throw PayabliPayInError.invalidInput("Transaction ID is required.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.transId, reason: "Transaction ID is required.")
         }
         let request = PayabliRequest(
             method: .get,
-            path: "/api/MoneyIn/details/\(PercentEncoding.segment(transId))",
+            path: PercentEncoding.path(from: PayInRoutes.read, segment: PercentEncoding.segment(transId)),
+            route: PayInRoutes.read,
             isCallerRefusal: { $0.statusCode == 401 && Self.legacyCode(of: $0) == Self.callerMayNotRead }
         )
         let response = try await transport.perform(request)
@@ -129,18 +131,28 @@ final class PayInPaymentFlowClient: Sendable {
     ) throws -> PayabliPayInTransaction {
         switch (response.statusCode, legacyCode(of: response)) {
         case (401, callerMayNotRead):
-            throw catalogRefusal(.permissionDenied)
+            throw catalogRefusal(.permissionDenied, answeredBy: response)
         case (400, noSuchTransaction):
-            throw catalogRefusal(.transactionNotFound)
+            throw catalogRefusal(.transactionNotFound, answeredBy: response)
         default:
             try mapPayabliHTTPError(response: response)
         }
         // The decoding error is not attached: it quotes the body it rejected.
         guard let record = try? JSONDecoder().decode(TransactionDetailsRecord.self, from: response.body) else {
-            throw PayabliGenericError(type: .decodingError, reason: "Failed to decode the transaction")
+            throw PayabliGenericError(
+                type: .decodingError,
+                reason: "Failed to decode the transaction",
+                httpStatus: response.statusCode,
+                rawCode: nil
+            )
         }
         guard record.paymentTransId == transId else {
-            throw PayabliGenericError(type: .decodingError, reason: "The answer names a different transaction")
+            throw PayabliGenericError(
+                type: .decodingError,
+                reason: "The answer names a different transaction",
+                httpStatus: response.statusCode,
+                rawCode: nil
+            )
         }
         return record.transaction
     }
@@ -148,9 +160,18 @@ final class PayInPaymentFlowClient: Sendable {
     /// A refusal whose reason is the catalog's own text for `type`, so every platform words it the same.
     ///
     /// - Parameter type: the refusal's type, which picks the catalog's text.
+    /// - Parameter response: the refusing answer, whose status and code the refusal carries.
     /// - Returns: the refusal, carrying the catalog's text as its reason.
-    private static func catalogRefusal(_ type: PayabliErrorType) -> PayabliGenericError {
-        PayabliGenericError(type: type, reason: PayabliGenericError(type: type, reason: "").message)
+    private static func catalogRefusal(
+        _ type: PayabliErrorType,
+        answeredBy response: PayabliResponse
+    ) -> PayabliGenericError {
+        PayabliGenericError(
+            type: type,
+            reason: PayabliGenericError(type: type, reason: "").message,
+            httpStatus: response.statusCode,
+            rawCode: serviceCode(of: response) ?? legacyCode(of: response).map(String.init)
+        )
     }
 
     /// The numeric `responseCode` of the older envelope, or `nil` when the body carries none.
@@ -162,7 +183,7 @@ final class PayInPaymentFlowClient: Sendable {
     }
 
     private func performTransaction(
-        path: String,
+        route: String,
         entryPoint: String,
         request: PayabliPayInRequest,
         idempotencyKey: String,
@@ -170,33 +191,58 @@ final class PayInPaymentFlowClient: Sendable {
     ) async throws -> PayabliPayInResult {
         let entry = entryPoint.payabliCaptureTrimmed
         guard !entry.isEmpty else {
-            throw PayabliPayInError.invalidInput("Entrypoint is required.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.entryPoint, reason: "Entrypoint is required.")
         }
         try request.paymentDetails.validate()
         try request.paymentMethod.validate(request.options.validation)
 
-        let body = TransactionRequestBody(
-            accountId: request.options.accountId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            customerData: request.options.customerData,
-            entryPoint: entry,
-            ipaddress: request.options.ipAddress?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            orderDescription: request.options.orderDescription?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            orderId: request.options.orderId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            paymentDetails: request.paymentDetails,
-            paymentMethod: request.paymentMethod,
-            source: request.options.source?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            subdomain: request.options.subdomain?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
-            subscriptionId: request.options.subscriptionId
+        var body = Data()
+        let result: PayabliPayInResult
+        do {
+            body = try encodedTransactionBody(entry: entry, request: request)
+            let payabliRequest = try buildRequest(
+                path: route,
+                route: route,
+                query: request.queryItems(allowsACHValidation: allowsACHValidation),
+                idempotencyKey: idempotencyKey,
+                body: body,
+                isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401
+            )
+            result = try await perform(
+                payabliRequest,
+                carriesKey: payabliRequest.headers[payabliIdempotencyKeyHeader] != nil
+            )
+        } catch {
+            PayInBodyWriter.wipe(&body)
+            throw error
+        }
+        PayInBodyWriter.wipe(&body)
+        return result
+    }
+
+    /// The transaction body: everything the request carries, encoded deterministically, with the
+    /// method's own bytes spliced in as the last member. The method is written straight out of its
+    /// buffers, so its digits never become a `String`.
+    ///
+    /// - Parameter entry: the paypoint's entry point, already trimmed.
+    /// - Parameter request: the payment to encode.
+    /// - Returns: the request body, for the caller to overwrite once the request has been written.
+    private func encodedTransactionBody(entry: String, request: PayabliPayInRequest) throws -> Data {
+        try PayInBodyWriter.splice(
+            outer: PayInPaymentFlowJSONBody.encode(TransactionRequestBody(
+                accountId: request.options.accountId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                customerData: request.options.customerData,
+                entryPoint: entry,
+                ipaddress: request.options.ipAddress?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                orderDescription: request.options.orderDescription?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                orderId: request.options.orderId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                paymentDetails: request.paymentDetails,
+                source: request.options.source?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                subdomain: request.options.subdomain?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty,
+                subscriptionId: request.options.subscriptionId
+            )),
+            fragment: try PayInBodyWriter.captureFragment(request.paymentMethod)
         )
-        let payabliRequest = try buildRequest(
-            path: path,
-            query: request.queryItems(allowsACHValidation: allowsACHValidation),
-            idempotencyKey: idempotencyKey,
-            body: body
-        )
-        // Whether a key went out, not which one: nothing reports a key, and `perform` needs only to
-        // know that this route carries one so a failure that leaves the outcome open says so.
-        return try await perform(payabliRequest, carriesKey: payabliRequest.headers[payabliIdempotencyKeyHeader] != nil)
     }
 
     /// Builds the request. The transport's chain attaches the credential and the content type.
@@ -205,44 +251,54 @@ final class PayInPaymentFlowClient: Sendable {
     /// there would differ on a replay.
     ///
     /// - Parameter path: the route's path, as `/api/v2/MoneyIn/getpaid`.
+    /// - Parameter route: the route as a template, the form a log names the request by.
     /// - Parameter query: the query items the route reads, such as `achValidation`.
     /// - Parameter idempotencyKey: the key to carry as the `idempotencyKey` header; nil sends none.
-    /// - Parameter body: the request's body, encoded as the route reads it.
+    /// - Parameter body: the request's body, already encoded as the route reads it.
     /// - Returns: the request the transport sends.
     private func buildRequest(
         path: String,
+        route: String,
         query: [URLQueryItem],
         idempotencyKey: String?,
-        body: some Encodable
+        body: Data,
+        isCallerRefusal: @escaping @Sendable (PayabliResponse) -> Bool = { _ in false }
     ) throws -> PayabliRequest {
         try PayabliRequest(
             method: .post,
             path: path,
+            route: route,
             query: query,
             headers: Self.headers(idempotencyKey: idempotencyKey),
-            body: PayInPaymentFlowJSONBody.encode(body)
+            body: body,
+            isCallerRefusal: isCallerRefusal,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
     }
 
     /// Builds a request for a route that carries everything it needs in its path.
     ///
-    /// The body stays absent rather than being an empty object: the two are different requests, and
-    /// only the first is what the route was measured against.
+    /// The request carries no body, not an empty object.
     ///
     /// - Parameter path: the route's path, as `/api/v2/MoneyIn/void/<transId>`.
+    /// - Parameter route: the route as a template, the form a log names the request by.
     /// - Parameter query: the query items the route reads, empty on these routes.
     /// - Parameter idempotencyKey: the key to carry as the `idempotencyKey` header; nil sends none.
     /// - Returns: the request the transport sends, with no body.
     private func buildRequest(
         path: String,
+        route: String,
         query: [URLQueryItem],
         idempotencyKey: String?
     ) throws -> PayabliRequest {
         try PayabliRequest(
             method: .post,
             path: path,
+            route: route,
             query: query,
-            headers: Self.headers(idempotencyKey: idempotencyKey)
+            headers: Self.headers(idempotencyKey: idempotencyKey),
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
     }
 
@@ -253,20 +309,22 @@ final class PayInPaymentFlowClient: Sendable {
 
     /// The key as it will be sent, or a refusal.
     ///
-    /// A key that is blank once trimmed, or cannot sit in a header, is refused rather than dropped: a
-    /// caller that set one is never sent a request the header does not protect.
+    /// A key that is blank once trimmed, or cannot sit in a header, is refused, so a key the caller set
+    /// always reaches the header.
     ///
     /// - Parameter key: the key as the caller set it.
     /// - Returns: the trimmed key, as the `idempotencyKey` header carries it.
-    /// - Throws: ``PayabliPayInError/invalidInput(_:)`` when the key is blank once trimmed or cannot sit in a header.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` when the key is blank once trimmed or cannot sit in a header.
     private static func sendableKey(_ key: String) throws -> String {
         let trimmed = key.payabliCaptureTrimmed
         guard !trimmed.isBlank else {
-            throw PayabliPayInError.invalidInput("The idempotency key cannot be blank.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.idempotencyKey, reason: "The idempotency key cannot be blank.")
         }
         guard trimmed.isHeaderSafe else {
-            throw PayabliPayInError
-                .invalidInput("The idempotency key may contain printable ASCII only.")
+            throw PayabliPayInError.InvalidInput(
+                field: PayInFieldPath.idempotencyKey,
+                reason: "The idempotency key may contain printable ASCII only."
+            )
         }
         return trimmed
     }
@@ -297,8 +355,9 @@ final class PayInPaymentFlowClient: Sendable {
              .deviceHardwareUnsupported, .termsNotAccepted, .cardPresentNotEnabled, .readerDeviceRefused,
              .readerUnavailable, .readerSessionExpired, .paymentNotOpened, .cardDeclined, .activationCodeMalformed,
              .activationCodeIncorrect, .activationCodeExpired, .activationAttemptsExhausted, .activationCodeNotIssued,
-             .deviceNotPending, .terminalNotReady, .tooManyOpenCharges, .paymentNotHeld, .deviceIdentityUnavailable,
-             .paymentNotTaken, .transactionNotFound, .retryNotSamePayment, .paymentReferenceOpen, .contactlessDisabled:
+             .deviceNotPending, .terminalNotReady, .tooManyOpenCharges, .deviceIdentityUnavailable,
+             .paymentNotTaken, .transactionNotFound, .retryNotSamePayment, .paymentReferenceOpen, .contactlessDisabled,
+             .merchantCredentialsRefused:
             return false
         }
     }
@@ -311,33 +370,38 @@ final class PayInPaymentFlowClient: Sendable {
         do {
             let response = try await transport.perform(request)
             answer = response
-            return try decodeResult(from: response)
+            return try decodeAnswer(from: response)
         } catch {
-            let refusedKey = error is IdempotencyCheckRefusal
-            let failure: any Error = if refusedKey {
-                PayabliGenericError(type: .conflict, reason: "Conflict (409)")
+            let mapped = error as? StatusFailure
+            let failure: any Error = if let mapped {
+                mapped.failure
             } else if PayInInterruption.isCancellation(error) {
                 CancellationError()
             } else {
                 error
             }
-            let conflict = answer?.statusCode == 409
+            let conflict = mapped?.isConflict ?? false
+            let refusesKey = mapped?.refusesKey ?? false
             // A credential that was never obtained arrives as `.tokenExpired` or
             // `.tokenProviderFailed`, both of which `leavesOutcomeUnknown` answers false for: nothing
             // was sent, so the outcome is known and there is no key to report.
-            guard carriesKey, conflict || Self.leavesOutcomeUnknown(failure) else { throw failure }
-            let interruption = PayabliPayInError.submissionInterrupted(
+            let open = conflict || Self.leavesOutcomeUnknown(failure)
+            guard carriesKey, open || refusesKey else { throw failure }
+            let interruption = PayabliPayInError.Unsettled(
                 type: conflict ? .conflict : PayInInterruption.type(of: failure),
-                causeType: RedactedCause(failure).originalType,
+                cause: failure,
                 paymentTransId: Self.namedTransaction(in: answer),
                 paymentReference: nil
             )
-            throw PayInOpenOutcome(interruption: interruption, cause: failure, refusedKey: refusedKey)
+            let onANewKey: any Error = open ? PayInOpenOutcome(interruption: interruption, cause: failure) : failure
+            guard refusesKey else { throw onANewKey }
+            throw PayInOpenOutcome(interruption: interruption, cause: failure, onANewKey: onANewKey)
         }
     }
 
-    /// The `data.paymentTransId` an answer that left the outcome open names, if any. Only that field is
-    /// decoded, so an answer that could not otherwise be read still names its transaction.
+    /// The transaction a failed answer names: `data.paymentTransId`, else the v1 body's `responseData.referenceId`,
+    /// which a duplicate-payment refusal uses for the earlier payment. Only those fields are decoded, so an answer that
+    /// could not otherwise be read still names its transaction.
     ///
     /// - Parameter answer: the answer the failed send got, nil when there was none.
     /// - Returns: the transaction the answer names, trimmed, or nil when it names none.
@@ -345,37 +409,112 @@ final class PayInPaymentFlowClient: Sendable {
         guard let answer else { return nil }
         let decoded = try? JSONDecoder().decode(NamedTransaction.self, from: answer.body)
         return decoded?.data?.paymentTransId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
+            ?? decoded?.responseData?.referenceId?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
     }
 
-    private func decodeResult(from response: PayabliResponse) throws -> PayabliPayInResult {
-        if response.statusCode == 409, !Self.isJSONObject(response.body) {
-            throw IdempotencyCheckRefusal()
+    /// Reads a money route's answer: by its code, then by its status, then by its body.
+    ///
+    /// - Parameter response: the answer to a money-moving request.
+    /// - Returns: the approval a 2xx carries.
+    /// - Throws: the failure the code or a 2xx body names, or a ``StatusFailure`` for any other status.
+    private func decodeAnswer(from response: PayabliResponse) throws -> PayabliPayInResult {
+        let transaction = Self.namedTransaction(in: response)
+        switch PaymentAnswerCode(response) {
+        case let .payerRefused(code):
+            throw PayabliPayInError.Refused(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
+        case let .outcomeOpen(code, _):
+            throw PayabliPayInError.ServiceError(failure: Self.failure(coded: code, answeredBy: response).naming(transaction))
+        case nil:
+            return try decodeByStatus(response, naming: transaction)
         }
-        // First, because the envelope decodes this body too and keeps none of the fields it names.
-        if response.statusCode == 400 {
-            try mapPayabliHTTPError(response: response)
+    }
+
+    /// Reads an answer no code decided: by its body on a 2xx, by its status otherwise.
+    ///
+    /// - Parameter response: an answer that names no ``PaymentAnswerCode``.
+    /// - Parameter transaction: the transaction the answer names, nil when it names none.
+    /// - Returns: the approval a 2xx carries.
+    /// - Throws: the failure a 2xx body names, or a ``StatusFailure`` for any other status.
+    private func decodeByStatus(_ response: PayabliResponse, naming transaction: String?) throws -> PayabliPayInResult {
+        guard response.isSuccessful else {
+            throw StatusFailure(
+                failure: statusFailure(of: response, naming: transaction),
+                isConflict: response.statusCode == 409,
+                refusesKey: refusesTheKey(response)
+            )
         }
         let decoder = JSONDecoder()
-        if let decoded = try? decoder.decode(PayabliPayInAPIResponse.self, from: response.body) {
-            guard decoded.isApproved, response.statusCode != 409 else {
-                throw PayabliPayInError.transactionFailed(decoded.failure(httpStatusCode: response.statusCode))
+        if let decoded = try? decoder.decode(PayabliV2Envelope<PayabliPayInTransaction>.self, from: response.body) {
+            guard decoded.isApproved else {
+                throw Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
             }
             return PayabliPayInResult(apiResponse: decoded)
         }
-
         if let failure = decodeFailure(from: response, decoder: decoder) {
-            throw PayabliPayInError.transactionFailed(failure)
+            throw Self.unapproved(failure.naming(transaction))
         }
-
-        try mapPayabliHTTPError(response: response)
-        throw PayabliGenericError(
-            type: .decodingError,
-            reason: "Failed to decode payment capture response"
-        )
+        throw Self.undecodable(response)
     }
 
-    private static func isJSONObject(_ body: Data) -> Bool {
-        (try? JSONSerialization.jsonObject(with: body)) is [String: Any]
+    /// The failure an answer's status maps to, carrying what an unapproved body says about it.
+    ///
+    /// - Parameter response: an answer that is not a 2xx and whose code decided nothing.
+    /// - Parameter transaction: the transaction the answer names, nil when it names none.
+    /// - Returns: the failure a caller receives when the request's key was new. It is never an approval.
+    private func statusFailure(of response: PayabliResponse, naming transaction: String?) -> any Error {
+        // A 400 skips the envelope, which decodes its body too and keeps none of the fields it names.
+        if response.statusCode != 400 {
+            let decoder = JSONDecoder()
+            if let decoded = try? decoder.decode(PayabliV2Envelope<PayabliPayInTransaction>.self, from: response.body) {
+                if !decoded.isApproved || response.statusCode == declinedStatus {
+                    return Self.unapproved(decoded.failure(httpStatusCode: response.statusCode).naming(transaction))
+                }
+            } else if let failure = decodeFailure(from: response, decoder: decoder) {
+                return Self.unapproved(failure.naming(transaction))
+            }
+        }
+
+        // A 402 never reaches the mapper's core decline. Its code is read alone, since a field the envelope failed on
+        // can sit beside a code that leaves the outcome open.
+        if response.statusCode == declinedStatus {
+            let failure = PayabliPayInFailure(code: serviceCode(of: response), httpStatusCode: response.statusCode)
+            return Self.unapproved(failure.naming(transaction))
+        }
+        do {
+            try mapPayabliHTTPError(response: response)
+        } catch {
+            return error
+        }
+        return Self.undecodable(response)
+    }
+
+    private static func undecodable(_ response: PayabliResponse) -> PayabliPayInError {
+        PayabliPayInError.Undecodable(reason: "Failed to decode payment capture response", httpStatus: response.statusCode)
+    }
+
+    /// The failure an unapproved answer is: a decline when it was answered 402, unless its code leaves the outcome
+    /// open, or when it classifies as one; otherwise the service's own failure, which therefore never classifies
+    /// as a decline.
+    ///
+    /// - Parameter failure: the answer as the envelope read it.
+    /// - Returns: the error a caller receives.
+    private static func unapproved(_ failure: PayabliPayInFailure) -> PayabliPayInError {
+        let classification = PayabliPayInError.ServiceError.classification(of: failure)
+        let open = PayabliPayInError.ServiceError.openOutcome(of: failure) != nil
+        return !open && (failure.httpStatusCode == declinedStatus || classification == .paymentDeclined)
+            ? PayabliPayInError.Refused(failure: failure)
+            : PayabliPayInError.ServiceError(failure: failure)
+    }
+
+    /// The failure an answer describes, read from its envelope, else from its code and status alone.
+    ///
+    /// - Parameter code: the code, as the body named it.
+    /// - Parameter response: the answer carrying it.
+    /// - Returns: the failure as the envelope reads it, or one carrying only the code and status when it can't be read.
+    private static func failure(coded code: String, answeredBy response: PayabliResponse) -> PayabliPayInFailure {
+        let envelope = try? JSONDecoder().decode(PayInPaymentFlowFailureEnvelope.self, from: response.body)
+        return envelope?.failure(httpStatusCode: response.statusCode)
+            ?? PayabliPayInFailure(code: code, httpStatusCode: response.statusCode)
     }
 
     private func decodeFailure(
@@ -393,26 +532,72 @@ final class PayInPaymentFlowClient: Sendable {
     }
 }
 
-/// The one field an unknown outcome keeps from the answer.
+private extension PayabliPayInFailure {
+    /// This failure, naming the transaction its answer named.
+    ///
+    /// - Parameter paymentTransId: the transaction the answer named, nil when it named none.
+    /// - Returns: a copy carrying it.
+    func naming(_ paymentTransId: String?) -> PayabliPayInFailure {
+        PayabliPayInFailure(
+            code: code,
+            reason: reason,
+            explanation: explanation,
+            action: action,
+            status: status,
+            detail: detail,
+            httpStatusCode: httpStatusCode,
+            paymentTransId: paymentTransId
+        )
+    }
+}
+
+/// The status the service answers a declined payment or authorization with.
+private let declinedStatus = 402
+
+/// The fields a failed answer names its transaction in, each decoded on its own so a malformed one costs only itself.
 private struct NamedTransaction: Decodable {
     struct Payload: Decodable {
         let paymentTransId: String?
     }
 
+    struct OlderPayload: Decodable {
+        let referenceId: String?
+    }
+
     let data: Payload?
+    let responseData: OlderPayload?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        data = try? c.decodeIfPresent(Payload.self, forKey: .data)
+        responseData = try? c.decodeIfPresent(OlderPayload.self, forKey: .responseData)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case data
+        case responseData
+    }
 }
 
-/// A 409 whose body is not a JSON object, which only the check that refuses a key it has already seen sends.
-private struct IdempotencyCheckRefusal: Error {}
+/// A failure read from an answer's status, because no code in it decided first.
+private struct StatusFailure: Error {
+    let failure: any Error
+    let isConflict: Bool
+    let refusesKey: Bool
+}
 
 /// A money-moving request whose outcome is open, for the facade to report once it knows which key was sent.
 struct PayInOpenOutcome: Error {
-    /// The failure as a caller receives it when nothing else applies.
-    let interruption: PayabliPayInError
+    let interruption: PayabliPayInError.Unsettled
     /// What failed, before it was read as an open outcome.
     let cause: any Error
-    /// The service refused the key because it had already seen it.
-    let refusedKey: Bool
+    /// What the request ends in when its key was new, or nil when the answer did not refuse the key.
+    var onANewKey: (any Error)?
+
+    /// The answer refused the key, so a resent key stays held.
+    var refusedKey: Bool {
+        onANewKey != nil
+    }
 }
 
 private struct TransactionRequestBody: Encodable {
@@ -423,7 +608,6 @@ private struct TransactionRequestBody: Encodable {
     let orderDescription: String?
     let orderId: String?
     let paymentDetails: PayabliPayInPaymentDetails
-    let paymentMethod: PayabliPayInPaymentMethod
     let source: String?
     let subdomain: String?
     let subscriptionId: Int64?
@@ -486,7 +670,7 @@ private struct PayInPaymentFlowFailureEnvelope: Decodable {
             return true
         }
         if let code = code?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty {
-            return !code.hasPrefix("A")
+            return !PaymentAnswerCode.isApproval(code)
         }
         if !(200 ..< 300).contains(httpStatusCode), preferredMessage != nil {
             return true
@@ -495,7 +679,7 @@ private struct PayInPaymentFlowFailureEnvelope: Decodable {
     }
 
     func failure(httpStatusCode: Int) -> PayabliPayInFailure {
-        let failureCode = Self.firstNonEmpty(code, responseData?.resultCode)
+        let failureCode = Self.firstNonEmpty(code, responseCode.map(String.init))
         let failureReason = Self.firstNonEmpty(
             reason,
             responseData?.resultText,
@@ -550,14 +734,12 @@ private struct PayInPaymentFlowFailureEnvelope: Decodable {
 }
 
 private struct PayInPaymentFlowFailureResponseData: Decodable {
-    let resultCode: String?
     let resultText: String?
     let explanation: String?
     let todoAction: String?
     let detail: String?
 
     enum CodingKeys: String, CodingKey {
-        case resultCode
         case resultText
         case explanation
         case todoAction
@@ -566,7 +748,6 @@ private struct PayInPaymentFlowFailureResponseData: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        resultCode = c.decodeLossyStringIfPresent(forKey: .resultCode)
         resultText = try c.decodeIfPresent(String.self, forKey: .resultText)
         explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
         todoAction = try c.decodeIfPresent(String.self, forKey: .todoAction)

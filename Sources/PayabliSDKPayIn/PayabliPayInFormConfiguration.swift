@@ -5,21 +5,18 @@ public enum PayabliPayInField: String, CaseIterable, Identifiable, Sendable {
     case cardholderName
     case cardNumber
     case cardExpiration
-    case cardCvv
-    case cardZip
+    case cardSecurityCode
+    case cardPostalCode
     case accountHolder
     case routingNumber
     case accountNumber
     case accountType
     case accountHolderType
-    case secCode
-    case deviceId
-    case methodDescription
     case firstName
     case lastName
     case customerNumber
     case billingEmail
-    case billingZip
+    case billingPostalCode
     case amount
     case serviceFee
     case surchargeFee
@@ -49,7 +46,7 @@ public enum PayabliPayInCardBrandIconPlacement: Sendable, Equatable {
     case hidden
 }
 
-public enum PayabliPayInErrorMessagePlacement: Sendable, Equatable {
+public enum PayabliPayInFailureMessagePlacement: Sendable, Equatable {
     case top
     case aboveSubmitButton
 }
@@ -57,42 +54,15 @@ public enum PayabliPayInErrorMessagePlacement: Sendable, Equatable {
 public struct PayabliPayInFormatting: Sendable {
     public let insertsCardNumberSpaces: Bool
     public let expirationSeparator: String
-    public let masksAccountNumber: Bool
 
     public init(
         insertsCardNumberSpaces: Bool = true,
-        expirationSeparator: String = "/",
-        masksAccountNumber: Bool = true
+        expirationSeparator: String = "/"
     ) {
         self.insertsCardNumberSpaces = insertsCardNumberSpaces
         self.expirationSeparator = expirationSeparator.isEmpty ? "/" : expirationSeparator
-        self.masksAccountNumber = masksAccountNumber
     }
 }
-
-public struct PayabliPayInHiddenValues: Sendable {
-    public let accountHolderType: PayabliPayInAccountHolderType?
-    public let secCode: PayabliPayInSecCode?
-    public let deviceId: String?
-    public let methodDescription: String?
-    public let customerData: PayabliPayInCustomerData?
-
-    public init(
-        accountHolderType: PayabliPayInAccountHolderType? = nil,
-        secCode: PayabliPayInSecCode? = .web,
-        deviceId: String? = nil,
-        methodDescription: String? = nil,
-        customerData: PayabliPayInCustomerData? = nil
-    ) {
-        self.accountHolderType = accountHolderType
-        self.secCode = secCode
-        self.deviceId = deviceId
-        self.methodDescription = methodDescription
-        self.customerData = customerData
-    }
-}
-
-public typealias PayabliPayInOptions = PayabliPayInTokenStorageOptions
 
 public struct PayabliPayInInputSize: Sendable, Equatable {
     public let width: CGFloat?
@@ -108,115 +78,6 @@ public struct PayabliPayInInputSize: Sendable, Equatable {
         self.height = max(PayabliPayInAccessibility.minimumTouchTarget, height)
         self.horizontalPadding = max(0, horizontalPadding)
     }
-}
-
-public struct PayabliPayInLabels: Sendable {
-    /// The form's heading; nil or blank draws none.
-    public let title: String?
-    public let subtitle: String?
-    /// The submit button's wording; nil or blank reads the operation's own.
-    public let submitButton: String?
-    public let fieldLabels: [PayabliPayInField: String]
-    public let fieldPlaceholders: [PayabliPayInField: String]
-    /// The label on the summary's Total row; nil or blank reads "Total".
-    public let total: String?
-
-    public init(
-        title: String? = nil,
-        subtitle: String? = nil,
-        submitButton: String? = nil,
-        fieldLabels: [PayabliPayInField: String] = Self.defaultFieldLabels,
-        fieldPlaceholders: [PayabliPayInField: String] = [:],
-        total: String? = nil
-    ) {
-        self.title = title
-        self.subtitle = subtitle
-        self.submitButton = submitButton
-        self.fieldLabels = fieldLabels
-        self.fieldPlaceholders = fieldPlaceholders
-        self.total = total
-    }
-
-    /// The host's label for `field`, or the default when the host's is absent or blank.
-    ///
-    /// - Parameter field: the field whose label the form draws.
-    /// - Returns: the label to draw: the host's, the default's, or the field's own name.
-    public func label(for field: PayabliPayInField) -> String {
-        Self.nonBlank(fieldLabels[field])
-            ?? Self.defaultFieldLabels[field]
-            ?? field.rawValue
-    }
-
-    /// The heading to draw as given, or nil when the host's is absent or blank.
-    var drawnTitle: String? {
-        Self.nonBlank(title)
-    }
-
-    /// The line under the heading as given, or nil when the host's is absent or blank.
-    var drawnSubtitle: String? {
-        Self.nonBlank(subtitle)
-    }
-
-    /// The host's button wording as given, or nil when it is absent or blank.
-    var hostSubmitButton: String? {
-        Self.nonBlank(submitButton)
-    }
-
-    /// Blank when every scalar is a space, line or paragraph separator, or a control in U+0009–U+000D or
-    /// U+001C–U+001F.
-    ///
-    /// - Parameter text: the label or heading to test.
-    /// - Returns: whether the text is blank.
-    static func isBlank(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy { scalar in
-            switch scalar.properties.generalCategory {
-            case .spaceSeparator, .lineSeparator, .paragraphSeparator:
-                return true
-            default:
-                return (0x09 ... 0x0D).contains(scalar.value) || (0x1C ... 0x1F).contains(scalar.value)
-            }
-        }
-    }
-
-    /// The text as given, or nil when it is absent or blank.
-    ///
-    /// - Parameter text: the host's string.
-    /// - Returns: the text, or nil when there is none to draw.
-    static func nonBlank(_ text: String?) -> String? {
-        text.flatMap { isBlank($0) ? nil : $0 }
-    }
-
-    /// The host's placeholder for `field` as given, or nil when it is absent or blank.
-    ///
-    /// - Parameter field: the field whose placeholder the form draws.
-    /// - Returns: the placeholder, or nil for none.
-    public func placeholder(for field: PayabliPayInField) -> String? {
-        Self.nonBlank(fieldPlaceholders[field])
-    }
-
-    public static let defaultFieldLabels: [PayabliPayInField: String] = [
-        .cardholderName: "Name on card",
-        .cardNumber: "Card number",
-        .cardExpiration: "Expiration",
-        .cardCvv: "CVV",
-        .cardZip: "Postal code",
-        .accountHolder: "Account holder",
-        .routingNumber: "Routing number",
-        .accountNumber: "Account number",
-        .accountType: "Account type",
-        .accountHolderType: "Holder type",
-        .secCode: "SEC code",
-        .deviceId: "Device",
-        .methodDescription: "Description",
-        .firstName: "First name",
-        .lastName: "Last name",
-        .customerNumber: "Customer number",
-        .billingEmail: "Billing email",
-        .billingZip: "Billing postal code",
-        .amount: "Amount",
-        .serviceFee: "Fee",
-        .surchargeFee: "Surcharge"
-    ]
 }
 
 public struct PayabliPayInFieldSection: Identifiable, Sendable {
@@ -240,7 +101,7 @@ public struct PayabliPayInFieldSection: Identifiable, Sendable {
         style: PayabliPayInSectionStyle = .inputs
     ) {
         self.id = id?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
-            ?? PayabliPayInLabels.nonBlank(title)?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
+            ?? PayabliPayInFormLabels.nonBlank(title)?.payabliCaptureTrimmed.payabliCaptureNilIfEmpty
             ?? fields.map(\.rawValue).joined(separator: "-")
         self.title = title
         self.titleStyle = titleStyle
@@ -254,7 +115,7 @@ public struct PayabliPayInFieldSection: Identifiable, Sendable {
     /// The heading drawn over the section: the host's title as given unless blank, else "Payment" on a summary.
     /// An inputs section without one has no heading.
     var heading: String? {
-        PayabliPayInLabels.nonBlank(title) ?? (style == .summary ? "Payment" : nil)
+        PayabliPayInFormLabels.nonBlank(title) ?? (style == .summary ? "Payment" : nil)
     }
 
     func replacingFields(_ fields: [PayabliPayInField]) -> PayabliPayInFieldSection {
@@ -328,21 +189,22 @@ public struct PayabliPayInFormConfiguration: Sendable {
     public let defaultMethod: PayabliPayInMethodType
     public let cardFieldOrder: [PayabliPayInField]
     public let bankFieldOrder: [PayabliPayInField]
-    public let hiddenValues: PayabliPayInHiddenValues
-    public let options: PayabliPayInOptions
-    public let labels: PayabliPayInLabels
     public let labelLayout: PayabliPayInLabelLayout
     public let showsFieldLabels: Bool
     public let hiddenFieldLabels: Set<PayabliPayInField>
     public let formatting: PayabliPayInFormatting
     public let inputSizing: PayabliPayInInputSizing
     public let cardBrandIconPlacement: PayabliPayInCardBrandIconPlacement
-    public let errorMessagePlacement: PayabliPayInErrorMessagePlacement
+    public let failureMessagePlacement: PayabliPayInFailureMessagePlacement
     public let requiredFields: Set<PayabliPayInField>
     public let cardSections: [PayabliPayInFieldSection]
     public let bankSections: [PayabliPayInFieldSection]
     public let paymentSummary: PayabliPayInPaymentSummaryConfiguration
-    public let showsBaseAmount: Bool
+    /// Whether the form draws its failure message; the marks a failure puts on fields stay whatever
+    /// this holds.
+    public let showsFailureMessage: Bool
+    /// The holder type sent for a bank account when the form doesn't show the field.
+    public let accountHolderType: PayabliPayInAccountHolderType?
 
     public init(
         allowedMethods: [PayabliPayInMethodType] = [.card, .bankAccount],
@@ -351,24 +213,21 @@ public struct PayabliPayInFormConfiguration: Sendable {
         bankFieldOrder: [PayabliPayInField] = Self.defaultBankFieldOrder,
         cardSections: [PayabliPayInFieldSection]? = nil,
         bankSections: [PayabliPayInFieldSection]? = nil,
-        hiddenValues: PayabliPayInHiddenValues = PayabliPayInHiddenValues(),
-        options: PayabliPayInOptions = PayabliPayInOptions(),
-        labels: PayabliPayInLabels = PayabliPayInLabels(),
         labelLayout: PayabliPayInLabelLayout = .external,
         showsFieldLabels: Bool? = nil,
         hiddenFieldLabels: Set<PayabliPayInField> = [],
         formatting: PayabliPayInFormatting = PayabliPayInFormatting(),
         inputSizing: PayabliPayInInputSizing = PayabliPayInInputSizing(),
         cardBrandIconPlacement: PayabliPayInCardBrandIconPlacement = .trailing,
-        errorMessagePlacement: PayabliPayInErrorMessagePlacement = .aboveSubmitButton,
+        failureMessagePlacement: PayabliPayInFailureMessagePlacement = .aboveSubmitButton,
         requiredFields: Set<PayabliPayInField> = [],
         paymentSummary: PayabliPayInPaymentSummaryConfiguration = PayabliPayInPaymentSummaryConfiguration(),
-        showsBaseAmount: Bool = true
+        showsFailureMessage: Bool = true,
+        accountHolderType: PayabliPayInAccountHolderType? = nil
     ) {
         let methods = allowedMethods.isEmpty ? [defaultMethod] : allowedMethods
-        let visibleRequiredFields = Self.visibleRequiredFields(from: requiredFields)
-        let requiredCardFields = Self.requiredCardFields + Self.cardRequiredFields(from: visibleRequiredFields)
-        let requiredBankFields = Self.requiredBankFields + Self.bankRequiredFields(from: visibleRequiredFields)
+        let requiredCardFields = Self.requiredCardFields + Self.cardRequiredFields(from: requiredFields)
+        let requiredBankFields = Self.requiredBankFields + Self.bankRequiredFields(from: requiredFields)
         let normalizedCardSections = Self.normalizedSections(
             cardSections,
             defaultSections: Self.defaultCardSections(cardFieldOrder: cardFieldOrder),
@@ -379,8 +238,7 @@ public struct PayabliPayInFormConfiguration: Sendable {
             bankSections,
             defaultSections: Self.defaultBankSections(bankFieldOrder: bankFieldOrder),
             required: requiredBankFields,
-            appendedFields: Self.paymentDetailFields,
-            hiddenFields: [.secCode]
+            appendedFields: Self.paymentDetailFields
         )
         self.allowedMethods = methods
         self.defaultMethod = methods.contains(defaultMethod) ? defaultMethod : methods[0]
@@ -388,27 +246,25 @@ public struct PayabliPayInFormConfiguration: Sendable {
         self.bankFieldOrder = normalizedBankSections.flatMap(\.fields)
         self.cardSections = normalizedCardSections
         self.bankSections = normalizedBankSections
-        self.hiddenValues = hiddenValues
-        self.options = options
-        self.labels = labels
         self.labelLayout = labelLayout
         self.showsFieldLabels = showsFieldLabels ?? (labelLayout == .external)
         self.hiddenFieldLabels = hiddenFieldLabels
         self.formatting = formatting
         self.inputSizing = inputSizing
         self.cardBrandIconPlacement = cardBrandIconPlacement
-        self.errorMessagePlacement = errorMessagePlacement
-        self.requiredFields = visibleRequiredFields.union(Self.requiredPaymentFields)
+        self.failureMessagePlacement = failureMessagePlacement
+        self.requiredFields = requiredFields.union(Self.requiredPaymentFields)
         self.paymentSummary = paymentSummary
-        self.showsBaseAmount = showsBaseAmount
+        self.showsFailureMessage = showsFailureMessage
+        self.accountHolderType = accountHolderType
     }
 
     public static let defaultCardFieldOrder: [PayabliPayInField] = [
         .cardholderName,
         .cardNumber,
         .cardExpiration,
-        .cardCvv,
-        .cardZip
+        .cardSecurityCode,
+        .cardPostalCode
     ]
 
     public static let defaultBankFieldOrder: [PayabliPayInField] = [
@@ -423,8 +279,8 @@ public struct PayabliPayInFormConfiguration: Sendable {
         .cardNumber,
         .cardExpiration,
         .cardholderName,
-        .cardCvv,
-        .cardZip,
+        .cardSecurityCode,
+        .cardPostalCode,
         .amount
     ]
 
@@ -452,7 +308,7 @@ public struct PayabliPayInFormConfiguration: Sendable {
         bankFieldOrder: [PayabliPayInField]
     ) -> [PayabliPayInFieldSection] {
         [
-            PayabliPayInFieldSection(fields: visibleBankFields(from: bankFieldOrder)),
+            PayabliPayInFieldSection(fields: bankFieldOrder),
             PayabliPayInFieldSection(fields: paymentDetailFields, style: .summary)
         ]
     }
@@ -461,15 +317,14 @@ public struct PayabliPayInFormConfiguration: Sendable {
         _ sections: [PayabliPayInFieldSection]?,
         defaultSections: [PayabliPayInFieldSection],
         required: [PayabliPayInField],
-        appendedFields: [PayabliPayInField],
-        hiddenFields: Set<PayabliPayInField> = []
+        appendedFields: [PayabliPayInField]
     ) -> [PayabliPayInFieldSection] {
         let sourceSections = sections?.isEmpty == false ? sections ?? [] : defaultSections
         var seenFields = Set<PayabliPayInField>()
         // A summary draws amounts only, so a field the payer fills in that a host listed there is moved to an
-        // inputs section, as a money field listed among the inputs is drawn in the summary.
+        // inputs section, as a money field listed among the inputs is moved to the summary.
         var displaced: [PayabliPayInField] = []
-        // With a summary, every money field is its row: none stays among the inputs, so the summary's own
+        // With a summary, every money field belongs to it: none stays among the inputs, so the summary's own
         // listing and then the standard order decide where each row goes.
         let hasSummary = sourceSections.contains { $0.style == .summary }
         // Only the last summary is drawn, so an earlier one claims no row.
@@ -479,7 +334,6 @@ public struct PayabliPayInFormConfiguration: Sendable {
                 if section.style == .summary, index != drawnSummary, paymentDetailFields.contains(field) {
                     return false
                 }
-                guard !hiddenFields.contains(field) else { return false }
                 if section.style == .summary, !paymentDetailFields.contains(field) {
                     displaced.append(field)
                     return false
@@ -499,7 +353,7 @@ public struct PayabliPayInFormConfiguration: Sendable {
             seenFields.insert(field)
         }
 
-        for field in required + appendedFields where !hiddenFields.contains(field) && !seenFields.contains(field) {
+        for field in required + appendedFields where !seenFields.contains(field) {
             append(field, to: &output)
             seenFields.insert(field)
         }
@@ -561,18 +415,6 @@ public struct PayabliPayInFormConfiguration: Sendable {
         sections[targetIndex] = section.replacingFields(section.fields + [field])
     }
 
-    private static func visibleBankFields(
-        from fields: [PayabliPayInField]
-    ) -> [PayabliPayInField] {
-        fields.filter { $0 != .secCode }
-    }
-
-    private static func visibleRequiredFields(
-        from fields: Set<PayabliPayInField>
-    ) -> Set<PayabliPayInField> {
-        fields.subtracting([.secCode])
-    }
-
     private static func cardRequiredFields(
         from fields: Set<PayabliPayInField>
     ) -> [PayabliPayInField] {
@@ -583,40 +425,27 @@ public struct PayabliPayInFormConfiguration: Sendable {
     private static func bankRequiredFields(
         from fields: Set<PayabliPayInField>
     ) -> [PayabliPayInField] {
-        let supported = Set(defaultBankFieldOrder + [.deviceId] + customerFields + paymentDetailFields)
+        let supported = Set(defaultBankFieldOrder + customerFields + paymentDetailFields)
         return PayabliPayInField.allCases.filter { fields.contains($0) && supported.contains($0) }
     }
 
     private static let customerFields: [PayabliPayInField] = [
-        .methodDescription,
         .firstName,
         .lastName,
         .customerNumber,
         .billingEmail,
-        .billingZip
+        .billingPostalCode
     ]
+}
 
-    func replacingLabels(_ labels: PayabliPayInLabels) -> PayabliPayInFormConfiguration {
-        PayabliPayInFormConfiguration(
-            allowedMethods: allowedMethods,
-            defaultMethod: defaultMethod,
-            cardFieldOrder: cardFieldOrder,
-            bankFieldOrder: bankFieldOrder,
-            cardSections: cardSections,
-            bankSections: bankSections,
-            hiddenValues: hiddenValues,
-            options: options,
-            labels: labels,
-            labelLayout: labelLayout,
-            showsFieldLabels: showsFieldLabels,
-            hiddenFieldLabels: hiddenFieldLabels,
-            formatting: formatting,
-            inputSizing: inputSizing,
-            cardBrandIconPlacement: cardBrandIconPlacement,
-            errorMessagePlacement: errorMessagePlacement,
-            requiredFields: requiredFields,
-            paymentSummary: paymentSummary,
-            showsBaseAmount: showsBaseAmount
-        )
+extension PayabliPayInField {
+    /// The field's name in a report: its case name in snake_case.
+    var telemetryName: String {
+        rawValue.reduce(into: "") { name, character in
+            if character.isUppercase {
+                name += "_"
+            }
+            name += character.lowercased()
+        }
     }
 }

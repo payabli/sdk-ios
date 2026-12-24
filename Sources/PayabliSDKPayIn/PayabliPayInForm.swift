@@ -1,43 +1,128 @@
 import Foundation
+import PayabliSDKCore
 import SwiftUI
 import UIKit
 
+/// The outcome of one submission the form sent.
+public enum PayabliPayInFormSuccess {
+    /// The transaction the operation completed.
+    case payment(PayabliPayInResult)
+    /// The payment method the operation stored.
+    case method(PayabliPayInStoredMethod)
+
+    init(_ result: PayabliPayInResult) {
+        if let storedMethod = result.storedPaymentMethod, result.kind == .storedPaymentMethod {
+            self = .method(storedMethod)
+        } else {
+            self = .payment(result)
+        }
+    }
+}
+
 // swiftlint:disable file_length
 // swiftlint:disable:next type_body_length
-public struct PayabliPayInView: View {
+public struct PayabliPayInForm: View {
     @StateObject var viewModel: PayabliPayInViewModel
-    @State var isExpirationPickerPresented = false
     @FocusState var focusedField: PayabliPayInField?
-    @AccessibilityFocusState var isErrorAccessibilityFocused: Bool
+    @AccessibilityFocusState var isFailureMessageAccessibilityFocused: Bool
     @Environment(\.payabliPayInStyle) var environmentStyle
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    @Environment(\.payInSheetClosing) var sheetClosing
 
-    let component: PayabliPayIn
+    let payIn: PayabliPayIn
+    let operation: PayabliPayInOperation
     let configuration: PayabliPayInFormConfiguration
-    let explicitStyle: PayabliPayInStyle?
-    let onCompleted: (PayabliPayInResult) -> Void
-    let onError: (Error) -> Void
+    let labels: PayabliPayInFormLabels
+    let explicitStyle: PayabliPayInFormStyle?
+    let onCompleted: (PayabliPayInFormSuccess) -> Void
+    let onFailed: (any PayabliError) -> Void
+    let onMethodChanged: (PayabliPayInMethodType) -> Void
 
+    /// Creates the form, bound to one operation of a component.
+    ///
+    /// A success empties every value the payer typed and puts the account type and holder type picks back to checking
+    /// and personal; a form drawn on the component afterwards opens the same way. A submission that fails after it was
+    /// sent empties only the card and bank numbers.
+    ///
+    /// One form draws a component at a time and keeps it until it leaves the screen, after a success too. A form that
+    /// appears while another draws the same component draws and sends nothing while it is in the host's UI, covered by
+    /// another screen or not; a debug build stops there, and a release build lays it out for one frame first. A form
+    /// the host removes and shows again is a new form. A form that replaces another on the same component in one
+    /// SwiftUI update, by a new `id` or an `if`/`else`, takes the component from it, unless the update is animated: the
+    /// old form is then on screen until its transition ends. A form in `payabliPayInSheet` leaves as the sheet starts
+    /// closing.
+    ///
+    /// - Parameters:
+    ///   - payIn: the component the form submits through.
+    ///   - operation: the one operation the form submits.
+    ///   - configuration: the fields the form draws and how they behave.
+    ///   - labels: the wording the form draws; what is absent or blank falls back to the SDK's own.
+    ///   - style: the colors, fonts and spacing the form draws with, nil to read the environment's.
+    ///   - onCompleted: called once with the outcome of the submission: `.method` for a stored payment
+    ///     method, `.payment` for a transaction.
+    ///   - onFailed: called with the failure the flow threw, unchanged, when a submission the form
+    ///     sent did not complete.
+    ///   - onMethodChanged: called when the drawn method changes: the payer's choice, or the
+    ///     configuration withdrawing the method the payer had chosen. Not called for the method the
+    ///     form opens with.
     @MainActor
     public init(
-        component: PayabliPayIn,
-        configuration: PayabliPayInFormConfiguration = PayabliPayInFormConfiguration(),
-        style: PayabliPayInStyle? = nil,
-        onCompleted: @escaping (PayabliPayInResult) -> Void,
-        onError: @escaping (Error) -> Void = { _ in }
+        payIn: PayabliPayIn,
+        operation: PayabliPayInOperation,
+        configuration: PayabliPayInFormConfiguration,
+        labels: PayabliPayInFormLabels = PayabliPayInFormLabels(),
+        style: PayabliPayInFormStyle? = nil,
+        onCompleted: @escaping (PayabliPayInFormSuccess) -> Void,
+        onFailed: @escaping (any PayabliError) -> Void,
+        onMethodChanged: @escaping (PayabliPayInMethodType) -> Void
     ) {
-        self.component = component
+        self.payIn = payIn
+        self.operation = operation
         self.configuration = configuration
+        self.labels = labels
         self.explicitStyle = style
         self.onCompleted = onCompleted
-        self.onError = onError
+        self.onFailed = onFailed
+        self.onMethodChanged = onMethodChanged
         _viewModel = StateObject(wrappedValue: PayabliPayInViewModel(
-            component: component,
-            configuration: configuration
+            component: payIn,
+            operation: operation,
+            configuration: configuration,
+            labels: labels
         ))
     }
 
-    var resolvedStyle: PayabliPayInStyle {
+    /// Creates the form, bound to state already built, taking the component, configuration and
+    /// wording that state holds.
+    ///
+    /// - Parameters:
+    ///   - viewModel: the form's state: the values it draws and submits.
+    ///   - operation: the operation the form is handed, nil for the one the state holds.
+    ///   - style: the colors, fonts and spacing the form draws with, nil to read the environment's.
+    ///   - onCompleted: called once with the outcome of the submission: `.method` or `.payment`.
+    ///   - onFailed: called with the failure the flow threw, unchanged, when a submission did not complete.
+    ///   - onMethodChanged: called when the drawn method changes, not for the one the form opens with.
+    @MainActor
+    init(
+        viewModel: PayabliPayInViewModel,
+        operation: PayabliPayInOperation? = nil,
+        style: PayabliPayInFormStyle? = nil,
+        onCompleted: @escaping (PayabliPayInFormSuccess) -> Void,
+        onFailed: @escaping (any PayabliError) -> Void,
+        onMethodChanged: @escaping (PayabliPayInMethodType) -> Void
+    ) {
+        self.payIn = viewModel.component
+        self.operation = operation ?? viewModel.operation
+        self.configuration = viewModel.configuration
+        self.labels = viewModel.labels
+        self.explicitStyle = style
+        self.onCompleted = onCompleted
+        self.onFailed = onFailed
+        self.onMethodChanged = onMethodChanged
+        _viewModel = StateObject(wrappedValue: viewModel)
+    }
+
+    var resolvedStyle: PayabliPayInFormStyle {
         explicitStyle ?? environmentStyle
     }
 
@@ -45,8 +130,8 @@ public struct PayabliPayInView: View {
         VStack(alignment: .leading, spacing: resolvedStyle.layout.contentSpacing) {
             header
 
-            if configuration.errorMessagePlacement == .top {
-                errorMessageView
+            if configuration.failureMessagePlacement == .top {
+                failureMessageView
             }
 
             if viewModel.availableMethods.count > 1 {
@@ -63,8 +148,8 @@ public struct PayabliPayInView: View {
                 }
             }
 
-            if configuration.errorMessagePlacement == .aboveSubmitButton {
-                errorMessageView
+            if configuration.failureMessagePlacement == .aboveSubmitButton {
+                failureMessageView
             }
 
             submitButton
@@ -73,31 +158,57 @@ public struct PayabliPayInView: View {
             transaction.animation = nil
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Drawn as nothing while skipped, keeping its identity so it still appears and leaves.
+        .frame(height: viewModel.isInert ? 0 : nil)
+        .clipped()
+        .opacity(viewModel.isInert ? 0 : 1)
+        .accessibilityHidden(viewModel.isInert)
         .privacySensitive()
         // Read-only while a submission is in flight: a refusal applies to the state that was
-        // submitted, and an edit after the request left would mark a value it never saw.
-        .disabled(viewModel.isSubmitting)
-        .sheet(isPresented: $isExpirationPickerPresented) {
+        // submitted, and an edit after the request left would mark a value it never saw. A closing sheet takes no input.
+        .disabled(viewModel.isSubmitting || viewModel.isInert || viewModel.isClosed)
+        .sheet(isPresented: $viewModel.isExpirationPickerPresented) {
             expirationWheelSheet
         }
         .onAppear {
-            syncViewModelConfiguration()
+            syncViewModel()
             viewModel.normalizeSelectedMethodForAvailableMethods()
+            viewModel.appeared()
+            let model = viewModel
+            sheetClosing?.whenClosing { [weak model] in
+                model?.closing()
+            }
         }
-        .onChange(of: PayInPaymentFlowConfigurationChange(configuration)) { change in
-            viewModel.update(component: component, configuration: change.configuration)
+        .onDisappear {
+            viewModel.disappeared()
+        }
+        .onChange(of: viewModel.isInert) { _ in
+            tellMethodIfMoved()
+        }
+        .onChange(of: viewModel.isUndecided) { _ in
+            tellMethodIfMoved()
+        }
+        .onChange(of: PayInFormInputs(
+            component: payIn,
+            operation: operation,
+            configuration: configuration,
+            labels: labels
+        )) { inputs in
+            viewModel.update(
+                component: inputs.component,
+                operation: inputs.operation,
+                configuration: inputs.configuration,
+                labels: inputs.labels
+            )
         }
         .onChange(of: viewModel.availableMethods) { _ in
             viewModel.normalizeSelectedMethodForAvailableMethods()
         }
-        .onReceive(component.$operation) { _ in
-            syncViewModelConfiguration()
+        .onChange(of: viewModel.selectedMethod) { _ in
+            tellMethodIfMoved()
         }
-        .onReceive(component.$requestConfiguration) { _ in
-            syncViewModelConfiguration()
-        }
-        .onChange(of: viewModel.errorMessage) { message in
-            announceErrorMessage(message)
+        .onChange(of: viewModel.failureMessage) { message in
+            announceFailureMessage(message)
         }
         .onChange(of: viewModel.rejectedFields) { [marked = viewModel.rejectedFields] rejected in
             announceRejectedFields(rejected.subtracting(marked))
@@ -111,17 +222,17 @@ public struct PayabliPayInView: View {
     }
 
     @ViewBuilder
-    var errorMessageView: some View {
-        if let errorMessage = viewModel.errorMessage {
-            errorText(errorMessage)
-                .accessibilityFocused($isErrorAccessibilityFocused)
+    var failureMessageView: some View {
+        if let failureMessage = viewModel.failureMessage {
+            errorText(failureMessage)
+                .accessibilityFocused($isFailureMessageAccessibilityFocused)
         }
     }
 
     @ViewBuilder
     var header: some View {
-        let title = configuration.labels.drawnTitle
-        let subtitle = configuration.labels.drawnSubtitle
+        let title = labels.drawnTitle
+        let subtitle = labels.drawnSubtitle
 
         if title != nil || subtitle != nil {
             VStack(alignment: .leading, spacing: resolvedStyle.layout.headerSpacing) {
@@ -163,24 +274,15 @@ public struct PayabliPayInView: View {
         case .bankAccount:
             configuration.bankSections
         }
-        let charges = viewModel.component.operation != .storePaymentMethod
         return PayInSummaryPlacement.place(
             sections,
-            paymentDetails: charges ? component.requestConfiguration?.paymentDetails : nil,
-            showsBaseAmount: configuration.showsBaseAmount
+            paymentDetails: viewModel.operation.requestConfiguration?.paymentDetails
         )
     }
 
     var submitButton: some View {
         Button {
-            Task {
-                do {
-                    let result = try await viewModel.submit()
-                    onCompleted(result)
-                } catch {
-                    onError(error)
-                }
-            }
+            submitForOutcome()
         } label: {
             HStack(spacing: 8) {
                 if viewModel.isSubmitting {
@@ -212,6 +314,38 @@ public struct PayabliPayInView: View {
         .disabled(!viewModel.canSubmit || viewModel.isSubmitting)
         .accessibilityLabel(submitButtonText)
         .accessibilityHint(submitAccessibilityHint)
+    }
+
+    /// Sends the filled form through its operation and reports the outcome to the host.
+    @MainActor
+    func submitForOutcome() {
+        // The tap sends the operation the form holds now, whatever the last change check concluded.
+        syncViewModel()
+        // After the sync, which can hand the form a flow another form draws.
+        guard viewModel.readyToSubmit() else { return }
+        Task {
+            // Again as the task starts: the form may have left, or been skipped, since the tap.
+            guard viewModel.readyToSubmit() else { return }
+            do {
+                let result = try await viewModel.submit()
+                onCompleted(PayabliPayInFormSuccess(result))
+            } catch let error as any PayabliError {
+                onFailed(error)
+            } catch {
+                onFailed(Self.reportedUnexpectedFailure(error))
+            }
+        }
+    }
+
+    /// The failure reported for an error the SDK does not name: the catalog's reason, the failing
+    /// type's name, its message never.
+    static func reportedUnexpectedFailure(_ error: any Error) -> PayabliGenericError {
+        PayabliGenericError(
+            type: .unknown,
+            reason: PayabliErrorType.unknown.message,
+            detail: nil,
+            underlying: RedactedCause(error)
+        )
     }
 
     func fieldSection(_ section: PayabliPayInFieldSection) -> some View {
@@ -264,11 +398,11 @@ public struct PayabliPayInView: View {
     @ViewBuilder
     func fieldView(_ field: PayabliPayInField) -> some View {
         switch field {
-        case .cardholderName, .cardNumber, .cardExpiration, .cardCvv, .cardZip:
+        case .cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode:
             cardFieldView(field)
-        case .accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType, .secCode, .deviceId:
+        case .accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType:
             achFieldView(field)
-        case .methodDescription, .firstName, .lastName, .customerNumber, .billingEmail, .billingZip:
+        case .firstName, .lastName, .customerNumber, .billingEmail, .billingPostalCode:
             customerFieldView(field)
         case .amount, .serviceFee, .surchargeFee:
             EmptyView()
@@ -290,13 +424,13 @@ public struct PayabliPayInView: View {
             cardNumberField()
         case .cardExpiration:
             expirationPickerField()
-        case .cardCvv:
-            secureField(
+        case .cardSecurityCode:
+            textField(
                 field,
                 text: cardCvvBinding,
                 sanitize: viewModel.limitCardCvv
             )
-        case .cardZip:
+        case .cardPostalCode:
             textField(
                 field,
                 text: cardZipBinding,
@@ -321,19 +455,11 @@ public struct PayabliPayInView: View {
         case .routingNumber:
             textField(field, text: achRoutingBinding, sanitize: viewModel.limitRoutingNumber)
         case .accountNumber:
-            if configuration.formatting.masksAccountNumber {
-                secureField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
-            } else {
-                textField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
-            }
+            textField(field, text: achAccountBinding, sanitize: viewModel.limitAccountNumber)
         case .accountType:
             pickerField(field, selection: $viewModel.accountType, values: PayabliPayInAccountType.allCases)
         case .accountHolderType:
             pickerField(field, selection: $viewModel.accountHolderType, values: PayabliPayInAccountHolderType.allCases)
-        case .secCode:
-            pickerField(field, selection: $viewModel.secCode, values: PayabliPayInSecCode.allCases)
-        case .deviceId:
-            textField(field, text: $viewModel.deviceId)
         default:
             EmptyView()
         }
@@ -342,8 +468,6 @@ public struct PayabliPayInView: View {
     @ViewBuilder
     func customerFieldView(_ field: PayabliPayInField) -> some View {
         switch field {
-        case .methodDescription:
-            textField(field, text: $viewModel.methodDescription, autocapitalization: .sentences)
         case .firstName:
             textField(
                 field,
@@ -362,7 +486,7 @@ public struct PayabliPayInView: View {
             textField(field, text: $viewModel.customerNumber)
         case .billingEmail:
             textField(field, text: $viewModel.billingEmail, textContentType: .emailAddress)
-        case .billingZip:
+        case .billingPostalCode:
             textField(
                 field,
                 text: billingZipBinding,
@@ -375,7 +499,7 @@ public struct PayabliPayInView: View {
 
     func summarySection(_ drawn: PayInDrawnSection) -> some View {
         let summary = configuration.paymentSummary
-        let currency = component.requestConfiguration?.paymentDetails.currency
+        let currency = viewModel.operation.requestConfiguration?.paymentDetails.currency
 
         return VStack(alignment: .leading, spacing: drawn.title == nil ? 0 : resolvedStyle.layout.sectionTitleSpacing) {
             if let title = drawn.title {
@@ -391,7 +515,7 @@ public struct PayabliPayInView: View {
             VStack(alignment: .leading, spacing: summary.rowSpacing) {
                 ForEach(drawn.rows, id: \.field) { row in
                     summaryRow(
-                        label: PayabliPayInSummaryRows.labelText(for: row.field, labels: configuration.labels),
+                        label: PayabliPayInSummaryRows.labelText(for: row.field, labels: labels),
                         value: PayabliPayInSummaryRows.formattedAmount(row.amount, currency: currency),
                         identifier: fieldIdentifier(row.field)
                     )
@@ -399,7 +523,7 @@ public struct PayabliPayInView: View {
 
                 if let total = drawn.total {
                     summaryRow(
-                        label: PayabliPayInSummaryRows.totalLabelText(labels: configuration.labels),
+                        label: PayabliPayInSummaryRows.totalLabelText(labels: labels),
                         value: PayabliPayInSummaryRows.formattedAmount(total, currency: currency),
                         identifier: PayabliPayInAccessibility.totalIdentifier
                     )
@@ -437,7 +561,7 @@ public struct PayabliPayInView: View {
         autocapitalization: UITextAutocapitalizationType = .none,
         sanitize: @escaping (String) -> String = { $0 }
     ) -> some View {
-        let label = configuration.labels.label(for: field)
+        let label = labels.label(for: field)
         let inputSize = configuration.inputSizing.size(for: field)
 
         return fieldRow(field) {
@@ -449,47 +573,10 @@ public struct PayabliPayInView: View {
                 keyboardType: field.keyboardType,
                 textContentType: textContentType,
                 autocapitalization: autocapitalization,
-                isSecure: false,
                 font: inputUIKitFont,
                 textColor: inputUIKitTextColor,
                 placeholderColor: inputUIKitPlaceholderColor,
                 accessibilityLabel: label,
-                protectsTextContent: true,
-                sanitize: sanitize
-            )
-            .padding(.horizontal, inputSize.horizontalPadding)
-            .frame(width: inputSize.width)
-            .frame(minHeight: inputSize.height)
-            .frame(maxWidth: inputSize.width == nil ? .infinity : nil)
-            .background(fieldBackground(field))
-            .overlay(fieldBorder(field))
-            .clipShape(inputShape)
-            .privacySensitive()
-        }
-    }
-
-    func secureField(
-        _ field: PayabliPayInField,
-        text: Binding<String>,
-        sanitize: @escaping (String) -> String = { $0 }
-    ) -> some View {
-        let label = configuration.labels.label(for: field)
-        let inputSize = configuration.inputSizing.size(for: field)
-
-        return fieldRow(field) {
-            PayabliPayInUIKitTextField(
-                text: text,
-                placeholder: placeholder(for: field),
-                field: field,
-                focusedField: focusedFieldBinding,
-                keyboardType: field.keyboardType,
-                autocapitalization: .none,
-                isSecure: true,
-                font: inputUIKitFont,
-                textColor: inputUIKitTextColor,
-                placeholderColor: inputUIKitPlaceholderColor,
-                accessibilityLabel: label,
-                protectsTextContent: true,
                 sanitize: sanitize
             )
             .padding(.horizontal, inputSize.horizontalPadding)
@@ -505,7 +592,7 @@ public struct PayabliPayInView: View {
 
     func cardNumberField() -> some View {
         let field = PayabliPayInField.cardNumber
-        let label = configuration.labels.label(for: field)
+        let label = labels.label(for: field)
         let inputSize = configuration.inputSizing.size(for: field)
         let text = Binding(
             get: { viewModel.cardNumber },
@@ -530,7 +617,6 @@ public struct PayabliPayInView: View {
                     keyboardType: field.keyboardType,
                     textContentType: .creditCardNumber,
                     autocapitalization: .none,
-                    isSecure: false,
                     font: inputUIKitFont,
                     textColor: cardNumberUIKitTextColor,
                     placeholderColor: inputUIKitPlaceholderColor,
@@ -539,7 +625,6 @@ public struct PayabliPayInView: View {
                         brand: viewModel.detectedCardBrand,
                         validationMessage: viewModel.cardNumberValidationMessage
                     ),
-                    protectsTextContent: true,
                     sanitize: viewModel.formatCardNumber
                 )
                 .frame(maxWidth: .infinity, minHeight: inputSize.height, alignment: .leading)
@@ -561,7 +646,7 @@ public struct PayabliPayInView: View {
 
     func expirationPickerField() -> some View {
         let field = PayabliPayInField.cardExpiration
-        let label = configuration.labels.label(for: field)
+        let label = labels.label(for: field)
         let placeholder = placeholder(for: field, defaultText: "MM/YY")
         let inputSize = configuration.inputSizing.size(for: field)
 
@@ -569,7 +654,7 @@ public struct PayabliPayInView: View {
             Button {
                 focusedField = nil
                 viewModel.ensureExpirationSelection()
-                isExpirationPickerPresented = true
+                viewModel.isExpirationPickerPresented = true
             } label: {
                 HStack(spacing: 10) {
                     Text(viewModel.hasSelectedExpiration ? viewModel.expirationDisplayText : placeholder)
@@ -603,12 +688,12 @@ public struct PayabliPayInView: View {
     var expirationWheelSheet: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(configuration.labels.label(for: .cardExpiration))
+                Text(labels.label(for: .cardExpiration))
                     .font(.headline)
                     .foregroundStyle(.primary)
                 Spacer()
                 Button("Done") {
-                    isExpirationPickerPresented = false
+                    viewModel.isExpirationPickerPresented = false
                 }
                 .font(.body.weight(.semibold))
                 .accessibilityIdentifier(PayabliPayInAccessibility.expirationDoneIdentifier)
@@ -659,7 +744,7 @@ public struct PayabliPayInView: View {
         selection: Binding<Value>,
         values: [Value]
     ) -> some View where Value: RawRepresentable & Identifiable & Hashable, Value.RawValue == String {
-        let label = configuration.labels.label(for: field)
+        let label = labels.label(for: field)
         let inputSize = configuration.inputSizing.size(for: field)
 
         return fieldRow(field) {
@@ -711,7 +796,7 @@ public struct PayabliPayInView: View {
 
         return VStack(alignment: .leading, spacing: resolvedStyle.layout.labelSpacing) {
             if showsExternalLabel(for: field) {
-                Text(configuration.labels.label(for: field))
+                Text(labels.label(for: field))
                     .font(resolvedStyle.label.font)
                     .foregroundStyle(resolvedStyle.label.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -732,7 +817,7 @@ public struct PayabliPayInView: View {
     }
 }
 
-extension PayabliPayInView {
+extension PayabliPayInForm {
     func fieldGroups(for fields: [PayabliPayInField]) -> [[PayabliPayInField]] {
         var groups: [[PayabliPayInField]] = []
         var index = fields.startIndex
@@ -784,8 +869,8 @@ extension PayabliPayInView {
         guard !dynamicTypeSize.isAccessibilitySize else { return false }
 
         switch (first, second) {
-        case (.cardExpiration, .cardCvv),
-             (.cardCvv, .cardExpiration),
+        case (.cardExpiration, .cardSecurityCode),
+             (.cardSecurityCode, .cardExpiration),
              (.firstName, .lastName),
              (.lastName, .firstName):
             return true
@@ -798,8 +883,8 @@ extension PayabliPayInView {
         for field: PayabliPayInField,
         defaultText: String? = nil
     ) -> String {
-        configuration.labels.placeholder(for: field)
-            ?? (configuration.labelLayout == .placeholder ? configuration.labels.label(for: field) : nil)
+        labels.placeholder(for: field)
+            ?? (configuration.labelLayout == .placeholder ? labels.label(for: field) : nil)
             ?? defaultText
             ?? ""
     }
@@ -838,29 +923,45 @@ extension PayabliPayInView {
             : UIColor(resolvedStyle.error.color)
     }
 
-    func fieldBackground(_ field: PayabliPayInField?) -> some ShapeStyle {
-        let isFocused = field.map { focusedField == $0 } ?? false
-        return fieldHasError(field)
-            ? invalidCardNumberBackgroundColor
-            : isFocused
-            ? focusedInputBackgroundColor
-            : resolvedStyle.input.backgroundColor
+    func fieldBackground(_ field: PayabliPayInField?) -> Color {
+        if fieldHasError(field) {
+            return invalidCardNumberBackgroundColor
+        }
+        if isFocused(field) {
+            return focusedInputBackgroundColor
+        }
+        return resolvedStyle.input.backgroundColor
     }
 
     func fieldBorder(_ field: PayabliPayInField?) -> some View {
-        let isFocused = field.map { focusedField == $0 } ?? false
-        return inputShape.stroke(
-            fieldHasError(field)
-                ? resolvedStyle.error.color
-                : isFocused
-                ? focusedInputBorderColor
-                : resolvedStyle.input.borderColor,
-            lineWidth: fieldHasError(field)
-                ? max(resolvedStyle.input.focusedBorderWidth, resolvedStyle.input.borderWidth)
-                : isFocused
-                ? resolvedStyle.input.focusedBorderWidth
-                : resolvedStyle.input.borderWidth
+        inputShape.stroke(
+            fieldBorderColor(field),
+            lineWidth: fieldBorderWidth(field)
         )
+    }
+
+    func fieldBorderColor(_ field: PayabliPayInField?) -> Color {
+        if fieldHasError(field) {
+            return resolvedStyle.error.color
+        }
+        if isFocused(field) {
+            return focusedInputBorderColor
+        }
+        return resolvedStyle.input.borderColor
+    }
+
+    func fieldBorderWidth(_ field: PayabliPayInField?) -> CGFloat {
+        if fieldHasError(field) {
+            return max(resolvedStyle.input.focusedBorderWidth, resolvedStyle.input.borderWidth)
+        }
+        if isFocused(field) {
+            return resolvedStyle.input.focusedBorderWidth
+        }
+        return resolvedStyle.input.borderWidth
+    }
+
+    func isFocused(_ field: PayabliPayInField?) -> Bool {
+        field.map { focusedField == $0 } ?? false
     }
 
     func fieldHasError(_ field: PayabliPayInField?) -> Bool {
@@ -890,9 +991,9 @@ extension PayabliPayInView {
 
     var submitButtonText: String {
         PayInSubmitWording.text(
-            showing: viewModel.component.operation,
+            showing: viewModel.operation.kind,
             submitting: viewModel.submittingOperation,
-            hostWording: configuration.labels.hostSubmitButton
+            hostWording: labels.hostSubmitButton
         )
     }
 
@@ -917,7 +1018,7 @@ extension PayabliPayInView {
             .font(resolvedStyle.error.font)
             .foregroundStyle(resolvedStyle.error.color)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("\(configuration.labels.label(for: field)) error")
+            .accessibilityLabel("\(labels.label(for: field)) error")
             .accessibilityValue(message)
     }
 
@@ -1007,31 +1108,30 @@ extension PayabliPayInView {
 
     var expirationMonthSelection: Binding<Int> {
         Binding(
-            get: { viewModel.cardExpirationMonth ?? Calendar.current.component(.month, from: Date()) },
+            get: { viewModel.cardExpirationMonth ?? PayabliPayInCardData.currentExpiryMonth(at: Date()).month },
             set: { viewModel.selectExpirationMonth($0) }
         )
     }
 
     var expirationYearSelection: Binding<Int> {
         Binding(
-            get: { viewModel.cardExpirationYear ?? Calendar.current.component(.year, from: Date()) },
+            get: { viewModel.cardExpirationYear ?? PayabliPayInCardData.currentExpiryMonth(at: Date()).year },
             set: { viewModel.selectExpirationYear($0) }
         )
     }
 
     var expirationYears: [Int] {
-        let current = Calendar.current.component(.year, from: Date())
-        return Array(current ... current + 20)
+        viewModel.expirationYearChoices()
     }
 
     func expirationWheelMonthLabel(_ month: Int) -> String {
         String(format: "%02d", month)
     }
 
-    func announceErrorMessage(_ message: String?) {
+    func announceFailureMessage(_ message: String?) {
         guard let message else { return }
         UIAccessibility.post(notification: .announcement, argument: message)
-        isErrorAccessibilityFocused = true
+        isFailureMessageAccessibilityFocused = true
     }
 
     /// Announces the fields a refusal has just marked, in the order the form draws them.
@@ -1041,7 +1141,7 @@ extension PayabliPayInView {
         guard let announcement = PayabliPayInAccessibility.rejectedFieldsAnnouncement(
             newlyMarked: newlyMarked,
             drawnFields: viewModel.activeFields,
-            label: configuration.labels.label(for:),
+            label: labels.label(for:),
             message: PayabliPayInAccessibility.rejectedFieldMessage
         ) else { return }
         UIAccessibility.post(notification: .announcement, argument: announcement)
@@ -1054,14 +1154,22 @@ extension PayabliPayInView {
         guard let message else { return }
         UIAccessibility.post(
             notification: .announcement,
-            argument: "\(configuration.labels.label(for: field)): \(message)"
+            argument: "\(labels.label(for: field)): \(message)"
         )
     }
 
-    func syncViewModelConfiguration() {
+    private func tellMethodIfMoved() {
+        if let method = viewModel.methodToTell() {
+            onMethodChanged(method)
+        }
+    }
+
+    func syncViewModel() {
         viewModel.update(
-            component: component,
-            configuration: configuration
+            component: payIn,
+            operation: operation,
+            configuration: configuration,
+            labels: labels
         )
     }
 }

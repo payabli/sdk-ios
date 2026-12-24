@@ -14,16 +14,19 @@ final class PayInPaymentFlowTests: XCTestCase {
         let component = PayabliPayIn(
             entryPoint: "entry",
             environment: .sandbox,
-            transport: transport,
-            operation: .storePaymentMethod
+            transport: transport
         )
 
-        let result = try await component.addCard(PayabliPayInCardData(
-            cardNumber: "4111 1111 1111 1111",
-            expiration: "02/25",
-            cardholderName: "John Doe",
-            cvv: "123",
-            billingZip: "12345"
+        let result = try await component.storeMethod(PayabliPayInStoreRequest(
+            instrument: .card(PayabliPayInCardData(
+                cardNumber: "4111 1111 1111 1111",
+                expiryMonth: 2,
+                expiryYear: 2035,
+                securityCode: "123",
+                holderName: "John Doe",
+                postalCode: "12345"
+            )),
+            options: PayabliPayInStoreOptions()
         ))
 
         XCTAssertEqual(result.storedMethodId, "stored-123")
@@ -40,18 +43,18 @@ final class PayInPaymentFlowTests: XCTestCase {
         let component = PayabliPayIn(
             entryPoint: "entry",
             environment: .sandbox,
-            transport: transport,
-            operation: .capture
+            transport: transport
         )
 
         let result = try await component.capture(PayabliPayInRequest(
             paymentMethod: .card(PayabliPayInPaymentMethod.Card(
                 data: PayabliPayInCardData(
                     cardNumber: "4111 1111 1111 1111",
-                    expiration: "02/25",
-                    cardholderName: "John Doe",
-                    cvv: "123",
-                    billingZip: "12345"
+                    expiryMonth: 2,
+                    expiryYear: 2035,
+                    securityCode: "123",
+                    holderName: "John Doe",
+                    postalCode: "12345"
                 )
             )),
             options: PayabliPayInRequestConfiguration(

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import PayabliSDKCore
 
 /// Which setup a call runs, so a later call of an equal kind on the same `PayabliTTP` joins it until a charge
 /// claims the gate.
@@ -28,44 +29,64 @@ final class SessionManager: ObservableObject {
     @Published private(set) var isReady: Bool = false
     private(set) var lastError: Error?
 
+    /// Told of each move from one state to another; a move between two charge activities or two progress readings is
+    /// not one.
+    var onMove: ((_ from: PayabliTTPSessionState, _ to: PayabliTTPSessionState) -> Void)?
+
+    private let logger = PayabliLogger(category: .taptopay)
+
     init() {}
 
-    /// Attempt to transition to a new state. Rejects invalid transitions.
+    /// Moves to `target` for the phase that follows, which runs only once the move is made.
+    ///
+    /// - Parameter target: the state the phase runs in.
+    /// - Throws: ``RefusedSessionMove`` when the table refuses the move, a defect in this SDK's own sequence.
+    func advance(to target: PayabliTTPSessionState) throws {
+        let from = sessionState
+        guard write(to: target) else {
+            throw RefusedSessionMove(from: from.diagnosticName, to: target.diagnosticName)
+        }
+    }
+
+    /// Moves to `target`, logging and dropping a refusal: a landing, a charge's progress or end, or a reset, where a
+    /// throw would replace the outcome the caller is about to report.
     ///
     /// - Parameter target: the state to move the session to.
-    /// - Returns: whether the matrix allowed the move.
-    @discardableResult
-    func transition(to target: PayabliTTPSessionState) -> Bool {
+    func settle(to target: PayabliTTPSessionState) {
+        let from = sessionState
+        if !write(to: target) {
+            logger.warning("refused a session state change from \(from) to \(target)")
+        }
+    }
+
+    /// Moves to `target` when the table allows it.
+    ///
+    /// - Parameter target: the state to move the session to.
+    /// - Returns: whether the table allowed the move.
+    private func write(to target: PayabliTTPSessionState) -> Bool {
         guard Self.isValidTransition(from: sessionState, to: target) else {
             return false
         }
-        sessionState = target
-        isReady = (target == .ready)
+        move(to: target)
         return true
     }
 
-    /// Forces `.sessionExpired`, bypassing the transition matrix.
+    /// Records a failure without moving the session.
     ///
-    /// Nothing calls this, and its doc claimed "called on 401s", which no code
-    /// did. Scheduled for deletion; use `transition(to:)`, which the matrix
-    /// still governs.
-    private func forceSessionExpiry() {
-        if sessionState != .sessionExpired {
-            sessionState = .sessionExpired
-            isReady = false
-        }
+    /// - Parameter error: the failure to record.
+    func recordError(_ error: Error) {
+        lastError = error
     }
 
-    /// Lands a failure where the map says it lands. A failure that leaves the
-    /// session where it was moves nothing but `lastError`.
+    /// Lands a failure where the map says it lands, through the table. A failure that leaves the session where it
+    /// was, or whose landing the table refuses from the current state, moves nothing but `lastError`.
     ///
     /// - Parameter error: the failure to land, as the caller caught it.
     /// - Parameter registration: the activation registration the store still holds, for the code remedy.
     func markError(_ error: Error, registration: StoredRegistration) {
         lastError = error
         guard let landing = PayabliTTPSessionState.landing(for: error, registration: registration) else { return }
-        sessionState = landing
-        isReady = (landing == .ready)
+        settle(to: landing)
     }
 
     /// Records how far the reader has got, without leaving the state it belongs
@@ -75,7 +96,7 @@ final class SessionManager: ObservableObject {
     /// - Parameter percent: how far the reader has got, within 0 through 100.
     func recordConfigurationProgress(_ percent: Int) {
         guard case .initializingReader = sessionState else { return }
-        sessionState = .initializingReader(percent: percent)
+        move(to: .initializingReader(percent: percent))
     }
 
     /// The charge holding the session, or `nil` when none does.
@@ -88,7 +109,7 @@ final class SessionManager: ObservableObject {
     ///
     /// - Returns: the charge's name, or `nil` where the session is not ready.
     func beginCharge() -> Int? {
-        guard sessionState == .ready, transition(to: .charging(activity: .opening)) else { return nil }
+        guard sessionState == .ready, write(to: .charging(activity: .opening)) else { return nil }
         nextCharge += 1
         runningCharge = nextCharge
         return nextCharge
@@ -100,7 +121,7 @@ final class SessionManager: ObservableObject {
     /// - Parameter charge: the charge the activity belongs to.
     func recordChargeActivity(_ activity: TapToPayChargeActivity, for charge: Int) {
         guard charge == runningCharge, case .charging = sessionState else { return }
-        transition(to: .charging(activity: activity))
+        settle(to: .charging(activity: activity))
     }
 
     /// Ends `charge` on `failed(reason)`, only while it still holds the session.
@@ -110,8 +131,7 @@ final class SessionManager: ObservableObject {
     func failCharge(_ reason: PayabliTTPFailureReason, for charge: Int) {
         guard charge == runningCharge, case .charging = sessionState else { return }
         runningCharge = nil
-        sessionState = .failed(reason: reason)
-        isReady = false
+        settle(to: .failed(reason: reason))
     }
 
     /// Returns to ready only while `charge` still holds the session, so a move
@@ -122,14 +142,40 @@ final class SessionManager: ObservableObject {
         guard charge == runningCharge else { return }
         runningCharge = nil
         guard case .charging = sessionState else { return }
-        transition(to: .ready)
+        settle(to: .ready)
     }
 
     /// Returns the session to its starting point. Internal: a host reaches this
     /// only through `initialize()`, never as an operation of its own.
     func reset() {
-        transition(to: .idle)
+        settle(to: .idle)
         lastError = nil
+    }
+
+    /// The one writer of the session state: every move goes through here.
+    ///
+    /// - Parameter target: the state the session moves to.
+    private func move(to target: PayabliTTPSessionState) {
+        let from = sessionState
+        sessionState = target
+        isReady = (target == .ready)
+        if from != target, !Self.isProgress(from: from, to: target) {
+            onMove?(from, target)
+        }
+    }
+
+    /// Whether a move only advances within one state: a charge's reader activity, or the reader's setup percentage.
+    ///
+    /// - Parameter from: the state the session left.
+    /// - Parameter target: the state the session moved to.
+    /// - Returns: `true` when both ends are the same state at another point of its progress.
+    private static func isProgress(from: PayabliTTPSessionState, to target: PayabliTTPSessionState) -> Bool {
+        switch (from, target) {
+        case (.charging, .charging), (.initializingReader, .initializingReader):
+            true
+        default:
+            false
+        }
     }
 
     // MARK: - Transition matrix
@@ -156,8 +202,8 @@ final class SessionManager: ObservableObject {
         switch (current, target) {
         // Starting over is always reachable. `initialize()` is the documented
         // way back to a known state, and it has to work from wherever the
-        // session was left.
-        case (_, .idle):
+        // session was left. Failing is always reachable too.
+        case (_, .idle), (_, .failed):
             return true
 
         case (.idle, .attestingDevice),
@@ -165,30 +211,25 @@ final class SessionManager: ObservableObject {
             return true
 
         case (.attestingDevice, .fetchingConfig),
-             (.attestingDevice, .pendingActivation),
-             (.attestingDevice, .failed):
+             (.attestingDevice, .pendingActivation):
             return true
 
         case (.fetchingConfig, .initializingReader),
-             (.fetchingConfig, .pendingActivation),
-             (.fetchingConfig, .failed):
+             (.fetchingConfig, .pendingActivation):
             return true
 
         case (.initializingReader, .ready),
-             (.initializingReader, .pendingTerms),
-             (.initializingReader, .failed):
+             (.initializingReader, .pendingTerms):
             return true
 
         case (.ready, .sessionExpired),
-             (.ready, .failed),
              (.ready, .charging(.opening)):
             return true
 
         case (.sessionExpired, .reinitializing):
             return true
 
-        case (.reinitializing, .fetchingConfig),
-             (.reinitializing, .failed):
+        case (.reinitializing, .fetchingConfig):
             return true
 
         // Both wait on a person rather than on the SDK, and both leave the same way: the host resolves
@@ -207,14 +248,14 @@ final class SessionManager: ObservableObject {
     }
 
     /// A charge ends back at ready whatever it ended in, or expired when the
-    /// read found the reader session spent, and starting over is always reachable.
+    /// read found the reader session spent. Starting over and failing are always reachable.
     ///
     /// - Parameter activity: the activity the charge is in now.
     /// - Parameter target: the state the charge would move to.
     /// - Returns: whether the charge may make the move.
     private static func chargeMayMove(from activity: TapToPayChargeActivity, to target: PayabliTTPSessionState) -> Bool {
         switch target {
-        case .idle, .ready, .sessionExpired:
+        case .idle, .ready, .sessionExpired, .failed:
             return true
         case let .charging(next):
             return next == activity || advances(activity, next)
@@ -240,4 +281,38 @@ final class SessionManager: ObservableObject {
             return false
         }
     }
+}
+
+extension PayabliTTPSessionState {
+    /// The state's name in telemetry, the same on both platforms.
+    var diagnosticName: String {
+        switch self {
+        case .idle: "idle"
+        case .attestingDevice: "attesting_device"
+        case .fetchingConfig: "fetching_config"
+        case .initializingReader: "initializing_reader"
+        case .ready: "ready"
+        case .charging: "charging"
+        case .sessionExpired: "session_expired"
+        case .reinitializing: "reinitializing"
+        case .pendingActivation: "pending_activation"
+        case .pendingTerms: "pending_terms"
+        case .failed: "failed"
+        }
+    }
+}
+
+extension PayabliTTPFailureReason {
+    /// The reason's name in telemetry, the same on both platforms.
+    var diagnosticName: String {
+        String(describing: self).reduce(into: "") { name, character in
+            name += character.isUppercase ? "_" + character.lowercased() : String(character)
+        }
+    }
+}
+
+/// A move the transition table refuses, named by the two states' telemetry names.
+struct RefusedSessionMove: Error {
+    let from: String
+    let to: String
 }

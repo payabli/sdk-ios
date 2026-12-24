@@ -16,6 +16,7 @@ final class PayabliServiceTests: XCTestCase {
         PayabliService(
             environment: .sandbox,
             readToken: { testToken },
+            readHeldToken: { testToken },
             client: .none,
             session: StubURLProtocol.makeSession()
         )
@@ -64,6 +65,7 @@ final class PayabliServiceTests: XCTestCase {
                 withUnsafeCurrentTask { $0?.cancel() }
                 return testToken
             },
+            readHeldToken: { nil },
             client: .none,
             session: StubURLProtocol.makeSession()
         )
@@ -79,6 +81,7 @@ final class PayabliServiceTests: XCTestCase {
         let service = PayabliService(
             environment: .sandbox,
             readToken: { throw PayabliGenericError(type: .tokenProviderFailed, reason: "No token") },
+            readHeldToken: { nil },
             client: .none,
             session: StubURLProtocol.makeSession()
         )
@@ -136,8 +139,8 @@ final class PayabliServiceTests: XCTestCase {
             _ = try await service().performV2(request, decoding: FakeData.self)
             XCTFail("Expected error")
         } catch let PayabliPaymentError.validation(err) {
-            XCTAssertEqual(err.status, 400)
-            XCTAssertNotNil(err.errors?["paymentMethod.cardnumber"])
+            XCTAssertEqual(err.httpStatus, 400)
+            XCTAssertNotNil(err.errors["paymentMethod.cardnumber"])
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -161,10 +164,9 @@ final class PayabliServiceTests: XCTestCase {
             _ = try await service().performV2(request, decoding: FakeData.self)
             XCTFail("Expected error")
         } catch let PayabliPaymentError.validation(err) {
-            XCTAssertEqual(err.title, "One or more validation errors occurred.")
-            XCTAssertEqual(err.problemType, "https://tools.ietf.org/html/rfc9110#section-15.5.1")
-            XCTAssertEqual(err.errors?["Entry"]?.first?.message, "The Entry field is required.")
-            XCTAssertNil(err.errors?["Entry"]?.first?.suggestion)
+            XCTAssertEqual(err.reason, "One or more validation errors occurred.")
+            XCTAssertEqual(err.errors["Entry"]?.first?.message, "The Entry field is required.")
+            XCTAssertNil(err.errors["Entry"]?.first?.suggestion)
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -196,10 +198,9 @@ final class PayabliServiceTests: XCTestCase {
         } catch let PayabliPaymentError.validation(err) {
             XCTAssertEqual(err.rawCode, "E9001")
             XCTAssertEqual(err.detail, "Invalid Authorization Token")
-            XCTAssertNil(err.token)
-            XCTAssertEqual(err.errors?["entryPoint"]?.first?.message, serverMessage)
+            XCTAssertEqual(err.errors["entryPoint"]?.first?.message, serverMessage)
             XCTAssertEqual(
-                err.errors?["entryPoint"]?.first?.suggestion,
+                err.errors["entryPoint"]?.first?.suggestion,
                 "Use an authorized API token for the request."
             )
         } catch {
@@ -225,10 +226,10 @@ final class PayabliServiceTests: XCTestCase {
             XCTFail("Expected error")
         } catch let PayabliPaymentError.validation(err) {
             XCTAssertEqual(
-                err.errors?["$"]?.first?.message,
+                err.errors["$"]?.first?.message,
                 "JSON deserialization for type 'AttestRequest' was missing required properties including: 'platform'."
             )
-            XCTAssertEqual(err.errors?["request"]?.first?.message, "The request field is required.")
+            XCTAssertEqual(err.errors["request"]?.first?.message, "The request field is required.")
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -252,8 +253,8 @@ final class PayabliServiceTests: XCTestCase {
             _ = try await service().performV2(request, decoding: FakeData.self)
             XCTFail("Expected error")
         } catch let PayabliPaymentError.validation(err) {
-            XCTAssertEqual(err.title, "One or more validation errors occurred.")
-            XCTAssertTrue(err.errors?.isEmpty ?? true)
+            XCTAssertEqual(err.reason, "One or more validation errors occurred.")
+            XCTAssertTrue(err.errors.isEmpty)
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -272,8 +273,8 @@ final class PayabliServiceTests: XCTestCase {
             XCTFail("Expected error")
         } catch let PayabliPaymentError.validation(err) {
             XCTAssertEqual(err.type, .validation)
-            XCTAssertNil(err.title)
-            XCTAssertNil(err.errors)
+            XCTAssertEqual(err.reason, "Validation failed")
+            XCTAssertTrue(err.errors.isEmpty)
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -375,7 +376,6 @@ final class PayabliServiceTests: XCTestCase {
             _ = try await service().performV2(request, decoding: FakeData.self)
             XCTFail("Expected error")
         } catch let PayabliPaymentError.server(err) {
-            XCTAssertNil(err.title)
             XCTAssertEqual(err.reason, "Internal server error")
         } catch {
             XCTFail("Wrong error: \(error)")
@@ -396,8 +396,8 @@ final class PayabliServiceTests: XCTestCase {
             _ = try await service().performV2(request, decoding: FakeData.self)
             XCTFail("Expected error")
         } catch let PayabliPaymentError.server(err) {
-            XCTAssertEqual(err.status, 500)
-            XCTAssertEqual(err.problemType, "https://tools.ietf.org/html/rfc9110#section-15.6.1")
+            XCTAssertEqual(err.httpStatus, 500)
+            XCTAssertEqual(err.reason, "Internal Server Error")
             XCTAssertEqual(err.type, .serverError)
         } catch {
             XCTFail("Wrong error: \(error)")
@@ -406,13 +406,8 @@ final class PayabliServiceTests: XCTestCase {
 
     // MARK: - Request building
 
-    /// A status the HTTP grammar has no room for is read as a server fault, which is what RFC 9110
-    /// Section 15 asks of a client: it "SHOULD process the response as if it had a 5xx (Server Error)
-    /// status code".
-    ///
-    /// The classification decides retrying now that the policy reads the code, so narrowing the branch
-    /// to the valid range would make one of these terminal here and repeatable on the sibling. The
-    /// status is carried through, so what arrived is still readable.
+    /// A status above the valid range is still a server fault, as RFC 9110 Section 15 asks, and keeps
+    /// the status that arrived. Narrowing the branch to 500...599 would report 600 and 999 as unknown.
     func testAStatusAboveTheValidRangeIsStillAServerFault() throws {
         for status in [599, 600, 999] {
             do {

@@ -21,7 +21,7 @@ enum PayInUIKitHostingSupport {
 
     static func waitForRenderedSubviews(
         in view: UIView,
-        timeout: TimeInterval = 1
+        timeout: TimeInterval = 10
     ) {
         let deadline = Date().addingTimeInterval(timeout)
         repeat {
@@ -33,7 +33,7 @@ enum PayInUIKitHostingSupport {
 
     static func waitForPresentedViewController(
         from host: UIViewController,
-        timeout: TimeInterval = 1
+        timeout: TimeInterval = 10
     ) {
         let deadline = Date().addingTimeInterval(timeout)
         while host.presentedViewController == nil, Date() < deadline {

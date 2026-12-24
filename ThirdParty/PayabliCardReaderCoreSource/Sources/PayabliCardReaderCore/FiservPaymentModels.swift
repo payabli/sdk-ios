@@ -87,6 +87,15 @@ package struct Models {
             self.captureFlag = captureFlag
             self.createToken = createToken
         }
+        
+        var isValid: Bool {
+            let fields = [merchantTransactionId, merchantOrderId, merchantInvoiceNumber]
+            return fields.contains { field in
+                guard let field = field else { return false }
+                // Check not empty and not just whitespace
+                return !field.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }
     }
     
     package struct ReferenceTransactionDetailsRequest: Codable {
@@ -108,6 +117,15 @@ package struct Models {
             self.referenceOrderId = referenceOrderId
             self.referenceMerchantOrderId = referenceMerchantOrderId
             self.referenceClientRequestId = referenceClientRequestId
+        }
+        
+        var isValid: Bool {
+            let fields = [referenceTransactionId, referenceMerchantTransactionId, referenceOrderId, referenceMerchantOrderId]
+            return fields.contains { field in
+                guard let field = field else { return false }
+                // Check not empty and not just whitespace
+                return !field.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
         }
     }
     
@@ -441,7 +459,7 @@ package struct Models {
         package let gatewayResponse: GatewayResponse?
         package let source: SourceResponse?
         package let paymentTokens: [PaymentTokenResponse]?
-        package let cardDetails: CardDetailsResponse?
+        package let cardDetails: [CardDetailsResponse]?
         package let processorResponseDetails: ProcessorResponseDetailsResponse?
         package let error: ServerErrorResponse?
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// What counts as the credential being refused, asked of every request by `AuthenticatedTransport`, which decides the
 /// replay itself so widening one never widens the other. Only this module's tests substitute a policy; a route that
-/// refuses recovery says so per request (`PayabliRequest.pinsCredential`).
+/// refuses recovery says so per request (`PayabliRequest.isCredentialPinned`).
 protocol AuthRecoveryPolicy: Sendable {
     /// Whether `response` says the credential was refused.
     ///
@@ -19,6 +19,22 @@ extension AuthRecoveryPolicy {
     /// - Returns: the ``PayabliErrorType/tokenExpired`` error with no service text.
     func exhausted() -> PayabliGenericError {
         PayabliGenericError(type: .tokenExpired, reason: "Refresh token rejected")
+    }
+
+    /// ``exhausted()``, carrying the status and code of the answer that refused the refreshed credential.
+    ///
+    /// - Parameter refusal: the answer to the replay.
+    /// - Returns: the ``PayabliErrorType/tokenExpired`` error with that answer's status and code, and no service text.
+    func exhausted(by refusal: PayabliResponse) -> PayabliGenericError {
+        let base = exhausted()
+        return PayabliGenericError(
+            type: base.type,
+            reason: base.reason,
+            detail: nil,
+            underlying: nil,
+            httpStatus: refusal.statusCode,
+            rawCode: serviceCode(of: refusal)
+        )
     }
 }
 

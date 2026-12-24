@@ -14,6 +14,8 @@ package enum TelemetryProperty: String, CaseIterable, Sendable {
     case method
     case errorNumber = "error_number"
     case failureType = "failure_type"
+    case capture
+    case httpStatus = "http_status"
     /// How many events the queue evicted, as text.
     case dropped
 }
@@ -38,6 +40,8 @@ package enum TelemetryCatalog {
 
     private static let payIn: Set<TelemetryProperty> = failed.union([.origin])
 
+    private static let deviceRoute: Set<TelemetryProperty> = [.outcome, .code, .durationMs]
+
     private static let allowed: [String: Set<TelemetryProperty>] = [
         TelemetryEventName.payinCaptureCompleted: payIn.union([.method]),
         TelemetryEventName.payinAuthorizeCompleted: payIn.union([.method]),
@@ -45,6 +49,7 @@ package enum TelemetryCatalog {
         TelemetryEventName.payinVoidCompleted: payIn,
         TelemetryEventName.payinReadCompleted: payIn,
         TelemetryEventName.formPresented: [.step],
+        TelemetryEventName.formSubmitted: [.step],
         TelemetryEventName.formValidationError: [.reason, .field],
         TelemetryEventName.ttpInitializeStarted: [],
         TelemetryEventName.ttpInitializeSucceeded: timed,
@@ -54,19 +59,24 @@ package enum TelemetryCatalog {
         TelemetryEventName.ttpAttestationStarted: [],
         TelemetryEventName.ttpAttestationSucceeded: timed,
         TelemetryEventName.ttpAttestationFailed: [.outcome, .errorNumber, .durationMs, .code],
-        TelemetryEventName.ttpAttestationQuotaExhausted: [.code, .reason],
         TelemetryEventName.ttpChargeStarted: [],
         TelemetryEventName.ttpChargeSucceeded: timed,
         TelemetryEventName.ttpChargeFailed: failed,
         TelemetryEventName.ttpNfcStarted: [],
         TelemetryEventName.ttpNfcSucceeded: timed,
         TelemetryEventName.ttpNfcFailed: [.outcome, .reason, .code, .errorNumber, .durationMs],
-        TelemetryEventName.ttpCloseFailed: failed.union([.origin]),
+        TelemetryEventName.ttpCloseStarted: [.origin],
+        TelemetryEventName.ttpCloseSucceeded: timed.union([.origin]),
+        TelemetryEventName.ttpCloseFailed: failed.union([.origin, .capture, .httpStatus, .reason]),
         TelemetryEventName.ttpReinitializeStarted: [],
         TelemetryEventName.ttpReinitializeSucceeded: timed,
         TelemetryEventName.ttpStateChanged: [.from, .to, .reason],
+        TelemetryEventName.ttpDeviceChallengeCompleted: deviceRoute,
+        TelemetryEventName.ttpDeviceRegisterCompleted: deviceRoute,
+        TelemetryEventName.ttpDeviceAttestCompleted: deviceRoute,
+        TelemetryEventName.ttpDeviceActivateCompleted: deviceRoute,
+        TelemetryEventName.ttpDeviceConfigCompleted: deviceRoute,
         TelemetryEventName.sdkInitialized: [.state],
-        TelemetryEventName.sdkInitializeStarted: [.state],
         TelemetryEventName.sdkInitializeFailed: failed.union([.reason]),
         TelemetryEventName.sdkTelemetryOverflow: [.dropped],
         TelemetryEventName.authTokenAcquired: timed,

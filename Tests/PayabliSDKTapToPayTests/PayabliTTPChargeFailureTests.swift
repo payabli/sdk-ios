@@ -6,7 +6,7 @@ import XCTest
 /// What a charge's failure tells a host: its own case, the words it shows, the
 /// payment it names, and what it claims about the money. Where the session lands
 /// is asserted only where the failure itself decides it.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class PayabliTTPChargeFailureTests: XCTestCase {
     override func setUp() {
@@ -76,7 +76,8 @@ final class PayabliTTPChargeFailureTests: XCTestCase {
 
         let failure = try await chargeFailure(ttp)
 
-        XCTAssertEqual(failure.type, .tapNotCompleted)
+        XCTAssertEqual(failure.type, .unknown, "an error outside the reader's own failures is one the SDK did not expect")
+        XCTAssertEqual((failure.underlying as? RedactedCause)?.simpleTypeName, "URLError")
         XCTAssertEqual(failure.paymentTransId, Self.paymentTransId)
         XCTAssertEqual(failure.capture, .unknown)
     }
@@ -348,6 +349,7 @@ final class PayabliTTPChargeFailureTests: XCTestCase {
 
         XCTAssertEqual(failure.type, .decodingError, "\(failure)", file: file, line: line)
         XCTAssertEqual(failure.code, 1014, file: file, line: line)
+        XCTAssertEqual(failure.httpStatus, 200, "the opening was answered", file: file, line: line)
         XCTAssertNil(failure.paymentTransId, file: file, line: line)
         XCTAssertEqual(failure.capture, .notCharged, file: file, line: line)
         XCTAssertEqual(provider.startReadingCalls, 0, "a card was asked for", file: file, line: line)
@@ -408,7 +410,7 @@ final class PayabliTTPChargeFailureTests: XCTestCase {
     private func charge(_ ttp: PayabliTTP) async throws -> TransactionResult {
         try await bounded {
             try await ttp.charge(
-                paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: "USD")
+                paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd)
             )
         }
     }

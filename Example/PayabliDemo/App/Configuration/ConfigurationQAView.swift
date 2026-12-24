@@ -16,11 +16,14 @@ struct ConfigurationQAView: View {
     @EnvironmentObject private var tokenProbes: TokenProbeResults
     @EnvironmentObject private var demoCustomer: DemoCustomerSetting
     @AppStorage(Self.showsSimpleCaptureKey) private var showsSimpleCapture = false
+    @AppStorage(Self.activatesAutomaticallyKey) private var activatesAutomatically = true
     @State private var healthCheckText = ""
     @State private var isWorking = false
     @State private var deviceId = SupportDeviceId.reading
 
     static let showsSimpleCaptureKey = "showsSimpleCapture"
+    /// Whether the Tap to Pay screen fetches the activation code from the token server and activates by itself.
+    static let activatesAutomaticallyKey = "activatesAutomatically"
 
     var body: some View {
         NavigationStack {
@@ -163,6 +166,20 @@ struct ConfigurationQAView: View {
             .font(.caption)
             .foregroundColor(.payabliOnSurfaceVariant)
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            Toggle("Activate automatically", isOn: $activatesAutomatically)
+                .font(.subheadline)
+            Text(
+                activatesAutomatically
+                    ? "A device waiting for activation gets its code from the local token server and activates "
+                    + "with it, once per activation ID and with no retry. A QA shortcut: a production app never "
+                    + "fetches its own code."
+                    : "A device waiting for activation reports its activation ID to the local token server and "
+                    + "opens a sheet for the code, as a merchant would type it."
+            )
+            .font(.caption)
+            .foregroundColor(.payabliOnSurfaceVariant)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -198,8 +215,6 @@ struct ConfigurationQAView: View {
                 label: "Formatting",
                 value: "card spaces "
                     + (PayInSharedConfiguration.formatting.insertsCardNumberSpaces ? "on" : "off")
-                    + ", account number masking "
-                    + (PayInSharedConfiguration.formatting.masksAccountNumber ? "on" : "off")
             )
 
             Toggle("Show Simple Capture", isOn: $showsSimpleCapture)

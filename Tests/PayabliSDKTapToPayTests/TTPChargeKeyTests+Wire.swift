@@ -4,20 +4,27 @@ import PayabliSDKTestUtils
 
 // MARK: - The stub service
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     final class Wire: @unchecked Sendable {
         private let lock = NSLock()
         private var sentKeys: [String] = []
+        private var sentCloses = 0
         private var initiate = 200
         private var refusal: String?
+        private var refusalCode: String?
         private var duplicateSale = false
+        private var refusalBody: String?
         private var closeFails = false
         private var notApproved = false
         private var refusesCustomer = false
 
         var keys: [String] {
             lock.withLock { sentKeys }
+        }
+
+        var closes: Int {
+            lock.withLock { sentCloses }
         }
 
         var initiateStatus: Int {
@@ -30,9 +37,20 @@ extension TTPChargeKeyTests {
             set { lock.withLock { refusal = newValue } }
         }
 
+        var updateRefusalCode: String? {
+            get { lock.withLock { refusalCode } }
+            set { lock.withLock { refusalCode = newValue } }
+        }
+
         var conflictIsDuplicateSale: Bool {
             get { lock.withLock { duplicateSale } }
             set { lock.withLock { duplicateSale = newValue } }
+        }
+
+        /// The JSON body a refused opening answers with, at `initiateStatus`.
+        var initiateRefusalBody: String? {
+            get { lock.withLock { refusalBody } }
+            set { lock.withLock { refusalBody = newValue } }
         }
 
         var initiateNotApproved: Bool {
@@ -54,12 +72,19 @@ extension TTPChargeKeyTests {
             lock.withLock { sentKeys.append(key ?? "<none>") }
         }
 
+        func recordClose() {
+            lock.withLock { sentCloses += 1 }
+        }
+
         func reset() {
             lock.withLock {
                 sentKeys = []
+                sentCloses = 0
                 initiate = 200
                 refusal = nil
+                refusalCode = nil
                 duplicateSale = false
+                refusalBody = nil
                 closeFails = false
                 notApproved = false
                 refusesCustomer = false
@@ -86,7 +111,13 @@ extension TTPChargeKeyTests {
                     "errors": ["customerData": [["message": message, "suggestion": ""]]]
                 ])
             } else if status == 409, wire.conflictIsDuplicateSale {
-                data = try JSONSerialization.data(withJSONObject: ["isSuccess": false, "responseText": "Duplicated transaction"])
+                data = try JSONSerialization.data(withJSONObject: [
+                    "isSuccess": false,
+                    "responseText": "Duplicated transaction",
+                    "responseData": ["resultCode": 3, "referenceId": "TXN-EARLIER", "resultText": "Approved"]
+                ])
+            } else if let body = wire.initiateRefusalBody {
+                data = Data(body.utf8)
             } else if wire.initiateNotApproved {
                 data = try JSONSerialization.data(withJSONObject: ["code": "D01", "reason": "Refused"])
             } else if status == 409 {
@@ -96,12 +127,15 @@ extension TTPChargeKeyTests {
                 data = try JSONSerialization.data(withJSONObject: ["code": "A01", "data": ["paymentTransId": "TXN-KEY"]])
             }
         } else if path.contains("/MoneyIn/update/") {
+            wire.recordClose()
             if wire.updateFails {
                 status = 500
                 data = try JSONSerialization.data(withJSONObject: ["title": "Server Error", "status": 500])
             } else if let refusal = wire.updateRefusal {
                 status = 400
-                data = try JSONSerialization.data(withJSONObject: ["title": "Bad Request", "status": 400, "detail": refusal])
+                var body: [String: Any] = ["title": "Bad Request", "status": 400, "detail": refusal]
+                body["code"] = wire.updateRefusalCode
+                data = try JSONSerialization.data(withJSONObject: body)
             } else {
                 data = try JSONSerialization.data(withJSONObject: ["code": "A01", "data": ["paymentTransId": "TXN-KEY"]])
             }

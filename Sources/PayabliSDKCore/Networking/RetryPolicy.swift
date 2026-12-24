@@ -218,6 +218,7 @@ package struct RetryPolicy: Sendable {
         }
 
         /// Uniform across the whole bound, which is what keeps a fleet of clients from retrying together.
+        /// The value only spreads retry timing and never reaches a security decision.
         package static let random = Jitter { bound in
             bound <= 0 ? 0 : TimeInterval.random(in: 0 ... bound)
         }

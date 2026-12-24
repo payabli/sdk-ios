@@ -4,13 +4,17 @@ import XCTest
 final class PaymentMethodFieldNamingTests: XCTestCase {
     func testBankAccountFieldsTakeTheBankAccountWords() {
         let bankAccountFields: [PayabliPayInField] = [
-            .accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType, .secCode, .deviceId
+            .accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType
         ]
 
         XCTAssertEqual(
             bankAccountFields.map(\.rawValue),
-            ["accountHolder", "routingNumber", "accountNumber", "accountType", "accountHolderType", "secCode", "deviceId"]
+            ["accountHolder", "routingNumber", "accountNumber", "accountType", "accountHolderType"]
         )
+    }
+
+    func testTheFormHasNoSecCodeField() {
+        XCTAssertFalse(PayabliPayInField.allCases.map(\.rawValue).contains("secCode"))
     }
 
     func testNoFieldIsSpelledWithTheRailName() {
@@ -27,10 +31,10 @@ final class PaymentMethodFieldNamingTests: XCTestCase {
 
     func testEveryFieldHasADefaultLabelAndTheSurchargeIsNamedForItsField() {
         XCTAssertEqual(
-            Set(PayabliPayInLabels.defaultFieldLabels.keys),
+            Set(PayabliPayInFormLabels.defaultFieldLabels.keys),
             Set(PayabliPayInField.allCases)
         )
-        XCTAssertEqual(PayabliPayInLabels.defaultFieldLabels[.surchargeFee], "Surcharge")
+        XCTAssertEqual(PayabliPayInFormLabels.defaultFieldLabels[.surchargeFee], "Surcharge")
     }
 
     func testAccessibilityIdentifiersTakeTheFinalPrefix() {

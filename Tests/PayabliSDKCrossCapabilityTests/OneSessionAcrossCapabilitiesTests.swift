@@ -1,9 +1,10 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
 @testable import PayabliSDKTapToPay
+import PayabliSDKTestUtils
 import XCTest
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class OneSessionAcrossCapabilitiesTests: XCTestCase {
     override func tearDown() {

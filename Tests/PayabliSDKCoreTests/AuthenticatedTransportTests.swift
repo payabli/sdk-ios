@@ -121,7 +121,7 @@ final class AuthenticatedTransportTests: XCTestCase {
         let auth = try makeTestAuth(tokenProvider: { "refreshed-token" })
         let transport = makeAuthenticatedStack(auth: auth)
         let mark = PayabliSendMark()
-        let pinned = PayabliRequest(method: .get, path: "/api/v2/ping", pinsCredential: true)
+        let pinned = PayabliRequest(method: .get, path: "/api/v2/ping", isCredentialPinned: true)
 
         _ = try await PayabliSendMark.$current.withValue(mark) { try await transport.perform(pinned) }
 
@@ -141,6 +141,40 @@ final class AuthenticatedTransportTests: XCTestCase {
 
         XCTAssertEqual((failure as? PayabliGenericError)?.type, .tokenExpired)
         XCTAssertEqual(stub.count, 2, "no third attempt")
+    }
+
+    func testASecond401ReportsTheStatusAndCodeItWasAnsweredWith() async throws {
+        let stub = RecordingStub { _ in (Self.unauthorized, Data(#"{"responseCode": 9001}"#.utf8)) }
+        stub.install()
+        defer { stub.uninstall() }
+
+        let auth = try makeTestAuth(tokenProvider: { "refreshed-token" })
+        let transport = makeAuthenticatedStack(auth: auth)
+
+        let failure = await failure(from: { _ = try await transport.perform(self.ping()) }) as? PayabliGenericError
+
+        XCTAssertEqual(failure?.type, .tokenExpired)
+        XCTAssertEqual(failure?.httpStatus, Self.unauthorized)
+        XCTAssertEqual(failure?.rawCode, "9001")
+        XCTAssertEqual(failure?.reason, "Refresh token rejected", "the body's text stays the service's")
+    }
+
+    func testARequestOnTheFinishedSessionCarriesNoStatusOrCodeFromTheRefusalThatFinishedIt() async throws {
+        let stub = RecordingStub { _ in (Self.unauthorized, Data(#"{"responseCode": 9001}"#.utf8)) }
+        stub.install()
+        defer { stub.uninstall() }
+
+        let auth = try makeTestAuth(tokenProvider: { "refreshed-token" })
+        let transport = makeAuthenticatedStack(auth: auth)
+        _ = await failure(from: { _ = try await transport.perform(self.ping()) })
+        let sends = stub.count
+
+        let later = await failure(from: { _ = try await transport.perform(self.ping()) }) as? PayabliGenericError
+
+        XCTAssertEqual(later?.type, .tokenExpired)
+        XCTAssertEqual(stub.count, sends, "nothing is sent on a finished session")
+        XCTAssertNil(later?.httpStatus, "this request was never answered")
+        XCTAssertNil(later?.rawCode)
     }
 
     func testARefusalOfTheCallerOnTheReplayIsReturnedAndNotReadAsAnExpiredToken() async throws {
@@ -255,7 +289,7 @@ final class AuthenticatedTransportTests: XCTestCase {
         _ = try await auth.currentAccessToken()
         let gate = GateDecoration()
         let transport = makeStackWithChain(
-            [gate, BearerDecoration(readToken: { try await auth.currentAccessToken() })],
+            [gate, BearerDecoration(readToken: { try await auth.currentAccessToken() }, readHeldToken: { await auth.heldToken() })],
             auth: auth
         )
 
@@ -297,7 +331,7 @@ final class AuthenticatedTransportTests: XCTestCase {
         // refused. Without it the count below depends on which caller the scheduler runs first.
         let gate = GateDecoration()
         let transport = makeStackWithChain(
-            [BearerDecoration(readToken: { try await auth.currentAccessToken() }), gate],
+            [BearerDecoration(readToken: { try await auth.currentAccessToken() }, readHeldToken: { await auth.heldToken() }), gate],
             auth: auth
         )
 
@@ -499,7 +533,7 @@ final class AuthenticatedTransportTests: XCTestCase {
             tokenProvider: { await "minted-\(provider.increment())" }
         )
         let auth = PayabliAuth(
-            config: config,
+            config: config, telemetrySession: .of(config),
             logger: PayabliLogger(category: .auth, sink: RecordingLogSink())
         )
         // An empty chain, so no decoration stamps the sent token.
@@ -589,7 +623,7 @@ final class AuthenticatedTransportTests: XCTestCase {
     /// A holder whose every token, the first included, comes from `provider`.
     private func authOver(_ provider: @escaping PayabliTokenRefresh) throws -> PayabliAuth {
         let config = try PayabliConfig(entryPoint: "entry", environment: .sandbox, tokenProvider: provider)
-        return PayabliAuth(config: config, logger: PayabliLogger(category: .auth, sink: RecordingLogSink()))
+        return PayabliAuth(config: config, telemetrySession: .of(config), logger: PayabliLogger(category: .auth, sink: RecordingLogSink()))
     }
 
     /// One call the way a capability makes it: through `Retry`, which would repeat any code it retries.

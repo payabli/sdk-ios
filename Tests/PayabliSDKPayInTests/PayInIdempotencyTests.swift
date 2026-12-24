@@ -115,7 +115,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(interrupted.type, .networkError)
         XCTAssertEqual(transport.sentKeys, ["reserved-5"], "the key still went out")
@@ -157,7 +157,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(interrupted.type, .networkError)
         // The failing type and none of its message: that message can name a host or quote a body.
@@ -180,7 +180,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(transport.sentKeys.last, "reserved-9")
         XCTAssertEqual(interrupted.type, .serverError)
@@ -198,7 +198,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(transport.sentKeys.last, "reserved-9")
         XCTAssertEqual(interrupted.type, .serverError)
@@ -217,7 +217,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(transport.sentKeys.last, "reserved-9")
         XCTAssertEqual(interrupted.type, .userCancelled)
@@ -250,7 +250,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(transport.sentKeys.last, "reserved-9")
         XCTAssertEqual(interrupted.type, .decodingError)
@@ -267,8 +267,8 @@ final class PayInIdempotencyTests: XCTestCase {
             _ = try await flow.capture(PayInFixture.request())
         })
 
-        guard case .transactionFailed = failure as? PayabliPayInError else {
-            return XCTFail("expected transactionFailed, got \(failure)")
+        guard failure is PayabliPayInError.Refused else {
+            return XCTFail("expected Refused, got \(failure)")
         }
         XCTAssertEqual((failure as? any PayabliError)?.type, .paymentDeclined)
         XCTAssertNil(PayInFixture.interruption(failure), "a refusal settles the outcome")
@@ -276,7 +276,7 @@ final class PayInIdempotencyTests: XCTestCase {
 
     /// The same successful status carrying a code that is not a refusal: the service could not process
     /// the request rather than declining it, so whether the payment was taken is exactly what is not
-    /// known. The sibling separates these two the same way.
+    /// known.
     func testAServiceFailureOnASuccessfulStatusReportsTheKey() async {
         let transport = RecordingIdempotencyTransport(
             body: Data(#"{"code":"E0001","reason":"Unable to process","explanation":"Try again."}"#.utf8)
@@ -288,7 +288,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(transport.sentKeys.last, "reserved-9")
         XCTAssertEqual(interrupted.type, .serverError)
@@ -309,11 +309,11 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(interrupted.type, .conflict)
         // A decoded body reaches the wrap as the flow's own error, so that is the type named here.
-        XCTAssertEqual(interrupted.causeType, "PayabliSDKPayIn.PayabliPayInError")
+        XCTAssertEqual(interrupted.causeType, "PayabliSDKPayIn.PayabliPayInError.ServiceError")
     }
 
     /// The same repeat with no body at all, which is the shape the status mapping answers rather than
@@ -327,7 +327,7 @@ final class PayInIdempotencyTests: XCTestCase {
         })
 
         guard let interrupted = PayInFixture.interruption(failure) else {
-            return XCTFail("expected submissionInterrupted, got \(failure)")
+            return XCTFail("expected Unsettled, got \(failure)")
         }
         XCTAssertEqual(interrupted.type, .conflict)
         XCTAssertEqual(interrupted.causeType, "PayabliSDKCore.PayabliGenericError")
@@ -419,19 +419,20 @@ final class PayInIdempotencyTests: XCTestCase {
         let flow = PayInFixture.makeFlow(transport: transport, key: "reserved-9")
 
         let failure = await PayInFixture.failure(from: {
-            _ = try await flow.addCard(
-                PayabliPayInCardData(
+            _ = try await flow.storeMethod(PayabliPayInStoreRequest(
+                instrument: .card(PayabliPayInCardData(
                     cardNumber: "4111 1111 1111 1111",
-                    expiration: "02/27",
-                    cardholderName: "John Cassian",
-                    cvv: "999",
-                    billingZip: "12345"
-                ),
-                options: PayabliPayInTokenStorageOptions()
-            )
+                    expiryMonth: 2,
+                    expiryYear: 2037,
+                    securityCode: "999",
+                    holderName: "John Cassian",
+                    postalCode: "12345"
+                )),
+                options: PayabliPayInStoreOptions()
+            ))
         })
 
-        guard case .submissionInterrupted = failure as? PayabliPayInError else {
+        guard failure is PayabliPayInError.Unsettled else {
             XCTAssertEqual(transport.sentKeys, [], "the store route sends no key")
             return
         }

@@ -7,11 +7,11 @@ import XCTest
 #endif
 
 /// Which key a charge's opening sends, when the charge keeps it, and what a refused resend reports.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TTPChargeKeyTests: XCTestCase {
     static let wire = Wire()
-    private let clock = ManualChargeClock()
+    let clock = ManualChargeClock()
 
     override func tearDown() {
         StubURLProtocol.handler = nil
@@ -50,7 +50,7 @@ final class TTPChargeKeyTests: XCTestCase {
         provider.readingResult = Self.read(.approved)
         let request = PayabliTTPChargeRequestObjC(
             paymentDetails: PayabliTTPPaymentDetailsObjC(
-                amount: 1, serviceFee: 0, currency: "USD", paymentDescription: nil
+                amount: 1, serviceFee: 0, currency: .usd, paymentDescription: nil
             )
         )
         request.attempt = .retry
@@ -69,7 +69,7 @@ final class TTPChargeKeyTests: XCTestCase {
         provider.readingResult = Self.read(.approved)
 
         let refused = await failure {
-            try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 2, currency: "USD"), attempt: .retry)
+            try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 2, currency: .usd), attempt: .retry)
         }
 
         XCTAssertEqual(refused?.type, .retryNotSamePayment)
@@ -108,6 +108,24 @@ final class TTPChargeKeyTests: XCTestCase {
         XCTAssertEqual(refused?.type, .conflict)
         XCTAssertEqual(refused?.code, 1011)
         XCTAssertEqual(refused?.capture, .unknown, "a resent key never reports not charged")
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+        XCTAssertEqual(Set(Self.wire.keys).count, 1, "the duplicate-sale answer released the key")
+    }
+
+    func testAResendRefusedAsADuplicateSaleRestartsItsKeysClock() async throws {
+        let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
+        clock.advance(by: .seconds(180))
+        Self.wire.initiateStatus = 409
+        Self.wire.conflictIsDuplicateSale = true
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+        clock.advance(by: .seconds(120))
+        Self.wire.initiateStatus = 200
+        Self.wire.conflictIsDuplicateSale = false
+
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+
+        XCTAssertEqual(Self.wire.keys[2], Self.wire.keys[0], "the duplicate-sale answer did not restart the clock")
     }
 
     func testAFreshKeyRefusedAsARepeatStaysAConflictAndIsReleased() async throws {
@@ -234,7 +252,7 @@ final class TTPChargeKeyTests: XCTestCase {
 
     func testAFailedTapTheProcessorNeverSawSettlesAFreshKey() async throws {
         let (ttp, provider) = try await makeReadyTTP(readFailure: PayabliTTPError.nfcFailed(reason: "tap failed"))
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
         _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
         provider.readingResult = Self.read(.approved)
         Self.wire.updateRefusal = nil
@@ -257,7 +275,7 @@ final class TTPChargeKeyTests: XCTestCase {
         let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)
         _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
         provider.readingResult = .failure(PayabliTTPError.nfcFailed(reason: "tap failed"))
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
         _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
         Self.wire.updateRefusal = nil
 
@@ -268,7 +286,7 @@ final class TTPChargeKeyTests: XCTestCase {
 
     func testAFailedTapTheProcessorNeverSawReportsThePaymentNotTakenOnAFreshKey() async throws {
         let (ttp, _) = try await makeReadyTTP(readFailure: PayabliTTPError.nfcFailed(reason: "tap failed"))
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
 
         let notTaken = await failure { try await ttp.charge(paymentDetails: Self.details) }
 
@@ -284,7 +302,7 @@ final class TTPChargeKeyTests: XCTestCase {
         let (ttp, _) = try await makeReadyTTP(readFailure: PayabliTTPError.nfcFailed(reason: dismissal))
 
         let cancelled = await failure { try await ttp.charge(paymentDetails: Self.details) }
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
         let notTaken = await failure { try await ttp.charge(paymentDetails: Self.details) }
 
         XCTAssertEqual(cancelled?.type, .userCancelled)
@@ -317,7 +335,7 @@ final class TTPChargeKeyTests: XCTestCase {
         let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)
         _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
         provider.readingResult = .failure(PayabliTTPError.nfcFailed(reason: "tap failed"))
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
 
         let resent = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
         Self.wire.updateRefusal = nil
@@ -343,7 +361,7 @@ final class TTPChargeKeyTests: XCTestCase {
 
     func testAReaderGoneBeforeTheReadWhoseCloseFindsNoRecordStaysTheSessionsExpiry() async throws {
         let (ttp, provider) = try await makeReadyTTP(readFailure: PayabliTTPError.readerSessionExpired(capture: .notCharged))
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
 
         let expired = await failure { try await ttp.charge(paymentDetails: Self.details) }
         Self.wire.updateRefusal = nil
@@ -402,7 +420,7 @@ final class TTPChargeKeyTests: XCTestCase {
 
     func testAnIndeterminateReadsNoRecordCloseReportsThePaymentNotClosedAndKeepsTheKey() async throws {
         let (ttp, _) = try await makeReadyTTP(outcome: .indeterminate)
-        Self.wire.updateRefusal = Self.processorHasNoRecord
+        Self.closeFindsNoRecord()
 
         let unclosed = await failure { try await ttp.charge(paymentDetails: Self.details) }
         Self.wire.updateRefusal = nil
@@ -415,6 +433,60 @@ final class TTPChargeKeyTests: XCTestCase {
         _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
 
         XCTAssertEqual(Self.wire.keys[1], Self.wire.keys[0], "the indeterminate read's close settled the key")
+    }
+
+    // MARK: - A charge cancelled while the reader waits for a card
+
+    func testACancelledReadWhoseCloseLandsSendsTheCloseAndKeepsTheKey() async throws {
+        let (ttp, provider) = try await makeReadyTTP()
+
+        let cancelled = await cancelledWhileReading(ttp, provider)
+        let closes = Self.wire.closes
+        provider.whileReading = nil
+        provider.readingResult = Self.read(.approved)
+        _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
+
+        XCTAssertEqual(cancelled?.type, .tapNotCompleted)
+        XCTAssertEqual(cancelled?.code, 3018)
+        XCTAssertEqual(cancelled?.capture, .unknown)
+        XCTAssertEqual(cancelled?.paymentTransId, "TXN-KEY")
+        XCTAssertEqual(closes, 1, "the cancelled charge sent no close")
+        XCTAssertEqual(Self.wire.keys[1], Self.wire.keys[0], "the cancelled charge's key was released")
+    }
+
+    func testACancelledReadWhoseCloseFindsNoRecordReportsThePaymentNotTakenAndReleasesTheKey() async throws {
+        let (ttp, provider) = try await makeReadyTTP()
+        Self.closeFindsNoRecord()
+
+        let notTaken = await cancelledWhileReading(ttp, provider)
+        Self.wire.updateRefusal = nil
+        provider.whileReading = nil
+        provider.readingResult = Self.read(.approved)
+        _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
+
+        XCTAssertEqual(notTaken?.type, .paymentNotTaken)
+        XCTAssertEqual(notTaken?.code, 3035)
+        XCTAssertEqual(notTaken?.capture, .notCharged)
+        XCTAssertEqual(notTaken?.paymentTransId, "TXN-KEY")
+        XCTAssertNotEqual(Self.wire.keys[1], Self.wire.keys[0], "the key outlived a charge that took nothing")
+    }
+
+    func testACancelledReadOnAResentKeyWhoseCloseFindsNoRecordStaysUnknownAndKeepsTheKey() async throws {
+        let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details) }
+        Self.closeFindsNoRecord()
+
+        let cancelled = await cancelledWhileReading(ttp, provider, attempt: .retry)
+        Self.wire.updateRefusal = nil
+        provider.whileReading = nil
+        provider.readingResult = Self.read(.indeterminate)
+        _ = await failure { try await ttp.charge(paymentDetails: Self.details, attempt: .retry) }
+
+        XCTAssertEqual(cancelled?.type, .tapNotCompleted)
+        XCTAssertEqual(cancelled?.code, 3018)
+        XCTAssertEqual(cancelled?.capture, .unknown)
+        XCTAssertEqual(cancelled?.paymentTransId, "TXN-KEY")
+        XCTAssertEqual(Set(Self.wire.keys).count, 1, "the resent key was released by a no-record close")
     }
 
     func testAnOpeningThatFailsHoldsNoKeyAndLeavesTheEarlierOneClaimable() async throws {
@@ -476,9 +548,15 @@ final class TTPChargeKeyTests: XCTestCase {
 
     // MARK: - Helpers
 
-    static let details = PayabliTTPPaymentDetails(amount: 1, currency: "USD")
+    static let details = PayabliTTPPaymentDetails(amount: 1, currency: .usd)
 
-    private static let processorHasNoRecord = "Unable to locate the transaction with the payment processor"
+    /// Refuses every close as the processor holding no record of the payment, in wording no outcome may depend on.
+    ///
+    /// - Parameter code: the no-record code the refusal carries.
+    static func closeFindsNoRecord(_ code: String = "E9070") {
+        wire.updateRefusal = "Reworded for \(code)"
+        wire.updateRefusalCode = code
+    }
 
     static func read(_ outcome: CardReadOutcome) -> Result<CardReadResult, Error> {
         .success(CardReadResult(provider: "mock", encryptedPayload: Data(), outcome: outcome))
@@ -504,6 +582,29 @@ final class TTPChargeKeyTests: XCTestCase {
         try await ttp.initialize()
         XCTAssertEqual(ttp.sessionState, .ready, "the fixture itself is broken if this fails")
         return (ttp, provider)
+    }
+
+    /// Starts a charge, cancels its task once the reader is waiting for a card, and returns what the caller is told.
+    ///
+    /// - Parameter ttp: the ready terminal.
+    /// - Parameter provider: its reader, which then throws `CancellationError`.
+    /// - Parameter attempt: whether the charge declares itself a retry.
+    /// - Returns: the error the cancelled charge threw.
+    private func cancelledWhileReading(
+        _ ttp: PayabliTTP,
+        _ provider: MockTapToPayProvider,
+        attempt: PayabliAttempt = .newPayment
+    ) async -> TapToPayError? {
+        let asked = expectation(description: "the reader is waiting for a card")
+        provider.readingResult = .failure(CancellationError())
+        provider.whileReading = {
+            asked.fulfill()
+            try? await Task.sleep(for: .seconds(5))
+        }
+        let charging = Task { try await ttp.charge(paymentDetails: Self.details, attempt: attempt) }
+        await fulfillment(of: [asked], timeout: 5)
+        charging.cancel()
+        return await failure { try await charging.value }
     }
 
     func failure(_ work: () async throws -> some Any) async -> TapToPayError? {

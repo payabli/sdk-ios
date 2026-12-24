@@ -5,7 +5,7 @@ import XCTest
 
 // MARK: - A refused customer
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     func testARefusedCustomerOnAResentKeyStaysUnknownAndKeepsTheKey() async throws {
         let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)

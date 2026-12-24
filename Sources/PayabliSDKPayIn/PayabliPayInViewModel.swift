@@ -4,13 +4,34 @@ import SwiftUI
 
 @MainActor
 final class PayabliPayInViewModel: ObservableObject {
-    @Published var selectedMethod: PayabliPayInMethodType {
-        didSet {
-            if selectedMethod != oldValue {
-                dropValuesLeftBehind(by: oldValue)
+    /// The method on screen. Written only through `show(_:)`.
+    @Published private(set) var methodOnScreen: PayabliPayInMethodType
+
+    /// The method the payer chose. While a submission is pending a switch is refused before anything is
+    /// published: a disabled selector takes effect on the next draw, and a tap can land before then.
+    var selectedMethod: PayabliPayInMethodType {
+        get { methodOnScreen }
+        set {
+            guard !isSubmitting || newValue == methodOnScreen else {
+                // The selector drew the tap already, so it has to read the method back.
+                objectWillChange.send()
+                return
             }
-            dropMarksOffScreen()
+            show(newValue)
         }
+    }
+
+    /// Puts `method` on screen and drops what the previous method had marked, and what it had typed while the form
+    /// holds the flow.
+    ///
+    /// - Parameter method: the method to draw.
+    private func show(_ method: PayabliPayInMethodType) {
+        let previous = methodOnScreen
+        methodOnScreen = method
+        if method != previous, seat.holdsFlow {
+            dropValuesLeftBehind(by: previous)
+        }
+        dropMarksOffScreen()
     }
 
     @Published var cardholderNameStorage = "" {
@@ -28,11 +49,11 @@ final class PayabliPayInViewModel: ObservableObject {
     @Published var cardExpirationYear: Int?
 
     @Published var cardCvvStorage = "" {
-        didSet { acceptEdit(of: .cardCvv) }
+        didSet { acceptEdit(of: .cardSecurityCode) }
     }
 
     @Published var cardZipStorage = "" {
-        didSet { acceptEdit(of: .cardZip) }
+        didSet { acceptEdit(of: .cardPostalCode) }
     }
 
     @Published var achHolderStorage = "" {
@@ -47,8 +68,8 @@ final class PayabliPayInViewModel: ObservableObject {
         didSet { acceptEdit(of: .accountNumber) }
     }
 
-    /// A pick clears its mark even when the value is unchanged, because the menu reports every tap,
-    /// including the one on the standing option, and the mark answers the tap rather than the change.
+    /// A pick clears its mark even when the value is unchanged: the menu reports every tap, the standing
+    /// option's included.
     @Published var accountType: PayabliPayInAccountType = .checking {
         didSet { acceptEdit(of: .accountType) }
     }
@@ -57,15 +78,6 @@ final class PayabliPayInViewModel: ObservableObject {
         didSet { acceptEdit(of: .accountHolderType) }
     }
 
-    @Published var secCode: PayabliPayInSecCode = .web {
-        didSet { acceptEdit(of: .secCode) }
-    }
-
-    @Published var deviceId = "" {
-        didSet { acceptEdit(of: .deviceId) }
-    }
-
-    @Published var methodDescription = ""
     @Published var firstName = "" {
         didSet { acceptEdit(of: .firstName) }
     }
@@ -83,65 +95,106 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     @Published var billingZipStorage = "" {
-        didSet { acceptEdit(of: .billingZip) }
+        didSet { acceptEdit(of: .billingPostalCode) }
     }
 
     @Published private(set) var isSubmitting = false
-    /// The operation the submission in flight is sending, or nil when none is.
-    @Published private(set) var submittingOperation: PayabliPayInOperation?
-    @Published private(set) var errorMessage: String?
+    @Published private(set) var submittingOperation: PayabliPayInOperation.Kind?
+    @Published private(set) var failureMessage: String?
+    /// By the operation it sent, which the form may no longer hold.
+    private var keptFailure: (category: PayabliErrorCategory, operation: PayabliPayInOperation.Kind)?
     /// The fields the last refusal named, until the payer edits one or its box leaves the screen.
     @Published var rejectedFields: Set<PayabliPayInField> = []
+    /// While the form is skipped because another draws its flow: it draws nothing, takes no input and submits nothing.
+    @Published private(set) var isInert = false
+    /// While another form has the flow and the update that may free it is not applied yet: the form tells the host nothing.
+    @Published private(set) var isUndecided = false
+    /// Whether the expiry wheel is up. It closes when the form is skipped, which draws nothing.
+    @Published var isExpirationPickerPresented = false
+    /// Whether the form's sheet started closing since the form last appeared.
+    @Published private(set) var isClosed = false
+    private lazy var seat = makeSeat()
+    /// The flow whose lease the seat is at, which `update` hands over before it swaps `component`.
+    private lazy var seatFlow = component
+    private var methodToldToHost: PayabliPayInMethodType
 
     private(set) var component: PayabliPayIn
+    private(set) var operation: PayabliPayInOperation
     var configuration: PayabliPayInFormConfiguration
+    var labels: PayabliPayInFormLabels
     private var lifecycleSignature: String
 
     init(
         component: PayabliPayIn,
-        configuration: PayabliPayInFormConfiguration = PayabliPayInFormConfiguration()
+        operation: PayabliPayInOperation,
+        configuration: PayabliPayInFormConfiguration = PayabliPayInFormConfiguration(),
+        labels: PayabliPayInFormLabels = PayabliPayInFormLabels()
     ) {
         self.component = component
+        self.operation = operation
         self.configuration = configuration
+        self.labels = labels
         lifecycleSignature = Self.lifecycleSignature(
             component: component,
-            configuration: configuration
+            operation: operation,
+            configuration: configuration,
+            labels: labels
         )
         let availableMethods = Self.availableMethods(
-            operation: component.operation,
+            operation: operation,
             configuredMethods: configuration.allowedMethods
         )
-        self.selectedMethod = availableMethods.contains(configuration.defaultMethod)
+        let opening = availableMethods.contains(configuration.defaultMethod)
             ? configuration.defaultMethod
             : availableMethods[0]
+        methodOnScreen = opening
+        methodToldToHost = opening
     }
 
     func update(
         component: PayabliPayIn,
-        configuration: PayabliPayInFormConfiguration
+        operation: PayabliPayInOperation,
+        configuration: PayabliPayInFormConfiguration,
+        labels: PayabliPayInFormLabels
     ) {
         let nextSignature = Self.lifecycleSignature(
             component: component,
-            configuration: configuration
+            operation: operation,
+            configuration: configuration,
+            labels: labels
         )
+        let previousStep = self.operation.kind.step
+        // The operation is what a submission sends, so it is taken even when nothing drawn changes.
+        self.operation = operation
+        if component !== self.component {
+            moveLease(to: component)
+        } else if operation.kind.step != previousStep, holdsLease {
+            component.formReports.presented(step: operation.kind.step)
+        }
         guard nextSignature != lifecycleSignature else { return }
 
         objectWillChange.send()
-        // A new component is a new payment flow, so the last flow's refusal describes nothing on it.
         let replacesFlow = component !== self.component
+        // Before the swap: a combining-mark separator cannot be stripped back to digits.
+        let expiry = submittedExpiration
+        // By scalar, as the expiry is read: two spellings of one separator compare equal as strings.
+        let separatorChanges = !configuration.formatting.expirationSeparator.unicodeScalars
+            .elementsEqual(self.configuration.formatting.expirationSeparator.unicodeScalars)
         self.component = component
         self.configuration = configuration
+        self.labels = labels
+        if separatorChanges, !cardExpiration.isEmpty {
+            cardExpiration = formatExpiration(expiry)
+        }
         lifecycleSignature = nextSignature
         if replacesFlow {
             clearMarks()
+            keptFailure = nil
+            dropEveryValue()
         }
+        showKeptFailure()
 
-        let methods = availableMethods
-        if !methods.contains(selectedMethod) {
-            selectedMethod = methods.contains(configuration.defaultMethod)
-                ? configuration.defaultMethod
-                : methods[0]
-        }
+        keepTheMethodOnScreenOffered()
         dropValuesWithoutAField()
         dropMarksOffScreen()
     }
@@ -187,17 +240,7 @@ final class PayabliPayInViewModel: ObservableObject {
     }
 
     var activeFields: [PayabliPayInField] {
-        let fields = switch effectiveSelectedMethod {
-        case .card:
-            configuration.cardFieldOrder
-        case .bankAccount:
-            configuration.bankFieldOrder
-        }
-
-        guard component.operation == .storePaymentMethod else { return fields }
-        return fields.filter { field in
-            field != .amount && field != .serviceFee && field != .surchargeFee
-        }
+        fields(for: effectiveSelectedMethod)
     }
 
     var detectedCardBrand: PayabliPayInCardBrand {
@@ -206,7 +249,7 @@ final class PayabliPayInViewModel: ObservableObject {
 
     var availableMethods: [PayabliPayInMethodType] {
         Self.availableMethods(
-            operation: component.operation,
+            operation: operation,
             configuredMethods: configuration.allowedMethods
         )
     }
@@ -215,9 +258,20 @@ final class PayabliPayInViewModel: ObservableObject {
         availableMethods.contains(selectedMethod) ? selectedMethod : availableMethods[0]
     }
 
+    /// Moves off a method the configuration no longer offers, to its default where it offers that.
+    ///
+    /// Taken while a submission is pending too: the refusal is for the payer's switch, and the
+    /// configuration is the host's.
+    private func keepTheMethodOnScreenOffered() {
+        let methods = availableMethods
+        if !methods.contains(methodOnScreen) {
+            show(methods.contains(configuration.defaultMethod) ? configuration.defaultMethod : methods[0])
+        }
+    }
+
     func normalizeSelectedMethodForAvailableMethods() {
-        guard !availableMethods.contains(selectedMethod) else { return }
-        selectedMethod = availableMethods[0]
+        guard !availableMethods.contains(methodOnScreen) else { return }
+        show(availableMethods[0])
     }
 
     var cardNumberValidationMessage: String? {
@@ -260,33 +314,34 @@ final class PayabliPayInViewModel: ObservableObject {
             return fieldHasRequiredValue(.cardholderName)
                 && fieldHasRequiredValue(.cardNumber)
                 && cardNumberValidationMessage == nil
-                && cardExpiration.payabliCaptureDigitsOnly.count >= 4
-                && fieldHasRequiredValue(.cardCvv)
-                && fieldHasRequiredValue(.cardZip)
-                && operationConfigurationIsValid
+                && submittedExpiration.payabliCaptureDigitsOnly.count >= 4
+                && fieldHasRequiredValue(.cardSecurityCode)
+                && fieldHasRequiredValue(.cardPostalCode)
                 && requiredFieldsAreSatisfied
         case .bankAccount:
             return fieldHasRequiredValue(.accountHolder)
                 && fieldHasRequiredValue(.routingNumber)
                 && fieldHasRequiredValue(.accountNumber)
-                && operationConfigurationIsValid
                 && requiredFieldsAreSatisfied
         }
     }
 
     func submit() async throws -> PayabliPayInResult {
-        errorMessage = nil
+        failureMessage = nil
+        keptFailure = nil
         clearMarks()
         guard !isSubmitting else {
-            let error = PayabliPayInError.submissionInProgress
-            component.reportFormRefusal(error, method: effectiveSelectedMethod)
-            errorMessage = PayabliPayInFailureMessage.text(for: error, operation: component.operation)
+            let error = PayabliPayInError.AlreadySubmitting()
+            component.reportFormRefusal(error, method: effectiveSelectedMethod, operation: operation.kind)
+            keepFailure(for: error, operation: operation.kind)
             throw error
         }
+        component.formReports.submitted(step: operation.kind.step)
         isSubmitting = true
-        // The operation sent, which picks the message even if the form is given another while it runs.
-        let operation = component.operation
-        submittingOperation = operation
+        // The operation and method sent, which a configuration given while it runs does not change.
+        let operation = self.operation
+        let method = effectiveSelectedMethod
+        submittingOperation = operation.kind
         defer {
             isSubmitting = false
             submittingOperation = nil
@@ -297,62 +352,113 @@ final class PayabliPayInViewModel: ObservableObject {
         do {
             try validateRequiredFields()
         } catch {
-            component.reportFormRefusal(error, method: effectiveSelectedMethod)
-            errorMessage = PayabliPayInFailureMessage.text(for: error, operation: operation)
+            component.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
+            component.reportFormRefusal(error, method: method, operation: operation.kind)
+            keepFailure(for: error, operation: operation.kind)
             throw error
         }
 
         let sendMark = PayabliSendMark()
         do {
-            let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow() }
-            clearSensitiveFields()
+            let result = try await PayabliSendMark.$current.withValue(sendMark) { try await submitToFlow(operation, method: method) }
+            // What the payer entered for a flow the form was handed since belongs to that flow's payment.
+            if component === submittedFlow {
+                clearTypedValues()
+            }
             return result
         } catch {
             // The card and bank fields go only once the service may have acted on them, whatever the error. A 401
-            // that is not resent left nothing the service acted on, so the payer's entry stays.
-            if sendMark.mayHaveLeft {
+            // that is not resent left nothing the service acted on, so the payer's entry stays. What the payer entered
+            // for a flow the form was handed since was never sent.
+            if sendMark.mayHaveLeft, component === submittedFlow {
                 clearSensitiveFieldsAfterFailure()
             }
-            // After the clear, because its edits take a mark off. A refusal of a flow replaced while
-            // it was in flight marks nothing.
+            // After the clear, because its edits take a mark off.
+            // Reported to the flow that was sent, even when the form has been handed another since.
+            submittedFlow.formReports.refused(PayabliPayInRejectedFields.fields(in: error))
             if component === submittedFlow {
-                rejectedFields = PayabliPayInRejectedFields.fields(in: error).intersection(activeFields)
+                rejectedFields = PayabliPayInRejectedFields.fields(in: error).intersection(fields(for: method))
+                keepFailure(for: error, operation: operation.kind)
             }
-            // A marked field is the whole answer; a failure that marks none on screen shows its message.
-            errorMessage = rejectedFields.isEmpty ? PayabliPayInFailureMessage.text(for: error, operation: operation) : nil
             throw error
+        }
+    }
+
+    /// Keeps the failure the form shows a message for, or none when a mark on screen answers it.
+    ///
+    /// - Parameter error: the submission's failure.
+    /// - Parameter operation: the operation the submission sent.
+    private func keepFailure(for error: any Error, operation: PayabliPayInOperation.Kind) {
+        // A mark can't say the payment may have gone through, so an unknown outcome draws its message beside it.
+        let marksAnswerIt = hasMarkedFieldOnScreen && !(error is PayabliPayInError.Unsettled)
+        keptFailure = marksAnswerIt
+            ? nil
+            : (PayabliPayInFailureMessage.messageCategory(for: error), operation)
+        showKeptFailure()
+    }
+
+    /// Shows the kept failure's message in the form's current wording, or none while the opt-out is on
+    /// or the form saves a method where the failure paid, or the reverse.
+    private func showKeptFailure() {
+        var shown: String?
+        if let failure = keptFailure,
+           (failure.operation == .storePaymentMethod) == (operation.kind == .storePaymentMethod),
+           configuration.showsFailureMessage
+        {
+            shown = PayabliPayInFailureMessage.text(for: failure.category, operation: failure.operation, labels: labels)
+        }
+        // A published property republishes on every set, and a host re-renders on each publish.
+        if failureMessage != shown {
+            failureMessage = shown
         }
     }
 
     /// Hands the form's submission to the flow, which reports it. A refusal before the flow has it is reported here.
     ///
+    /// The submission runs inside `withFormBuffers`, so the buffers it built are closed once it ends,
+    /// whatever it ends in.
+    ///
+    /// - Parameter operation: the operation the submission sends.
+    /// - Parameter method: the method the submission sends.
     /// - Returns: what the flow returned.
-    private func submitToFlow() async throws -> PayabliPayInResult {
-        let request: PayabliPayInRequest?
-        do {
-            request = try configuredRequest()
-        } catch {
-            component.reportFormRefusal(error, method: effectiveSelectedMethod)
-            throw error
+    private func submitToFlow(
+        _ operation: PayabliPayInOperation,
+        method: PayabliPayInMethodType
+    ) async throws -> PayabliPayInResult {
+        try await withFormBuffers { buffers in
+            let request: PayabliPayInRequest?
+            do {
+                request = try configuredRequest(for: operation, method: method, with: buffers)
+            } catch {
+                component.reportFormRefusal(error, method: method, operation: operation.kind)
+                throw error
+            }
+            if let request {
+                return try await component.submitConfigured(request, for: operation, origin: .form)
+            }
+            return try await component.submitConfigured(
+                PayabliPayInStoreRequest(instrument: methodInput(method, with: buffers), options: mergedStoreOptions()),
+                for: operation,
+                origin: .form
+            )
         }
-        if let request {
-            return try await component.submitConfigured(request, origin: .form)
-        }
-        return try await component.submitConfigured(methodInput(), options: mergedTokenStorageOptions(), origin: .form)
     }
 
     /// The payment the form submits, or nil when the operation stores a method instead.
     ///
+    /// - Parameter operation: the operation whose configuration the request is built from.
+    /// - Parameter method: the method whose fields the request carries.
+    /// - Parameter buffers: the registry the submission's sensitive buffers are built through.
     /// - Returns: the request built from the configuration and the fields.
-    private func configuredRequest() throws -> PayabliPayInRequest? {
-        guard component.operation != .storePaymentMethod else { return nil }
-        guard let requestConfiguration = component.requestConfiguration else {
-            throw PayabliPayInError.invalidInput("Payment request configuration is required.")
-        }
+    private func configuredRequest(
+        for operation: PayabliPayInOperation,
+        method: PayabliPayInMethodType,
+        with buffers: FormBufferRegistry
+    ) throws -> PayabliPayInRequest? {
+        guard let requestConfiguration = operation.requestConfiguration else { return nil }
         return requestConfiguration.request(
-            paymentMethod: paymentMethod(),
-            customerData: mergedCustomerData(),
-            orderDescription: mergedOrderDescription()
+            paymentMethod: paymentMethod(method, with: buffers),
+            customerData: mergedCustomerData()
         )
     }
 
@@ -416,13 +522,22 @@ final class PayabliPayInViewModel: ObservableObject {
         acceptEdit(of: .cardExpiration)
     }
 
+    /// The years the expiry picker offers: the current year, held to 2000 to 2099, and the 20 after it, up to 2099.
+    ///
+    /// - Parameter now: the moment read as the current year.
+    /// - Returns: the years, earliest first.
+    func expirationYearChoices(now: Date = Date()) -> [Int] {
+        let first = PayabliPayInCardData.currentExpiryMonth(at: now).year
+        return Array(first ... min(first + 20, PayabliPayInCardData.expiryYears.upperBound))
+    }
+
     func ensureExpirationSelection(defaultDate: Date = Date()) {
-        let calendar = Calendar.current
+        let current = PayabliPayInCardData.currentExpiryMonth(at: defaultDate)
         if cardExpirationMonth == nil {
-            cardExpirationMonth = selectedExpirationMonth ?? calendar.component(.month, from: defaultDate)
+            cardExpirationMonth = selectedExpirationMonth ?? current.month
         }
         if cardExpirationYear == nil {
-            cardExpirationYear = selectedExpirationYear ?? calendar.component(.year, from: defaultDate)
+            cardExpirationYear = selectedExpirationYear ?? current.year
         }
         synchronizeExpirationText()
     }
@@ -430,12 +545,12 @@ final class PayabliPayInViewModel: ObservableObject {
     func paymentSummaryLabelText(for field: PayabliPayInField) -> String {
         PayabliPayInSummaryRows.labelText(
             for: field,
-            labels: configuration.labels
+            labels: labels
         )
     }
 
     private var validation: PayabliPayInValidation {
-        component.requestConfiguration?.validation ?? configuration.options.validation
+        operation.requestConfiguration?.validation ?? operation.storeOptions?.validation ?? .default
     }
 
     private static func availableMethods(
@@ -443,7 +558,7 @@ final class PayabliPayInViewModel: ObservableObject {
         configuredMethods: [PayabliPayInMethodType]
     ) -> [PayabliPayInMethodType] {
         let methods = configuredMethods.filter { method in
-            switch operation {
+            switch operation.kind {
             case .storePaymentMethod, .capture:
                 return true
             case .authorize:
@@ -455,22 +570,23 @@ final class PayabliPayInViewModel: ObservableObject {
 
     private static func lifecycleSignature(
         component: PayabliPayIn,
-        configuration: PayabliPayInFormConfiguration
+        operation: PayabliPayInOperation,
+        configuration: PayabliPayInFormConfiguration,
+        labels: PayabliPayInFormLabels
     ) -> String {
-        [
+        payabliFramedSignature([
             "component:\(ObjectIdentifier(component))",
-            "operation:\(component.operation.rawValue)",
-            "request:\(component.requestConfiguration?.payabliViewModelSignature ?? "")",
-            "configuration:\(configuration.payabliViewModelSignature)"
-        ]
-        .joined(separator: "|")
+            "operation:\(operation.payabliViewModelSignature)",
+            "configuration:\(configuration.payabliViewModelSignature)",
+            "labels:\(labels.payabliViewModelSignature)"
+        ])
     }
 
     private var selectedExpirationMonth: Int? {
         if let cardExpirationMonth {
             return cardExpirationMonth
         }
-        let digits = cardExpiration.payabliCaptureDigitsOnly
+        let digits = submittedExpiration.payabliCaptureDigitsOnly
         guard digits.count >= 2 else { return nil }
         let monthText = String(digits.prefix(2))
         guard let month = Int(monthText), (1 ... 12).contains(month) else { return nil }
@@ -481,7 +597,7 @@ final class PayabliPayInViewModel: ObservableObject {
         if let cardExpirationYear {
             return cardExpirationYear
         }
-        let digits = cardExpiration.payabliCaptureDigitsOnly
+        let digits = submittedExpiration.payabliCaptureDigitsOnly
         guard digits.count >= 4 else { return nil }
         let yearSuffix = String(digits.suffix(2))
         guard let year = Int(yearSuffix) else { return nil }
@@ -493,16 +609,22 @@ final class PayabliPayInViewModel: ObservableObject {
         cardExpiration = String(format: "%02d%@%02d", month, configuration.formatting.expirationSeparator, year % 100)
     }
 
-    private func clearSensitiveFields() {
-        cardNumberStorage = ""
-        cardExpiration = ""
-        cardExpirationMonth = nil
-        cardExpirationYear = nil
-        cardCvvStorage = ""
-        achRoutingStorage = ""
-        achAccountStorage = ""
+    /// Clears every value the payer typed or picked: a success ends the payment they were entered for.
+    private func clearTypedValues() {
+        clearSensitiveFieldsAfterFailure()
+        cardholderNameStorage = ""
+        cardZipStorage = ""
+        achHolderStorage = ""
+        firstName = ""
+        lastName = ""
+        customerNumber = ""
+        billingEmail = ""
+        billingZipStorage = ""
+        accountType = .checking
+        accountHolderType = .personal
     }
 
+    /// Clears the card and bank numbers and keeps the rest, which the payer retries the same payment with.
     private func clearSensitiveFieldsAfterFailure() {
         cardNumberStorage = ""
         cardExpiration = ""
@@ -512,7 +634,9 @@ final class PayabliPayInViewModel: ObservableObject {
         achRoutingStorage = ""
         achAccountStorage = ""
     }
+}
 
+extension PayabliPayInViewModel {
     private static func passesLuhn(_ digits: String) -> Bool {
         var sum = 0
         var shouldDouble = false
@@ -528,5 +652,85 @@ final class PayabliPayInViewModel: ObservableObject {
             shouldDouble.toggle()
         }
         return sum % 10 == 0
+    }
+}
+
+extension PayabliPayInViewModel {
+    private var holdsLease: Bool {
+        seat.holdsFlow
+    }
+
+    /// Takes the flow when the form appears and reports it presented, or puts the decision off while another draws it.
+    func appeared() {
+        isClosed = false
+        seat.appear()
+        showSeat()
+    }
+
+    /// The method to tell the host: the drawn one when it differs from the one the host was last told.
+    ///
+    /// - Returns: the method to report, or nil when the host already has it or the form is skipped or undecided.
+    func methodToTell() -> PayabliPayInMethodType? {
+        guard !isInert, !isUndecided, methodOnScreen != methodToldToHost else { return nil }
+        methodToldToHost = methodOnScreen
+        return methodOnScreen
+    }
+
+    /// Whether the form may send; one that may drops what the method on screen has no box for first.
+    ///
+    /// - Returns: whether the form may send.
+    func readyToSubmit() -> Bool {
+        let maySend = seat.maySubmit
+        if maySend {
+            dropValuesHiddenByMethod()
+        }
+        return maySend
+    }
+
+    /// Gives the flow back as the form's sheet starts closing, before the form leaves, and keeps what it draws until it
+    /// does.
+    func closing() {
+        isClosed = true
+        seat.leave()
+    }
+
+    /// Gives the flow back when the form leaves.
+    func disappeared() {
+        seat.leave()
+        showSeat()
+    }
+
+    /// Gives the old flow back and, on screen, decides on the new one.
+    ///
+    /// - Parameter flow: the flow the form is handed.
+    private func moveLease(to flow: PayabliPayIn) {
+        seatFlow = flow
+        seat.move(to: flow.formLease)
+        showSeat()
+    }
+
+    /// The seat's state for the form to draw: inert while it is skipped, with its expiry wheel closed.
+    private func showSeat() {
+        let inert = seat.isSkipped
+        if isInert != inert {
+            isInert = inert
+        }
+        if isUndecided != seat.isUndecided {
+            isUndecided = seat.isUndecided
+        }
+        if inert, isExpirationPickerPresented {
+            isExpirationPickerPresented = false
+        }
+    }
+
+    /// The form's place at its flow's lease, reporting the flow presented when the form takes it as it appears or is
+    /// handed it.
+    private func makeSeat() -> PayInFormSeat {
+        let seat = PayInFormSeat(form: self, lease: component.formLease)
+        seat.tookFlow = { [unowned self] in
+            seatFlow.formReports.presented(step: operation.kind.step)
+        }
+        seat.decided = { [unowned self] in showSeat() }
+        return seat
     }
 }

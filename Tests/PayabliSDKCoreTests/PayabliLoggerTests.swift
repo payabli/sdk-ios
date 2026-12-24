@@ -35,7 +35,7 @@ final class PayabliLoggerTests: XCTestCase {
     func testEveryCategoryReachesTheSinkUnderItsOwnName() {
         for category in PayabliLogger.Category.allCases {
             let sink = RecordingLogSink()
-            PayabliLogger(category: category, sink: sink).info("under \(category.rawValue)")
+            PayabliLogger(category: category, sink: sink).info("under \(safe: category.rawValue)")
 
             XCTAssertEqual(sink.records.count, 1, "\(category.rawValue) wrote no record")
             XCTAssertEqual(sink.records.first?.category, category)
@@ -45,10 +45,10 @@ final class PayabliLoggerTests: XCTestCase {
     func testTheMessageIsNotRewrittenOnTheWayToTheSink() {
         let sink = RecordingLogSink()
         // A message carrying the shapes a formatter would be tempted to touch.
-        let awkward = "route=/api/v2/MoneyIn/capture [419] elapsedMs=12 \n trailing"
+        let awkward: PayabliLogMessage = "route=/api/v2/MoneyIn/capture [419] elapsedMs=12 \n trailing"
         PayabliLogger(category: .network, sink: sink).info(awkward)
 
-        XCTAssertEqual(sink.records.first?.message, awkward)
+        XCTAssertEqual(sink.records.first?.message, awkward.rendered)
     }
 
     // MARK: - Redaction helpers
@@ -111,7 +111,7 @@ final class PayabliLoggerTests: XCTestCase {
     func testASweepRejectsARecordCarryingOnlyTheRedactedTail() {
         let sink = RecordingLogSink()
         let credential = "SENTINEL-PARTIAL-CREDENTIAL-WXYZ"
-        PayabliLogger(category: .auth, sink: sink).info(PayabliLogger.redact(credential))
+        PayabliLogger(category: .auth, sink: sink).info("\(safe: PayabliLogger.redact(credential))")
 
         XCTAssertFalse(flattenLog(sink.records).contains(credential), "the whole value is absent")
         XCTAssertEqual(sweepLog(for: [credential], in: sink.records), .found("WXYZ"))

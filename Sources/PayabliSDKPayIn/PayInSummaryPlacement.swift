@@ -39,12 +39,10 @@ enum PayInSummaryPlacement {
     ///
     /// - Parameter sections: the host's sections, inputs and summaries in the order it lists them.
     /// - Parameter paymentDetails: the payment's amounts, from which each row's figure is read.
-    /// - Parameter showsBaseAmount: whether the base amount draws its own row; `false` leaves fees and total only.
     /// - Returns: the sections to draw, with every money field that has a figure a row in one summary.
     static func place(
         _ sections: [PayabliPayInFieldSection],
-        paymentDetails: PayabliPayInPaymentDetails?,
-        showsBaseAmount: Bool
+        paymentDetails: PayabliPayInPaymentDetails?
     ) -> [PayInDrawnSection] {
         let inputs = sections.compactMap { section -> PayInDrawnSection? in
             guard section.style == .inputs else { return nil }
@@ -54,9 +52,6 @@ enum PayInSummaryPlacement {
         }
 
         let figures: [PayabliPayInField: Decimal] = amountFields.reduce(into: [:]) { result, field in
-            if field == .amount, !showsBaseAmount {
-                return
-            }
             result[field] = PayabliPayInSummaryRows.rowAmount(for: field, paymentDetails: paymentDetails)
         }
         let total = PayabliPayInSummaryRows.totalRowAmount(paymentDetails: paymentDetails)

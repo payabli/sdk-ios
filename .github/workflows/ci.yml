@@ -75,6 +75,11 @@ jobs:
           swiftlint --strict --baseline .swiftlint-baseline.json
           swiftformat --lint .
 
+      # Lints probe files with the repository's configuration and breaks each logging rule in turn.
+      - name: Logging lint rules
+        timeout-minutes: 5
+        run: python3 Scripts/tests/log-lint-rules-test.py --mutate
+
   # Reports, never judges. A branch that runs `swiftformat .` puts hundreds of
   # files in the diff, and the file count alone does not say which of them
   # changed what the code does.
@@ -158,6 +163,7 @@ jobs:
             -scheme PayabliSDK-Package \
             -destination "platform=iOS Simulator,id=$SIMULATOR_ID" \
             -clonedSourcePackagesDirPath .build/checkouts \
+            -derivedDataPath DerivedData \
             -enableCodeCoverage YES \
             -resultBundlePath SDKTests.xcresult \
             ${skips[@]+"${skips[@]}"} \
@@ -184,6 +190,35 @@ jobs:
         with:
           name: coverage
           path: coverage.xml
+
+      # The release frameworks are Release builds for a device and the simulator, so the log guard reads those
+      # objects too, beside the Debug ones the tests compiled. Without optimization, so an object holds the SDK's
+      # own calls rather than framework code inlined into it.
+      - name: Build Release for the log guard
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          for destination in "generic/platform=iOS" "generic/platform=iOS Simulator"; do
+            xcodebuild build \
+              -scheme PayabliSDK-Package \
+              -configuration Release \
+              -destination "$destination" \
+              -clonedSourcePackagesDirPath .build/checkouts \
+              -derivedDataPath DerivedData \
+              -quiet \
+              SWIFT_OPTIMIZATION_LEVEL=-Onone \
+              SWIFT_COMPILATION_MODE=singlefile \
+              CODE_SIGNING_ALLOWED=NO
+          done
+
+      # Runs whether or not a test failed. The check's tests compile their own fixtures; `log-guard.yml` breaks
+      # each rule of the check in turn when the check changes, which takes longer than this step allows.
+      - name: Log guard
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          python3 Scripts/check-log-symbols.py DerivedData
+          python3 Scripts/tests/check-log-symbols-test.py
 
   test-demo:
     name: Sample app step sequences

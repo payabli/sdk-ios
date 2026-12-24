@@ -26,12 +26,12 @@ final class TokenStorageClientTests: XCTestCase {
             entryPoint: "f743aed24a",
             paymentMethod: .card(PayabliPayInCardData(
                 cardNumber: "4111 1111 1111 1111",
-                expiration: "02/25",
-                cardholderName: "John Doe",
-                cvv: "123",
-                billingZip: "12345"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: "John Doe",
+                postalCode: "12345"
             )),
-            options: PayabliPayInOptions(
+            options: PayabliPayInStoreOptions(
                 createAnonymous: true,
                 forceCustomerCreation: false,
                 temporary: true,
@@ -68,10 +68,10 @@ final class TokenStorageClientTests: XCTestCase {
             entryPoint: "f743aed24a",
             paymentMethod: .card(PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "02/25",
-                cardholderName: "John Doe",
-                cvv: "123",
-                billingZip: "12345"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: "John Doe",
+                postalCode: "12345"
             ))
         )
 
@@ -102,13 +102,13 @@ final class TokenStorageClientTests: XCTestCase {
             entryPoint: "f743aed24a",
             paymentMethod: .bankAccount(PayabliPayInBankAccountData(
                 accountNumber: "1111111111111",
+                routingNumber: "123456780",
                 accountType: .checking,
                 holderName: "John Doe",
-                routingNumber: "123456780",
-                secCode: .web,
-                holderType: .personal
+                holderType: .personal,
+                secCode: .web
             )),
-            options: PayabliPayInOptions(
+            options: PayabliPayInStoreOptions(
                 achValidation: true,
                 vendorData: PayabliPayInVendorData(vendorId: 7890)
             )
@@ -153,9 +153,9 @@ final class TokenStorageClientTests: XCTestCase {
             entryPoint: "f743aed24a",
             paymentMethod: .bankAccount(PayabliPayInBankAccountData(
                 accountNumber: "1111111111111",
+                routingNumber: "123456780",
                 accountType: .checking,
-                holderName: "John Doe",
-                routingNumber: "123456780"
+                holderName: "John Doe"
             ))
         )
 
@@ -176,14 +176,14 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111112",
-                    expiration: "02/25",
-                    cardholderName: "John Doe",
-                    cvv: "123",
-                    billingZip: "12345"
+                    expiryMonth: 2, expiryYear: 2035,
+                    securityCode: "123",
+                    holderName: "John Doe",
+                    postalCode: "12345"
                 ))
             )
             XCTFail("Expected validation error")
-        } catch PayabliPayInTokenStorageError.invalidInput {
+        } catch is PayabliPayInError.InvalidInput {
             let requests = await transport.requests
             XCTAssertTrue(requests.isEmpty)
         } catch {
@@ -202,15 +202,16 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111111",
-                    expiration: "02/25",
-                    cardholderName: "John Doe",
-                    cvv: "123",
-                    billingZip: ""
+                    expiryMonth: 2, expiryYear: 2035,
+                    securityCode: "123",
+                    holderName: "John Doe",
+                    postalCode: ""
                 ))
             )
             XCTFail("Expected validation error")
-        } catch let PayabliPayInTokenStorageError.invalidInput(message) {
-            XCTAssertEqual(message, "Card Postal Code is required.")
+        } catch let refusal as PayabliPayInError.InvalidInput {
+            XCTAssertEqual(refusal.reason, "Card Postal Code is required.")
+            XCTAssertEqual(refusal.field, "paymentMethod.cardzip")
             let requests = await transport.requests
             XCTAssertTrue(requests.isEmpty)
         } catch {
@@ -229,15 +230,15 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111111",
-                    expiration: "02/25",
-                    cardholderName: "John Doe",
-                    cvv: "",
-                    billingZip: "12345"
+                    expiryMonth: 2, expiryYear: 2035,
+                    securityCode: "",
+                    holderName: "John Doe",
+                    postalCode: "12345"
                 ))
             )
             XCTFail("Expected validation error")
-        } catch let PayabliPayInTokenStorageError.invalidInput(message) {
-            XCTAssertEqual(message, "CVV is required.")
+        } catch let refusal as PayabliPayInError.InvalidInput {
+            XCTAssertEqual(refusal.reason, "CVV is required.")
             let requests = await transport.requests
             XCTAssertTrue(requests.isEmpty)
         } catch {
@@ -249,31 +250,31 @@ final class TokenStorageClientTests: XCTestCase {
         let scenarios: [(PayabliPayInCardData, String)] = [
             (PayabliPayInCardData(
                 cardNumber: String(repeating: "4", count: 20),
-                expiration: "02/25",
-                cardholderName: "John Doe",
-                cvv: "123",
-                billingZip: "12345"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: "John Doe",
+                postalCode: "12345"
             ), "Card number must be 12 to 19 digits."),
             (PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "02/25",
-                cardholderName: String(repeating: "A", count: 61),
-                cvv: "123",
-                billingZip: "12345"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: String(repeating: "A", count: 61),
+                postalCode: "12345"
             ), "Cardholder name must be 60 characters or fewer."),
             (PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "02/25",
-                cardholderName: "John Doe",
-                cvv: "12345",
-                billingZip: "12345"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "12345",
+                holderName: "John Doe",
+                postalCode: "12345"
             ), "CVV must be 3 or 4 digits."),
             (PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "02/25",
-                cardholderName: "John Doe",
-                cvv: "123",
-                billingZip: String(repeating: "A", count: 13)
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: "John Doe",
+                postalCode: String(repeating: "A", count: 13)
             ), "Card Postal Code must be 12 characters or fewer.")
         ]
 
@@ -289,8 +290,8 @@ final class TokenStorageClientTests: XCTestCase {
                     paymentMethod: .card(paymentMethod)
                 )
                 XCTFail("Expected validation error")
-            } catch let PayabliPayInTokenStorageError.invalidInput(message) {
-                XCTAssertEqual(message, expectedMessage)
+            } catch let refusal as PayabliPayInError.InvalidInput {
+                XCTAssertEqual(refusal.reason, expectedMessage)
                 let requests = await transport.requests
                 XCTAssertTrue(requests.isEmpty)
             } catch {
@@ -299,7 +300,7 @@ final class TokenStorageClientTests: XCTestCase {
         }
     }
 
-    func testSixDigitExpirationDoesNotReachTransport() async throws {
+    func testAThreeDigitExpiryYearDoesNotReachTransport() async throws {
         let transport = MockTransport(responseBody: "{}")
         let client = PayInPaymentFlowTokenStorageClient(
             transport: transport
@@ -310,15 +311,15 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111111",
-                    expiration: "022028",
-                    cardholderName: "John Doe",
-                    cvv: "123",
-                    billingZip: "12345"
+                    expiryMonth: 2, expiryYear: 202,
+                    securityCode: "123",
+                    holderName: "John Doe",
+                    postalCode: "12345"
                 ))
             )
             XCTFail("Expected validation error")
-        } catch let PayabliPayInTokenStorageError.invalidInput(message) {
-            XCTAssertEqual(message, "Expiration must be in MMYY or MM/YY format.")
+        } catch let refusal as PayabliPayInError.InvalidInput {
+            XCTAssertEqual(refusal.reason, "Expiry year must be four digits.")
             let requests = await transport.requests
             XCTAssertTrue(requests.isEmpty)
         } catch {
@@ -330,21 +331,21 @@ final class TokenStorageClientTests: XCTestCase {
         let scenarios: [(PayabliPayInBankAccountData, String)] = [
             (PayabliPayInBankAccountData(
                 accountNumber: String(repeating: "1", count: 18),
+                routingNumber: "123456780",
                 accountType: .checking,
-                holderName: "John Doe",
-                routingNumber: "123456780"
+                holderName: "John Doe"
             ), "Account number must be 4 to 17 digits."),
             (PayabliPayInBankAccountData(
                 accountNumber: "1111111111111",
+                routingNumber: "1234567800",
                 accountType: .checking,
-                holderName: "John Doe",
-                routingNumber: "1234567800"
+                holderName: "John Doe"
             ), "Routing number must be 9 digits."),
             (PayabliPayInBankAccountData(
                 accountNumber: "1111111111111",
+                routingNumber: "123456780",
                 accountType: .checking,
-                holderName: String(repeating: "A", count: 61),
-                routingNumber: "123456780"
+                holderName: String(repeating: "A", count: 61)
             ), "Account holder must be 60 characters or fewer.")
         ]
 
@@ -360,8 +361,8 @@ final class TokenStorageClientTests: XCTestCase {
                     paymentMethod: .bankAccount(paymentMethod)
                 )
                 XCTFail("Expected validation error")
-            } catch let PayabliPayInTokenStorageError.invalidInput(message) {
-                XCTAssertEqual(message, expectedMessage)
+            } catch let refusal as PayabliPayInError.InvalidInput {
+                XCTAssertEqual(refusal.reason, expectedMessage)
                 let requests = await transport.requests
                 XCTAssertTrue(requests.isEmpty)
             } catch {
@@ -390,12 +391,12 @@ final class TokenStorageClientTests: XCTestCase {
             entryPoint: "f743aed24a",
             paymentMethod: .card(PayabliPayInCardData(
                 cardNumber: "4111111111111111",
-                expiration: "02/25",
-                cardholderName: "Jane Doe",
-                cvv: "123",
-                billingZip: "33139"
+                expiryMonth: 2, expiryYear: 2035,
+                securityCode: "123",
+                holderName: "Jane Doe",
+                postalCode: "33139"
             )),
-            options: PayabliPayInOptions(
+            options: PayabliPayInStoreOptions(
                 createAnonymous: false,
                 forceCustomerCreation: true,
                 temporary: false,
@@ -440,18 +441,17 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .bankAccount(PayabliPayInBankAccountData(
                     accountNumber: "1111111111111",
+                    routingNumber: "123456780",
                     accountType: .checking,
-                    holderName: "John Doe",
-                    routingNumber: "123456780"
+                    holderName: "John Doe"
                 ))
             )
             XCTFail("Expected payment method failure")
-        } catch let PayabliPayInTokenStorageError.saveFailed(failure) {
-            XCTAssertEqual(PayabliPayInTokenStorageError.saveFailed(failure).type, .paymentDeclined)
-            XCTAssertEqual(failure.responseText, "Declined")
-            XCTAssertEqual(failure.resultCode, 2)
-            XCTAssertEqual(failure.resultText, "Account validation failed")
-            XCTAssertEqual(failure.reason, "Account validation failed")
+        } catch let error as PayabliPayInError.Refused {
+            XCTAssertEqual(error.type, .paymentDeclined)
+            XCTAssertEqual(error.failure.reason, "Account validation failed")
+            XCTAssertNil(error.failure.code)
+            XCTAssertEqual(error.reason, "Account validation failed")
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -478,10 +478,10 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111111",
-                    expiration: "02/28",
-                    cardholderName: "Jane Doe",
-                    cvv: "123",
-                    billingZip: "33139"
+                    expiryMonth: 2, expiryYear: 2028,
+                    securityCode: "123",
+                    holderName: "Jane Doe",
+                    postalCode: "33139"
                 ))
             )
             XCTFail("Expected payment method failure")
@@ -509,10 +509,10 @@ final class TokenStorageClientTests: XCTestCase {
                 entryPoint: "entry",
                 paymentMethod: .card(PayabliPayInCardData(
                     cardNumber: "4111111111111111",
-                    expiration: "02/28",
-                    cardholderName: "Jane Doe",
-                    cvv: "123",
-                    billingZip: "33139"
+                    expiryMonth: 2, expiryYear: 2028,
+                    securityCode: "123",
+                    holderName: "Jane Doe",
+                    postalCode: "33139"
                 ))
             )
             XCTFail("Expected payment method failure")
@@ -546,27 +546,27 @@ final class TokenStorageClientTests: XCTestCase {
         )
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(PayabliPayInStoreOptions(
+                customerData: PayabliPayInCustomerData(
+                    billingEmail: "hidden@example.com",
+                    customerNumber: "cust-hidden"
+                ),
+                methodDescription: "Hidden primary card"
+            )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: [.cardNumber, .cardExpiration, .cardholderName],
-                hiddenValues: PayabliPayInHiddenValues(
-                    methodDescription: "Hidden primary card",
-                    customerData: PayabliPayInCustomerData(
-                        billingEmail: "hidden@example.com",
-                        customerNumber: "cust-hidden"
-                    )
-                )
+                cardFieldOrder: [.cardNumber, .cardExpiration, .cardholderName]
             )
         )
         viewModel.cardNumber = "4111 1111 1111 1111"
-        viewModel.cardExpiration = "02/25"
+        viewModel.cardExpiration = "02/35"
         viewModel.cardholderName = "Jane Doe"
         XCTAssertFalse(viewModel.canSubmit)
         viewModel.cardCvv = "321"
         XCTAssertFalse(viewModel.canSubmit)
         viewModel.cardZip = "33139"
-        XCTAssertTrue(viewModel.activeFields.contains(.cardCvv))
-        XCTAssertTrue(viewModel.activeFields.contains(.cardZip))
+        XCTAssertTrue(viewModel.activeFields.contains(.cardSecurityCode))
+        XCTAssertTrue(viewModel.activeFields.contains(.cardPostalCode))
         XCTAssertTrue(viewModel.canSubmit)
 
         let result = try await viewModel.submit()
@@ -608,15 +608,15 @@ final class TokenStorageClientTests: XCTestCase {
         )
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(PayabliPayInStoreOptions(methodDescription: "Primary card")),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: [.cardholderName, .cardNumber, .cardExpiration, .cardCvv, .cardZip],
-                requiredFields: [.billingEmail, .methodDescription]
+                cardFieldOrder: [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode],
+                requiredFields: [.billingEmail]
             )
         )
 
         XCTAssertTrue(viewModel.activeFields.contains(.billingEmail))
-        XCTAssertTrue(viewModel.activeFields.contains(.methodDescription))
 
         viewModel.cardholderName = "Jane Doe"
         viewModel.cardNumber = "4111111111111111"
@@ -626,9 +626,6 @@ final class TokenStorageClientTests: XCTestCase {
         XCTAssertFalse(viewModel.canSubmit)
 
         viewModel.billingEmail = "jane@example.com"
-        XCTAssertFalse(viewModel.canSubmit)
-
-        viewModel.methodDescription = "Primary card"
         XCTAssertTrue(viewModel.canSubmit)
 
         _ = try await viewModel.submit()
@@ -641,7 +638,7 @@ final class TokenStorageClientTests: XCTestCase {
     }
 
     @MainActor
-    func testACHSecCodeIsHiddenAndSubmittedFromHiddenValues() async throws {
+    func testABankSaveThroughTheFormSendsWEB() async throws {
         let transport = MockTransport(responseBody: """
         {
           "responseText": "Success",
@@ -661,18 +658,14 @@ final class TokenStorageClientTests: XCTestCase {
         )
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount,
-                bankFieldOrder: [.accountHolder, .routingNumber, .accountNumber, .accountType, .secCode],
-                hiddenValues: PayabliPayInHiddenValues(
-                    accountHolderType: .business,
-                    secCode: .ccd
-                )
+                bankFieldOrder: [.accountHolder, .routingNumber, .accountNumber, .accountType],
+                accountHolderType: .business
             )
         )
-
-        XCTAssertFalse(viewModel.activeFields.contains(PayabliPayInField.secCode))
 
         viewModel.accountHolder = "Jane Business"
         viewModel.routingNumber = "123456780"
@@ -685,7 +678,7 @@ final class TokenStorageClientTests: XCTestCase {
         let request = try await firstRequest(from: transport)
         let body = try parseBody(request)
         let paymentMethod = try XCTUnwrap(body["paymentMethod"] as? [String: Any])
-        XCTAssertEqual(paymentMethod["achCode"] as? String, "CCD")
+        XCTAssertEqual(paymentMethod["achCode"] as? String, "WEB")
         XCTAssertEqual(paymentMethod["achHolderType"] as? String, "business")
     }
 
@@ -708,6 +701,7 @@ final class TokenStorageClientTests: XCTestCase {
                 environment: .sandbox,
                 transport: transport
             ),
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
         )
         viewModel.cardNumber = "4111111111111111"
@@ -719,10 +713,10 @@ final class TokenStorageClientTests: XCTestCase {
         do {
             _ = try await viewModel.submit()
             XCTFail("Expected payment method failure")
-        } catch let PayabliPayInTokenStorageError.saveFailed(failure) {
-            XCTAssertEqual(failure.responseCode, 6000)
-            XCTAssertEqual(PayabliPayInTokenStorageError.saveFailed(failure).type, .paymentDeclined)
-            XCTAssertEqual(viewModel.errorMessage, "This payment method couldn't be saved. Try another one.")
+        } catch let error as PayabliPayInError.Refused {
+            XCTAssertEqual(error.failure.explanation, "Invalid Card")
+            XCTAssertEqual(error.type, .paymentDeclined)
+            XCTAssertEqual(viewModel.failureMessage, "This payment method couldn't be saved. Try another one.")
             XCTAssertEqual(viewModel.cardNumber, "")
             XCTAssertEqual(viewModel.cardExpiration, "")
             XCTAssertEqual(viewModel.cardholderName, "Jane Doe")
@@ -747,6 +741,7 @@ final class TokenStorageClientTests: XCTestCase {
                 environment: .sandbox,
                 transport: transport
             ),
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount
@@ -762,7 +757,7 @@ final class TokenStorageClientTests: XCTestCase {
             XCTFail("Expected payment method failure")
         } catch let error as PayabliPaymentError {
             guard case .server = error else { return XCTFail("Wrong error: \(error)") }
-            XCTAssertEqual(viewModel.errorMessage, "The payment method couldn't be saved.")
+            XCTAssertEqual(viewModel.failureMessage, "We couldn't confirm the payment method was saved.")
             XCTAssertEqual(viewModel.accountHolder, "Jane Business")
             XCTAssertEqual(viewModel.routingNumber, "")
             XCTAssertEqual(viewModel.accountNumber, "")
@@ -783,12 +778,10 @@ private func firstRequest(from transport: MockTransport) async throws -> Payabli
     return try XCTUnwrap(requests.first)
 }
 
-private func assertCardPaymentMethodResult(_ result: PayabliPayInStoredPaymentMethod) {
+private func assertCardPaymentMethodResult(_ result: PayabliPayInStoredMethod) {
     XCTAssertEqual(result.storedMethodId, "stored-123")
-    XCTAssertEqual(result.apiResponse.isSuccess, true)
-    XCTAssertEqual(result.apiResponse.responseText, "Success")
-    XCTAssertEqual(result.apiResponse.responseData?.referenceId, "stored-123")
-    XCTAssertEqual(result.apiResponse.responseData?.customerId, 4440)
+    XCTAssertEqual(result.method, .card)
+    XCTAssertEqual(result.customerId, 4440)
 }
 
 private func assertCardPaymentMethodRequest(_ request: PayabliRequest) throws {
@@ -819,7 +812,7 @@ private func assertCardPaymentMethodRequest(_ request: PayabliRequest) throws {
     let paymentMethod = try XCTUnwrap(body["paymentMethod"] as? [String: Any])
     XCTAssertEqual(paymentMethod["method"] as? String, "card")
     XCTAssertEqual(paymentMethod["cardnumber"] as? String, "4111111111111111")
-    XCTAssertEqual(paymentMethod["cardexp"] as? String, "02/25")
+    XCTAssertEqual(paymentMethod["cardexp"] as? String, "02/35")
     XCTAssertEqual(paymentMethod["cardHolder"] as? String, "John Doe")
     XCTAssertEqual(paymentMethod["cardcvv"] as? String, "123")
     XCTAssertEqual(paymentMethod["cardzip"] as? String, "12345")

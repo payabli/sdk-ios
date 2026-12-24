@@ -39,9 +39,8 @@ public final class PayabliSession: @unchecked Sendable {
     private let identity: ConfigIdentity
 
     /// A process-wide lock, because the installed session is process-wide.
-    private static let lock = NSLock()
-    private static var installed: PayabliSession?
-    private static var testTelemetryTransport: (any TelemetryTransport)?
+    static let lock = NSLock()
+    static var installed: PayabliSession?
 
     /// Written only by the machine of whichever session `install` installed, so it reads `uninitialized` before any.
     static let sink = SdkStateSink()
@@ -58,26 +57,34 @@ public final class PayabliSession: @unchecked Sendable {
         Self.lock.withLock { Self.installed === self }
     }
 
-    init(
-        config: PayabliConfig,
-        urlSession: URLSession? = nil,
-        deviceIdentity: DeviceIdentity = DeviceIdentity {
+    /// Builds a session from `config`, with what `wiring` replaces.
+    ///
+    /// - Parameter config: the configuration the session runs on.
+    /// - Parameter wiring: what replaces the production transport, device identity and telemetry transport.
+    /// - Parameter sink: where the session's machine writes its state.
+    /// - Parameter predecessor: the finished session's telemetry, whose queue this one inherits, or nil.
+    init(config: PayabliConfig, wiring: SessionWiring, sink: SdkStateSink, predecessor: TelemetryClient?) {
+        let urlSession = wiring.urlSession
+        let telemetryTransport = wiring.telemetryTransport
+        let deviceIdentity = wiring.deviceIdentity ?? DeviceIdentity {
             try InstallIdentifier.hardwareId(storage: KeychainStorage(migrating: [InstallIdentifier.storageKey]))
-        },
-        telemetryTransport: (any TelemetryTransport)? = nil,
-        sink: SdkStateSink = SdkStateSink(),
-        predecessor: TelemetryClient? = nil
-    ) {
+        }
         self.config = config
         self.deviceIdentity = deviceIdentity
         identity = ConfigIdentity(config)
         let machine = SessionStateMachine(sink: sink)
         self.machine = machine
-        let auth = PayabliAuth(config: config)
+        let telemetrySession = TelemetrySessionContext(
+            sessionId: UUID().uuidString,
+            entry: config.entryPoint,
+            environment: config.environment.name
+        )
+        let auth = PayabliAuth(config: config, telemetrySession: telemetrySession)
         self.auth = auth
         let service = PayabliService(
             environment: config.environment,
             readToken: { try await auth.currentAccessToken() },
+            readHeldToken: { await auth.heldToken() },
             client: ClientFacts(
                 sdkVersion: PayabliCore.version,
                 osVersion: DeviceModel.osVersion(),
@@ -104,7 +111,9 @@ public final class PayabliSession: @unchecked Sendable {
             lifecycle: UIKitAppLifecycle(),
             deviceId: { try? deviceIdentity.value() },
             queued: [(TelemetryEventName.sdkInitialized, [TelemetryProperty.state.rawValue: Self.reportedState])],
-            predecessor: predecessor
+            sessionId: telemetrySession.sessionId,
+            predecessor: predecessor,
+            predecessorReplaced: { await TelemetryRecorders.replaced($0) }
         )
     }
 
@@ -128,24 +137,40 @@ public final class PayabliSession: @unchecked Sendable {
     ///   is equal, or a new one.
     @discardableResult
     public static func initialize(config: PayabliConfig) async throws -> PayabliSession {
+        try await initialize(config: config, wiring: .production)
+    }
+
+    /// Installs the process's session as ``initialize(config:)`` does, building any new session with `wiring`.
+    ///
+    /// A refusal is reported and rethrown. Any other error the SDK did not classify is reported and thrown as the
+    /// SDK's unknown failure.
+    ///
+    /// - Parameter config: the configuration to install; equal by entry point and environment.
+    /// - Parameter wiring: how a new session is built.
+    /// - Returns: the process's installed session.
+    static func initialize(config: PayabliConfig, wiring: SessionWiring) async throws -> PayabliSession {
         let startedAt = ContinuousClock.now
         do {
-            return try install(config: config)
+            return try install(config: config, wiring: wiring)
         } catch let refusal as PayabliGenericError {
             await current?.reportRefusedInitialize(refusal, after: ContinuousClock.now - startedAt)
             throw refusal
+        } catch {
+            // The refusal above takes the errors the SDK classified; this converts what it did not.
+            guard let failure = error.payabliUnexpectedFailure else { throw error }
+            await current?.reportFailedInitialize(failure, original: error, after: ContinuousClock.now - startedAt)
+            throw failure
         }
     }
 
-    /// Reports a refused call as a start and its failure on this session's channel, so the start is answered.
+    /// Reports a refused call's failure on this session's channel.
     ///
     /// - Parameter refusal: what the call is about to throw.
     /// - Parameter duration: how long the call took.
     private func reportRefusedInitialize(_ refusal: PayabliGenericError, after duration: Duration) async {
         let (seconds, attoseconds) = duration.components
         let milliseconds = seconds * 1000 + attoseconds / 1_000_000_000_000_000
-        await telemetry.emit([
-            (TelemetryEventName.sdkInitializeStarted, [TelemetryProperty.state.rawValue: Self.reportedState]),
+        telemetry.record([
             (TelemetryEventName.sdkInitializeFailed, [
                 TelemetryProperty.outcome.rawValue: "refused",
                 TelemetryProperty.code.rawValue: refusal.type.rawValue,
@@ -156,11 +181,41 @@ public final class PayabliSession: @unchecked Sendable {
         ])
     }
 
-    static func install(
-        config: PayabliConfig,
-        urlSession: URLSession? = nil,
-        telemetryTransport: (any TelemetryTransport)? = nil
-    ) throws -> PayabliSession {
+    /// Reports an initialize that failed outside the refusals the SDK names, on this session's channel.
+    ///
+    /// - Parameter failure: what the call is about to throw, converted.
+    /// - Parameter original: the error as it was thrown, before conversion, whose type the report names.
+    /// - Parameter duration: how long the call took.
+    private func reportFailedInitialize(_ failure: PayabliGenericError, original: any Error, after duration: Duration) async {
+        let (seconds, attoseconds) = duration.components
+        let milliseconds = seconds * 1000 + attoseconds / 1_000_000_000_000_000
+        telemetry.record([
+            (TelemetryEventName.sdkInitializeFailed, [
+                TelemetryProperty.outcome.rawValue: "failed",
+                TelemetryProperty.code.rawValue: failure.type.rawValue,
+                TelemetryProperty.errorNumber.rawValue: String(failure.code),
+                TelemetryProperty.reason.rawValue: failure.reason,
+                TelemetryProperty.durationMs.rawValue: String(milliseconds),
+                TelemetryProperty.failureType.rawValue: RedactedCause(original).simpleTypeName
+            ])
+        ])
+    }
+
+    /// Builds the session `install` installs: from the configuration, the wiring and the finished session whose queue
+    /// it inherits, or nil.
+    typealias SessionBuilder = (PayabliConfig, SessionWiring, TelemetryClient?) throws -> PayabliSession
+
+    /// The builder every public path installs with.
+    private static let defaultSessionBuilder: SessionBuilder = { config, wiring, predecessor in
+        PayabliSession(config: config, wiring: wiring, sink: PayabliSession.sink, predecessor: predecessor)
+    }
+
+    /// Installs the process's session as ``initialize(config:)`` describes, without its reports.
+    ///
+    /// - Parameter config: the configuration to install.
+    /// - Parameter wiring: how a new session is built.
+    /// - Returns: the process's installed session.
+    static func install(config: PayabliConfig, wiring: SessionWiring) throws -> PayabliSession {
         try lock.withLock {
             let identity = ConfigIdentity(config)
             let current = installed
@@ -181,15 +236,11 @@ public final class PayabliSession: @unchecked Sendable {
             // A finished credential refuses every send, so the old queue can only leave under the new session's token,
             // and only a session reporting for the same entry point and environment takes it.
             let inherits = current?.identity == identity
-            let session = PayabliSession(
-                config: config,
-                urlSession: urlSession,
-                telemetryTransport: telemetryTransport ?? testTelemetryTransport,
-                sink: sink,
-                predecessor: inherits ? current?.telemetry : nil
-            )
+            let makeSession = wiring.makeSession ?? defaultSessionBuilder
+            let session = try makeSession(config, wiring, inherits ? current?.telemetry : nil)
             session.machine.markReady()
             installed = session
+            TelemetryRecorders.install(session.telemetry)
 
             if let current {
                 if !inherits {
@@ -222,18 +273,6 @@ public final class PayabliSession: @unchecked Sendable {
     /// The installed session, if `initialize` has run.
     package static var current: PayabliSession? {
         lock.withLock { installed }
-    }
-
-    /// Drops the installed session and puts the state back, so one test cannot decide the outcome of the next.
-    ///
-    /// - Parameter telemetryTransport: what later installs report through, so a test reaches no network; nil restores the default.
-    static func resetForTesting(telemetryTransport: (any TelemetryTransport)? = nil) {
-        lock.withLock {
-            installed?.machine.finish()
-            installed = nil
-            sink.value = .uninitialized
-            testTelemetryTransport = telemetryTransport
-        }
     }
 }
 

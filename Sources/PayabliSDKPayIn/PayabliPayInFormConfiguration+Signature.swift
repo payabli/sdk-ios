@@ -1,73 +1,69 @@
 import Foundation
 
-/// Carries the configuration itself into a change handler, which may otherwise read the view's
-/// previous value.
-struct PayInPaymentFlowConfigurationChange: Equatable {
-    let configuration: PayabliPayInFormConfiguration
+/// Joins a signature's components with each carrying its own length, so wording that holds the
+/// separators, or another component's name, cannot take a component's place.
+///
+/// - Parameter components: the rendered components one signature is built from.
+/// - Returns: the components joined so the join reads one way only.
+func payabliFramedSignature(_ components: [String]) -> String {
+    components.map { "\($0.utf8.count):\($0)" }.joined()
+}
 
-    init(_ configuration: PayabliPayInFormConfiguration) {
-        self.configuration = configuration
-    }
+/// Carries the component, the operation, the configuration and the labels into one change handler, so an update
+/// never applies one new value beside a stale one.
+struct PayInFormInputs: Equatable {
+    let component: PayabliPayIn
+    let operation: PayabliPayInOperation
+    let configuration: PayabliPayInFormConfiguration
+    let labels: PayabliPayInFormLabels
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.configuration.payabliViewModelSignature == rhs.configuration.payabliViewModelSignature
+        lhs.component === rhs.component
+            && lhs.operation.payabliViewModelSignature == rhs.operation.payabliViewModelSignature
+            && lhs.configuration.payabliViewModelSignature == rhs.configuration.payabliViewModelSignature
+            && lhs.labels.payabliViewModelSignature == rhs.labels.payabliViewModelSignature
     }
 }
 
 extension PayabliPayInFormConfiguration {
     var payabliViewModelSignature: String {
-        [
+        payabliFramedSignature([
             "allowed:\(allowedMethods.map(\.rawValue).joined(separator: ","))",
             "default:\(defaultMethod.rawValue)",
             "cardFields:\(cardFieldOrder.map(\.rawValue).joined(separator: ","))",
             "achFields:\(bankFieldOrder.map(\.rawValue).joined(separator: ","))",
-            "hidden:\(hiddenValues.payabliViewModelSignature)",
-            "options:\(options.payabliViewModelSignature)",
-            "labels:\(labels.payabliViewModelSignature)",
+            "achHolderType:\(accountHolderType?.rawValue ?? "")",
             "formatting:\(formatting.payabliViewModelSignature)",
             "required:\(requiredFields.map(\.rawValue).sorted().joined(separator: ","))",
             "paymentSummary:\(paymentSummary.payabliViewModelSignature)",
-            "showsBaseAmount:\(showsBaseAmount)"
-        ]
-        .joined(separator: "|")
+            "showsFailureMessage:\(showsFailureMessage)"
+        ])
     }
 }
 
-private extension PayabliPayInHiddenValues {
+extension PayabliPayInFormLabels {
     var payabliViewModelSignature: String {
-        [
-            "achHolderType:\(accountHolderType?.rawValue ?? "")",
-            "achSecCode:\(secCode?.rawValue ?? "")",
-            "achDevice:\(deviceId ?? "")",
-            "methodDescription:\(methodDescription ?? "")",
-            "customerData:\(customerData.payabliJSONSignature)"
-        ]
-        .joined(separator: ",")
-    }
-}
-
-private extension PayabliPayInLabels {
-    var payabliViewModelSignature: String {
-        [
+        payabliFramedSignature([
             "title:\(title ?? "")",
             "subtitle:\(subtitle ?? "")",
             "submit:\(submitButton ?? "")",
             "labels:\(fieldLabels.payabliViewModelSignature)",
             "placeholders:\(fieldPlaceholders.payabliViewModelSignature)",
-            "total:\(total ?? "")"
-        ]
-        .joined(separator: "|")
+            "total:\(total ?? "")",
+            "declined:\(declinedMessage ?? "")",
+            "retryLater:\(retryLaterMessage ?? "")",
+            "outcomeUnknown:\(outcomeUnknownMessage ?? "")",
+            "other:\(otherMessage ?? "")"
+        ])
     }
 }
 
 private extension PayabliPayInFormatting {
     var payabliViewModelSignature: String {
-        [
+        payabliFramedSignature([
             "spaces:\(insertsCardNumberSpaces)",
-            "separator:\(expirationSeparator)",
-            "masksACH:\(masksAccountNumber)"
-        ]
-        .joined(separator: ",")
+            "separator:\(expirationSeparator)"
+        ])
     }
 }
 
@@ -82,8 +78,9 @@ private extension PayabliPayInPaymentSummaryConfiguration {
 
 private extension [PayabliPayInField: String] {
     var payabliViewModelSignature: String {
-        map { "\($0.key.rawValue)=\($0.value)" }
-            .sorted()
-            .joined(separator: ",")
+        payabliFramedSignature(
+            map { "\($0.key.rawValue)=\($0.value)" }
+                .sorted()
+        )
     }
 }

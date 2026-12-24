@@ -24,63 +24,48 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
 
     /// What the last submission the flow published ended as.
     ///
-    /// **``voidTransaction(_:)`` does not appear here.** One channel per caller: a reversal answers the
-    /// caller that asked for it and leaves this alone, so a screen showing what a payment did does not
-    /// start showing what was done to it afterwards. Read that member's return value instead, and do
-    /// not wait on this for it.
+    /// ``voidTransaction(_:)`` leaves this as it was and returns its result to its caller.
     @Published public private(set) var lastResult: PayabliPayInResult?
 
-    public var lastStoredPaymentMethod: PayabliPayInStoredPaymentMethod? {
+    public var lastStoredPaymentMethod: PayabliPayInStoredMethod? {
         lastResult?.storedPaymentMethod
     }
 
     public private(set) var entryPoint: String
     public private(set) var environment: PayabliEnvironment
     /// Mints the key for an attempt that supplied none.
-    ///
-    /// Settable rather than an initialiser parameter: every initialiser here already carries seven, and
-    /// a test only needs this pinned before it submits. Not public, so a host cannot supply one.
     var newIdempotencyKey: @Sendable () -> String = { UUID().uuidString }
     var newPaymentReference: @Sendable () -> String = { UUID().uuidString.lowercased() }
+    var copyDigits: @Sendable (SensitiveDigits) -> SensitiveDigits = { SensitiveDigits.copy(of: $0) }
     /// Reads the clock a held key ages against. One that keeps counting while the device sleeps.
     var now: @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
 
-    @Published public private(set) var operation: PayabliPayInOperation
-    @Published public private(set) var requestConfiguration: PayabliPayInRequestConfiguration?
-
-    private(set) var session: PayabliSession?
+    let session: PayabliSession?
     private let injectedTransport: (any PayabliTransport)?
     private var client: PayInPaymentFlowClient
     private var tokenStorageClient: PayInPaymentFlowTokenStorageClient
     private var activeSubmissionCount = 0
     private let heldKeys = PayInKeyStore.process
     private let logger = PayabliLogger(category: .tokenization)
-    /// Nil on a flow built on a bare transport without a telemetry client.
-    private(set) var reports: PayInReports?
+    let reports: PayInReports
+    let formReports: PayInFormReports
+    let formLease = PayInFormLease()
 
     /// Builds the flow on a session, which carries the credential and the transport that sends it.
     ///
     /// The entry point and the environment come from the session's configuration, so a flow and the
     /// session it runs on cannot disagree about which merchant or which host they are for.
     ///
-    /// - Parameters:
-    ///   - session: The session the flow sends on.
-    ///   - operation: What a submission does.
-    ///   - requestConfiguration: The request the flow starts with, if any.
-    public init(
-        session: PayabliSession,
-        operation: PayabliPayInOperation = .storePaymentMethod,
-        requestConfiguration: PayabliPayInRequestConfiguration? = nil
-    ) {
+    /// - Parameter session: The session the flow sends on.
+    public init(session: PayabliSession) {
         self.entryPoint = session.config.entryPoint
         self.environment = session.config.environment
-        self.operation = operation
-        self.requestConfiguration = requestConfiguration
         self.session = session
         injectedTransport = nil
         client = PayInPaymentFlowClient(transport: session.transport)
         tokenStorageClient = PayInPaymentFlowTokenStorageClient(transport: session.transport)
-        reports = PayInReports(telemetry: session.telemetry)
+        reports = PayInReports(session: session.telemetry.context)
+        formReports = PayInFormReports(session: session.telemetry.context)
         super.init()
     }
 
@@ -92,49 +77,38 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     /// - Parameter entryPoint: the paypoint's entry point, as the requests carry it.
     /// - Parameter environment: the environment the requests go to, whose base URL builds the routes.
     /// - Parameter transport: the transport that sends every request, used whole.
-    /// - Parameter operation: what a rendered form submits, `.storePaymentMethod` when nothing is given.
-    /// - Parameter requestConfiguration: the transaction configuration a rendered form's request is built from.
-    /// - Parameter telemetry: where the flow reports its operations, nil to report nothing.
     init(
         entryPoint: String,
         environment: PayabliEnvironment,
-        transport: any PayabliTransport,
-        operation: PayabliPayInOperation = .storePaymentMethod,
-        requestConfiguration: PayabliPayInRequestConfiguration? = nil,
-        telemetry: TelemetryClient? = nil
+        transport: any PayabliTransport
     ) {
         self.entryPoint = entryPoint
         self.environment = environment
-        self.operation = operation
-        self.requestConfiguration = requestConfiguration
         session = nil
         injectedTransport = transport
         client = PayInPaymentFlowClient(transport: transport)
         tokenStorageClient = PayInPaymentFlowTokenStorageClient(transport: transport)
-        reports = telemetry.map(PayInReports.init(telemetry:))
+        reports = PayInReports(session: nil)
+        formReports = PayInFormReports(session: nil)
         super.init()
     }
 
-    /// Points the flow at a configuration, which has to be the one the installed session runs on.
+    /// Points the flow at a configuration, which has to be the one its own session runs on.
     ///
-    /// The process has one session, so a different configuration, or none installed, is not applied:
-    /// the flow keeps its entry point and environment, and every submission after it fails with
-    /// `invalidConfiguration`.
+    /// A flow stays on the session it was built on. A different configuration, or one the flow's session no
+    /// longer runs as the installed session, is not applied: every submission after it fails with
+    /// `invalidConfiguration`, and a flow for a newly installed session is built on that session.
     ///
-    /// - Parameter config: the configuration to run on, applied only when it is the one the installed
-    ///   session runs on.
+    /// - Parameter config: the configuration to run on, applied only when the flow's session is installed
+    ///   and runs on it.
     public func configure(config: PayabliConfig) {
         let transport: any PayabliTransport
         if let injectedTransport {
             entryPoint = config.entryPoint
             environment = config.environment
             transport = injectedTransport
-        } else if let installed = PayabliSession.current, installed.matches(config) {
-            entryPoint = config.entryPoint
-            environment = config.environment
-            session = installed
-            reports = PayInReports(telemetry: installed.telemetry)
-            transport = installed.transport
+        } else if let session, PayabliSession.current === session, session.matches(config) {
+            transport = session.transport
         } else {
             transport = RefusedTransport(refusal: PayabliGenericError(
                 type: .invalidConfiguration,
@@ -149,46 +123,21 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         configure(config: config)
     }
 
-    public func configure(
-        operation: PayabliPayInOperation,
-        requestConfiguration: PayabliPayInRequestConfiguration? = nil
-    ) {
-        self.operation = operation
-        self.requestConfiguration = requestConfiguration
-    }
-
-    public func configure(
-        requestConfiguration: PayabliPayInRequestConfiguration
-    ) {
-        self.requestConfiguration = requestConfiguration
-    }
-
-    public func submitConfigured(
-        _ request: PayabliPayInRequest
-    ) async throws -> PayabliPayInResult {
-        try await submitConfigured(request, origin: .direct)
-    }
-
-    public func submitConfigured(
-        _ paymentMethod: PayabliPayInMethodInput,
-        options: PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()
-    ) async throws -> PayabliPayInResult {
-        try await submitConfigured(paymentMethod, options: options, origin: .direct)
-    }
-
-    /// Runs the configured operation on a payment, reported as started by `origin`.
+    /// Runs an operation on a payment, reported as started by `origin`.
     ///
     /// - Parameter request: the payment and its settings.
+    /// - Parameter operation: the operation to run on it.
     /// - Parameter origin: whether the form or the host started it.
     /// - Returns: the result the service sent.
     func submitConfigured(
         _ request: PayabliPayInRequest,
+        for operation: PayabliPayInOperation,
         origin: PayInReports.Origin
     ) async throws -> PayabliPayInResult {
         switch operation {
         case .storePaymentMethod:
             try await reported(.storeMethod, origin: origin, method: PayInReports.method(of: request.paymentMethod)) {
-                throw PayabliPayInError.invalidInput("A payment method input is required for storePaymentMethod.")
+                throw PayabliPayInError.InvalidInput(field: nil, reason: "A payment method input is required for storePaymentMethod.")
             }
         case .capture:
             try await capture(request, origin: origin)
@@ -197,87 +146,81 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         }
     }
 
-    /// Stores a method when that is the configured operation, reported as started by `origin`.
+    /// Stores a method when that is the operation, reported as started by `origin`.
     ///
-    /// - Parameter paymentMethod: the card or bank account data to store.
-    /// - Parameter options: what the request carries besides the method.
+    /// - Parameter request: the payment method to store and what the request carries besides it.
+    /// - Parameter operation: the operation the method is stored for.
     /// - Parameter origin: whether the form or the host started it.
     /// - Returns: the stored method, as a result.
     func submitConfigured(
-        _ paymentMethod: PayabliPayInMethodInput,
-        options: PayabliPayInTokenStorageOptions,
+        _ request: PayabliPayInStoreRequest,
+        for operation: PayabliPayInOperation,
         origin: PayInReports.Origin
     ) async throws -> PayabliPayInResult {
-        guard operation == .storePaymentMethod else {
+        guard case .storePaymentMethod = operation else {
             return try await reported(
-                operation == .capture ? .capture : .authorize,
+                PayInReports.operation(of: operation.kind),
                 origin: origin,
-                method: PayInReports.method(of: paymentMethod.method)
+                method: PayInReports.method(of: request.instrument.method)
             ) {
-                throw PayabliPayInError.invalidInput("storePaymentMethod operation is required to store a payment method.")
+                throw PayabliPayInError.InvalidInput(
+                    field: nil,
+                    reason: "storePaymentMethod operation is required to store a payment method."
+                )
             }
         }
 
-        let storedPaymentMethod = try await addPaymentMethod(paymentMethod, options: options, origin: origin)
-        return PayabliPayInResult(storedPaymentMethod: storedPaymentMethod)
+        let storedMethod = try await storeMethod(request, origin: origin)
+        return PayabliPayInResult(storedPaymentMethod: storedMethod)
     }
 
     /// Reports a submission the form refused before handing it to the flow.
     ///
     /// - Parameter error: the refusal.
     /// - Parameter method: the kind of method the form was submitting.
-    func reportFormRefusal(_ error: any Error, method: PayabliPayInMethodType) {
-        let reported: PayInReports.Operation = switch operation {
-        case .storePaymentMethod: .storeMethod
-        case .capture: .capture
-        case .authorize: .authorize
-        }
-        reports?.completed(reported, origin: .form, method: PayInReports.method(of: method), after: nil, error: error)
+    /// - Parameter operation: the operation the form was submitting for.
+    func reportFormRefusal(
+        _ error: any Error,
+        method: PayabliPayInMethodType,
+        operation: PayabliPayInOperation.Kind
+    ) {
+        reports.completed(
+            PayInReports.operation(of: operation),
+            origin: .form,
+            method: PayInReports.method(of: method),
+            after: nil,
+            error: error
+        )
     }
 
     /// Stores card or bank account payment data using `POST /api/TokenStorage/add`.
     ///
-    /// - Parameter paymentMethod: the card or bank account data to store.
-    /// - Parameter options: what the request carries besides the method, from the customer to the flags.
+    /// - Parameter request: the payment method to store, and what the request carries besides it.
     /// - Returns: the method the service stored, with its identifiers.
-    public func addPaymentMethod(
-        _ paymentMethod: PayabliPayInMethodInput,
-        options: PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()
-    ) async throws -> PayabliPayInStoredPaymentMethod {
-        try await addPaymentMethod(paymentMethod, options: options, origin: .direct)
+    public func storeMethod(
+        _ request: PayabliPayInStoreRequest
+    ) async throws -> PayabliPayInStoredMethod {
+        try await storeMethod(request, origin: .direct)
     }
 
-    private func addPaymentMethod(
-        _ paymentMethod: PayabliPayInMethodInput,
-        options: PayabliPayInTokenStorageOptions,
+    private func storeMethod(
+        _ request: PayabliPayInStoreRequest,
         origin: PayInReports.Origin
-    ) async throws -> PayabliPayInStoredPaymentMethod {
-        try await reported(.storeMethod, origin: origin, method: PayInReports.method(of: paymentMethod.method)) {
+    ) async throws -> PayabliPayInStoredMethod {
+        let instrument = request.instrument.withCopiedDigitBuffers(using: copyDigits)
+        defer { Self.close(instrument.sensitiveDigits) }
+        return try await reported(.storeMethod, origin: origin, method: PayInReports.method(of: instrument.method)) {
             try beginSubmission()
             defer { endSubmission() }
 
-            let storedPaymentMethod = try await tokenStorageClient.addMethod(
+            let storedMethod = try await tokenStorageClient.addMethod(
                 entryPoint: entryPoint,
-                paymentMethod: paymentMethod,
-                options: options
+                paymentMethod: instrument,
+                options: request.options
             )
-            lastResult = PayabliPayInResult(storedPaymentMethod: storedPaymentMethod)
-            return storedPaymentMethod
+            lastResult = PayabliPayInResult(storedPaymentMethod: storedMethod)
+            return storedMethod
         }
-    }
-
-    public func addCard(
-        _ card: PayabliPayInCardData,
-        options: PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()
-    ) async throws -> PayabliPayInStoredPaymentMethod {
-        try await addPaymentMethod(.card(card), options: options)
-    }
-
-    public func addBankAccount(
-        _ ach: PayabliPayInBankAccountData,
-        options: PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()
-    ) async throws -> PayabliPayInStoredPaymentMethod {
-        try await addPaymentMethod(.bankAccount(ach), options: options)
     }
 
     /// Authorizes and captures a transaction in one step using
@@ -297,7 +240,9 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         _ request: PayabliPayInRequest,
         origin: PayInReports.Origin
     ) async throws -> PayabliPayInResult {
-        try await reported(.capture, origin: origin, method: PayInReports.method(of: request.paymentMethod)) {
+        let request = request.withCopiedDigitBuffers(using: copyDigits)
+        defer { Self.close(request.paymentMethod.sensitiveDigits) }
+        return try await reported(.capture, origin: origin, method: PayInReports.method(of: request.paymentMethod)) {
             try await submit {
                 let reference = try paymentReference(of: request)
                 return try await sending(
@@ -332,7 +277,9 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         _ request: PayabliPayInRequest,
         origin: PayInReports.Origin
     ) async throws -> PayabliPayInResult {
-        try await reported(.authorize, origin: origin, method: PayInReports.method(of: request.paymentMethod)) {
+        let request = request.withCopiedDigitBuffers(using: copyDigits)
+        defer { Self.close(request.paymentMethod.sensitiveDigits) }
+        return try await reported(.authorize, origin: origin, method: PayInReports.method(of: request.paymentMethod)) {
             try await submit {
                 let reference = try paymentReference(of: request)
                 return try await sending(
@@ -375,11 +322,9 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     /// Reverses a transaction using `POST /api/v2/MoneyIn/void/{transId}`, releasing an
     /// authorization's hold or undoing a capture that has not settled.
     ///
-    /// Which transactions can still be reversed is the service's to decide, and is not mirrored here:
-    /// a state it will not reverse comes back as the refusal it sent, carrying its own reason.
+    /// The service decides which transactions can still be reversed, and a refusal carries its own reason.
     ///
-    /// The result is returned and not published: ``lastResult`` keeps whatever the last submission
-    /// left there, so a caller reads the outcome here rather than waiting on that.
+    /// ``lastResult`` is left as it was: the outcome is this call's return value.
     ///
     /// Calling again on a transaction whose reversal ended with its outcome unknown sends the key held for it.
     ///
@@ -405,7 +350,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     /// Reads a transaction back by its identifier, to learn what a payment did.
     ///
     /// Moves no money, so it runs while a submission is in flight and leaves ``lastResult`` alone. A failed
-    /// read is never ``PayabliPayInError/submissionInterrupted(type:causeType:paymentTransId:paymentReference:)``.
+    /// read is never ``PayabliPayInError/Unsettled``.
     /// `TRANSACTION_NOT_FOUND` means nothing is visible under the identifier yet, and `PERMISSION_DENIED` that
     /// this session may not read it.
     ///
@@ -437,10 +382,10 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         let refusal = PayInLocalRefusal()
         do {
             let value = try await PayInLocalRefusal.$current.withValue(refusal) { try await body() }
-            reports?.completed(operation, origin: origin, method: method, after: now() - startedAt, error: nil)
+            reports.completed(operation, origin: origin, method: method, after: now() - startedAt, error: nil)
             return value
         } catch {
-            reports?.completed(
+            reports.completed(
                 operation,
                 origin: origin,
                 method: method,
@@ -448,7 +393,12 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
                 error: error,
                 refusedLocally: refusal.wasRefused
             )
-            throw error
+            // Converted after the report: the report names the type that failed, not the wrapper. A direct call keeps its
+            // cancellation; the form reports one as its own failure.
+            if PayInInterruption.isCancellation(error) {
+                throw origin == .form ? PayabliPayInError.Interrupted() : CancellationError()
+            }
+            throw error.payabliUnexpectedFailure ?? error
         }
     }
 
@@ -500,9 +450,12 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
             }
             heldKeys.settle(entry: reservedEntry, environment: reservedEnvironment, reservation, outcome: .answered)
             return result
-        } catch {
+        } catch let sent {
+            // Only a resent key is held, so a new key's refusal reads as the answer itself.
+            let error = reservation.reused ? sent : (sent as? PayInOpenOutcome)?.onANewKey ?? sent
             var outcome = Self.outcome(of: error, reused: reservation.reused)
-            if !mark.mayHaveLeft {
+            // A decline answers the payment even when its 401 lowered the mark.
+            if !mark.mayHaveLeft, (error as? any PayabliError)?.type != .paymentDeclined {
                 outcome = .notAnswered
                 if PayInReports.isRefusedBeforeSending(error) {
                     PayInLocalRefusal.current?.set()
@@ -530,12 +483,12 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         if let open, open.refusedKey {
             return reused ? .repeatRefused : .answered
         }
-        switch open?.interruption ?? error as? PayabliPayInError {
-        case let .submissionInterrupted(type, _, _, _):
-            return type == .conflict ? .answered : .unknown
-        case .invalidInput, .submissionInProgress, .missingAccessToken:
+        switch open?.interruption ?? error {
+        case let unsettled as PayabliPayInError.Unsettled:
+            return unsettled.type == .conflict ? .answered : .unknown
+        case is PayabliPayInError.InvalidInput, is PayabliPayInError.AlreadySubmitting:
             return .notAnswered
-        case .transactionFailed, nil:
+        default:
             break
         }
         switch (error as? any PayabliError)?.type {
@@ -547,7 +500,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     }
 
     /// Throws a failure as the caller receives it: a definite outcome as itself, a direct call's cancellation as
-    /// `CancellationError`, and ``PayabliPayInError/submissionInterrupted(type:causeType:paymentTransId:paymentReference:)``
+    /// `CancellationError`, and ``PayabliPayInError/Unsettled``
     /// for any other failure once a send of this payment may have run.
     ///
     /// - Parameter error: what the attempt threw.
@@ -570,19 +523,17 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         }
         if let open = error as? PayInOpenOutcome {
             guard reused || mayHaveLeft else { throw open.cause }
-            guard case let .submissionInterrupted(type, causeType, paymentTransId, _) = open.interruption
-            else { throw open.interruption }
-            throw PayabliPayInError.submissionInterrupted(
-                type: open.refusedKey && outcome == .repeatRefused ? .retryRefused : type,
-                causeType: causeType,
-                paymentTransId: paymentTransId,
+            let interruption = open.interruption
+            throw PayabliPayInError.Unsettled(
+                interruption,
+                type: open.refusedKey && outcome == .repeatRefused ? .retryRefused : interruption.type,
                 paymentReference: reference
             )
         }
         guard reused, outcome != .answered else { throw error }
-        throw PayabliPayInError.submissionInterrupted(
+        throw PayabliPayInError.Unsettled(
             type: PayInInterruption.type(of: error),
-            causeType: RedactedCause(error).originalType,
+            cause: error,
             paymentTransId: nil,
             paymentReference: reference
         )
@@ -593,17 +544,20 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     ///
     /// - Parameter request: the request whose options carry the host's payment reference.
     /// - Returns: the reference to hold the payment's key under.
-    /// - Throws: ``PayabliPayInError/invalidInput(_:)`` when the host's reference is blank, or when a retry names
+    /// - Throws: ``PayabliPayInError/InvalidInput`` when the host's reference is blank, or when a retry names
     ///   none.
     private func paymentReference(of request: PayabliPayInRequest) throws -> String {
         guard let named = request.options.paymentReference else {
             guard request.options.attempt == .newPayment else {
-                throw PayabliPayInError.invalidInput("A retry must name the paymentReference of the payment it repeats.")
+                throw PayabliPayInError.InvalidInput(
+                    field: PayInFieldPath.paymentReference,
+                    reason: "A retry must name the paymentReference of the payment it repeats."
+                )
             }
             return newPaymentReference()
         }
         guard let trimmed = named.payabliCaptureTrimmed.payabliCaptureNilIfEmpty else {
-            throw PayabliPayInError.invalidInput("The paymentReference cannot be blank.")
+            throw PayabliPayInError.InvalidInput(field: PayInFieldPath.paymentReference, reason: "The paymentReference cannot be blank.")
         }
         return trimmed
     }
@@ -626,17 +580,14 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
 
     /// Runs one operation at a time and publishes its result as the flow's last.
     ///
-    /// For the operations a rendered form drives, where the screen observes the flow rather than
-    /// holding a return value.
+    /// For the operations a rendered form drives, whose screen observes ``lastResult``.
     ///
     /// - Parameter operation: the operation to run under the exclusion.
     /// - Returns: the result the operation ended with, published as ``lastResult``.
     private func submit(
         _ operation: () async throws -> PayabliPayInResult
     ) async throws -> PayabliPayInResult {
-        // Inside the exclusion rather than after it, so the result is published before the
-        // submission reports itself finished. The other way round, an observer woken by
-        // `isSubmitting` going false reads the result of the submission before this one.
+        // Published inside the exclusion, so an observer woken by `isSubmitting` going false reads this result.
         try await exclusively {
             let result = try await operation()
             lastResult = result
@@ -646,7 +597,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
 
     private func beginSubmission() throws {
         guard activeSubmissionCount == 0 else {
-            throw PayabliPayInError.submissionInProgress
+            throw PayabliPayInError.AlreadySubmitting()
         }
         activeSubmissionCount = 1
         isSubmitting = true
@@ -655,5 +606,16 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
     private func endSubmission() {
         activeSubmissionCount = max(0, activeSubmissionCount - 1)
         isSubmitting = activeSubmissionCount > 0
+    }
+}
+
+extension PayabliPayIn {
+    /// Overwrites a call's own digit buffers.
+    ///
+    /// - Parameter buffers: the buffers to close.
+    static func close(_ buffers: [SensitiveDigits]) {
+        for buffer in buffers {
+            buffer.close()
+        }
     }
 }

@@ -1,18 +1,20 @@
 import Combine
 import Foundation
+import os
 import PayabliSDKTapToPay
 
-/// A screen's grip on the card reader.
-///
-/// The terminal itself stays in here, and so does every state and error type it
-/// publishes. A screen drives it through these four calls and reads
-/// ``TapToPaySessionStatus``, so nothing outside this group names an SDK type for
-/// the card-present surface.
+/// A screen's grip on the card reader. A screen drives the terminal through these calls and reads its
+/// state as ``TapToPaySessionStatus``; the Log, which names the SDK's own cases, reads ``sessionStates``.
 @MainActor
 final class TapToPayTerminal: ObservableObject {
     /// Where the reader has got to. Republished from the SDK's own state, mapped
     /// on the way out.
     @Published private(set) var status: TapToPaySessionStatus
+
+    /// The SDK's session states: the current one when a subscriber attaches, then each one
+    /// published. A publisher, because the SDK can publish two states before the screen next
+    /// renders, and a property would show only the second.
+    let sessionStates: AnyPublisher<PayabliTTPSessionState, Never>
 
     /// How far the reader has got configuring, from 0 to 100, or `nil` when it
     /// has not reported.
@@ -26,6 +28,7 @@ final class TapToPayTerminal: ObservableObject {
     init(_ terminal: PayabliTTP) {
         self.terminal = terminal
         status = TapToPaySessionStatus(terminal.sessionState)
+        sessionStates = terminal.$sessionState.eraseToAnyPublisher()
         // This object holds the subscriptions, so they hold it weakly.
         terminal.$sessionState
             .map(TapToPaySessionStatus.init)
@@ -62,6 +65,13 @@ final class TapToPayTerminal: ObservableObject {
             )
             return result.paymentTransId
         }
+    }
+
+    /// Sends the close for a payment, in any session state.
+    ///
+    /// - Parameter paymentTransId: the payment to close.
+    func close(paymentTransId: String) async throws {
+        try await run { try await terminal.closeCapturedCharge(paymentTransId: paymentTransId) }
     }
 
     /// Presents an activation code for a device the service is holding.
@@ -101,29 +111,29 @@ final class TapToPayTerminal: ObservableObject {
 }
 
 /// Something the reader refused.
-///
-/// `LocalizedError`, because the screens show `localizedDescription`. Without it
-/// Foundation answers a generic "operation couldn't be completed" for a struct
-/// error and the reason the reader gave never reaches the payer.
-struct TapToPayFailure: LocalizedError {
-    /// Displayable, and what a screen shows.
+struct TapToPayFailure: DisplayedFailure, CodedFailure {
     let message: String
-
-    var errorDescription: String? {
-        message
-    }
-
-    /// Whether this device has to be set up again: its attestation was revoked,
-    /// its registration was replaced, or its key is gone. The way out is a fresh
-    /// cold attestation rather than another activation code.
+    let eventCode: String
+    let isPendingActivation: Bool
     let isDeviceSetupRequired: Bool
-
-    /// Whether the session landed on a reason no setup repairs, which the enable step reports.
+    let isDeviceNotPending: Bool
     let isRefused: Bool
+    let paymentTransId: String?
 
     init(_ error: Error, session: TapToPaySessionStatus) {
-        message = error.localizedDescription
-        isDeviceSetupRequired = (error as? TapToPayError)?.type == .deviceSetupRequired
+        let failure = error as? TapToPayError
+        message = ActionLine.chargeMessage(
+            for: error,
+            capture: failure?.capture ?? .notCharged,
+            paymentTransId: failure?.paymentTransId
+        )
+        eventCode = ActionLine.eventCode(for: error)
+        Logger(subsystem: "com.payabli.example.app", category: "TapToPayDiagnostics")
+            .error("Tap to Pay failed: \(LoggableError.label(for: error), privacy: .public)")
+        isDeviceSetupRequired = failure?.type == .deviceSetupRequired
+        isDeviceNotPending = failure?.type == .deviceNotPending
         isRefused = session == .refused
+        isPendingActivation = session == .pendingActivation
+        paymentTransId = failure?.paymentTransId
     }
 }

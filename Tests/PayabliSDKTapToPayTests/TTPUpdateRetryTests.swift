@@ -8,7 +8,7 @@ import XCTest
 /// The retry engine and the error mapper are covered in isolation, and both stay green if the call site
 /// stops raising a non-2xx: a failed update would simply look successful. These cases run the charge
 /// pipeline against sequenced responses and count what reached the wire, so that shape fails here.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TTPUpdateRetryTests: XCTestCase {
     private static let paymentTransId = "TXN-RETRY"
@@ -132,9 +132,9 @@ final class TTPUpdateRetryTests: XCTestCase {
         XCTAssertEqual(Self.updateResponses.sends, 1)
     }
 
-    /// The card was charged at the tap, so a caller who cancels the close is told that rather than only
-    /// that it cancelled.
-    func testCancellingTheCloseOfAnApprovedSaleSaysTheCardWasCharged() async throws {
+    /// The card was charged at the tap, so a caller who cancels while the close is in flight still gets the close
+    /// finished and is handed the payment, rather than a cancellation.
+    func testCancellingTheCloseOfAnApprovedSaleFinishesItAndHandsBackThePayment() async throws {
         Self.updateResponses.holdOpen()
         let ttp = try await makeReadyTTP()
 
@@ -143,13 +143,10 @@ final class TTPUpdateRetryTests: XCTestCase {
         // being reached, which is the branch this case is about.
         await Self.updateResponses.waitUntilEntered()
         task.cancel()
+        Self.updateResponses.release()
 
-        let failure = await chargeFailure(of: task)
-        guard failure?.type == .paymentNotClosed else {
-            return XCTFail("expected the close to be reported, got \(String(describing: failure))")
-        }
-        XCTAssertEqual(failure?.capture, .charged)
-        XCTAssertEqual(failure?.paymentTransId, Self.paymentTransId)
+        let result = try await task.value
+        XCTAssertEqual(result.paymentTransId, Self.paymentTransId)
     }
 
     func testCancellingTheCloseOfARefusedCardIsStillReportedAsRefused() async throws {
@@ -159,6 +156,7 @@ final class TTPUpdateRetryTests: XCTestCase {
         let task = Task { try await charge(ttp) }
         await Self.updateResponses.waitUntilEntered()
         task.cancel()
+        Self.updateResponses.release()
 
         let failure = await chargeFailure(of: task)
         XCTAssertEqual(failure?.type, .cardDeclined)
@@ -166,18 +164,17 @@ final class TTPUpdateRetryTests: XCTestCase {
         XCTAssertEqual(failure?.paymentTransId, Self.paymentTransId)
     }
 
-    func testCancellingTheCloseOfAnOutcomeThatIsNeitherSaysItIsUnknown() async throws {
+    func testCancellingTheCloseOfAnOutcomeThatIsNeitherFinishesItAndSaysItIsUnknown() async throws {
         Self.updateResponses.holdOpen()
         let ttp = try await makeReadyTTP(outcome: .indeterminate)
 
         let task = Task { try await charge(ttp) }
         await Self.updateResponses.waitUntilEntered()
         task.cancel()
+        Self.updateResponses.release()
 
         let failure = await chargeFailure(of: task)
-        guard failure?.type == .paymentNotClosed else {
-            return XCTFail("expected the close to be reported, got \(String(describing: failure))")
-        }
+        XCTAssertEqual(failure?.type, .paymentOutcomeUnknown)
         XCTAssertEqual(failure?.capture, .unknown)
         XCTAssertEqual(failure?.paymentTransId, Self.paymentTransId)
     }
@@ -241,6 +238,33 @@ final class TTPUpdateRetryTests: XCTestCase {
         }
         XCTAssertEqual(failure?.capture, .charged)
         XCTAssertEqual(failure?.paymentTransId, Self.paymentTransId)
+    }
+
+    // MARK: - The status a failed close carries
+
+    func testABare404OnTheCloseOfAnApprovedSaleIsAnUnclosedPaymentCarryingItsStatus() async throws {
+        Self.updateResponses.script([404, 200])
+        let ttp = try await makeReadyTTP(outcome: .approved)
+
+        let failure = await chargeFailure(ttp)
+
+        XCTAssertEqual(failure?.type, .paymentNotClosed)
+        XCTAssertEqual(failure?.httpStatus, 404)
+        XCTAssertEqual(failure?.rawCode, "A01", "the code the answer's body named")
+        XCTAssertEqual(failure?.capture, .charged)
+        XCTAssertEqual(failure?.paymentTransId, Self.paymentTransId)
+        XCTAssertEqual(Self.updateResponses.sends, 1, "a 404 is not retried")
+        XCTAssertEqual(ttp.sessionState, .ready, "the session is not marked not enabled")
+    }
+
+    func testACloseThatKeepsFailingCarriesTheLastAnswersStatus() async throws {
+        Self.updateResponses.script([500, 500, 500])
+        let ttp = try await makeReadyTTP(outcome: .approved)
+
+        let failure = await chargeFailure(ttp)
+
+        XCTAssertEqual(failure?.type, .paymentNotClosed)
+        XCTAssertEqual(failure?.httpStatus, 500)
     }
 
     // MARK: - Fixture
@@ -444,7 +468,7 @@ final class TTPUpdateRetryTests: XCTestCase {
 
     private func charge(_ ttp: PayabliTTP) async throws -> TransactionResult {
         try await ttp.charge(
-            paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: "USD")
+            paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd)
         )
     }
 

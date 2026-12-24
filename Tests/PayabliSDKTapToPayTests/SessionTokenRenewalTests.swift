@@ -7,9 +7,12 @@ import XCTest
 /// When a device route refuses a session sequence's token, the sequence renews it and reruns from its first call, a
 /// single time: `initialize()`, the activation, and the repair a charge runs first. The first refusal lands nowhere, a
 /// second reaches the caller as 1002, and a binding the service no longer holds is not renewed at all.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class SessionTokenRenewalTests: XCTestCase {
+    /// The service's words for a binding it no longer holds.
+    private static let revocationText = "Device not attested or attestation revoked"
+
     private var stub = RenewalStub()
     private var tokens = TokenCalls()
 
@@ -79,6 +82,7 @@ final class SessionTokenRenewalTests: XCTestCase {
         let failure = await failure { try await ttp.initialize() }
 
         XCTAssertEqual((failure as? any PayabliError)?.code, 1002, "got \(failure)")
+        XCTAssertEqual((failure as? any PayabliError)?.httpStatus, 401, "the second refusal was answered")
         XCTAssertEqual(ttp.sessionState, .failed(reason: .serviceUnavailable))
         XCTAssertEqual(stub.configBearers.count, 2)
         XCTAssertEqual(tokens.count, 2, "renewed once only")
@@ -111,7 +115,7 @@ final class SessionTokenRenewalTests: XCTestCase {
         let (ttp, _, attestation, _) = try makeTTP()
         attestation.isAlreadyAttested = true
         stub.configStatuses = [401]
-        stub.configRefusalText = BindingRefusal.text
+        stub.configRefusalText = Self.revocationText
 
         let failure = await failure { try await ttp.initialize() }
 
@@ -150,6 +154,20 @@ final class SessionTokenRenewalTests: XCTestCase {
         XCTAssertEqual(stub.configBearers.count, 3)
     }
 
+    /// The repair is entered once, before the run a refused token repeats, so the rerun starts where the refusal
+    /// arrived and a host sees each state once.
+    func testARepairRefusedOnceEntersEachStateOnce() async throws {
+        let ttp = try await makeExpiredTTP()
+        stub.configStatuses = [401]
+        var seen: [PayabliTTPSessionStateCode] = []
+        let observation = ttp.addSessionStateObserver { seen.append(ttp.sessionStateCode) }
+
+        try await ttp.reinitialize()
+        observation.cancel()
+
+        XCTAssertEqual(seen, [.reinitializing, .fetchingConfig, .initializingReader, .ready])
+    }
+
     func testASecondRefusalOnARepairReportsAnExpiredToken() async throws {
         let ttp = try await makeExpiredTTP()
         stub.configStatuses = [401, 401]
@@ -164,7 +182,7 @@ final class SessionTokenRenewalTests: XCTestCase {
         let ttp = try await makeExpiredTTP()
         stub.configStatuses = [401]
 
-        let result = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: "USD"))
+        let result = try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 1, currency: .usd))
 
         XCTAssertEqual(result.paymentTransId, RenewalStub.paymentTransId)
         XCTAssertEqual(stub.configBearers.count, 3, "initialize, the refused repair, the renewed repair")
@@ -233,7 +251,7 @@ final class SessionTokenRenewalTests: XCTestCase {
         attestation.attestFailuresFirst = [PinnedTokenRefusal()]
 
         try await ttp.initialize()
-        await ttp.reports.sent()
+        await TelemetryRecorders.settled()
         await ttp.session.telemetry.flush()
 
         let events = await telemetry.batches.flatMap { $0 }
@@ -255,11 +273,41 @@ final class SessionTokenRenewalTests: XCTestCase {
         attestation.attestFailuresFirst = [PinnedTokenRefusal(), PinnedTokenRefusal()]
 
         _ = await failure { try await ttp.initialize() }
-        await ttp.reports.sent()
+        await TelemetryRecorders.settled()
         await ttp.session.telemetry.flush()
 
         let names = await telemetry.batches.flatMap { $0 }.map(\.event)
         XCTAssertEqual(names.filter { $0 == "ttp.attestation.failed" }.count, 2, "\(names)")
+    }
+
+    // MARK: - Nothing before the outcome
+
+    func testAnActivationRefusedOnceAndRenewedRecordsNoErrorAndMovesOnlyToIdle() async throws {
+        let (ttp, attestation) = try await makePendingTTP()
+        attestation.activationFailuresFirst = [PinnedTokenRefusal()]
+        let pending = ttp.sessionState
+        var seen: [PayabliTTPSessionState] = []
+        let watching = ttp.$sessionState.sink { seen.append($0) }
+
+        try await ttp.activateDevice(activationCode: "123456")
+        watching.cancel()
+
+        XCTAssertNil(ttp.sessionManager.lastError, "\(String(describing: ttp.sessionManager.lastError))")
+        XCTAssertEqual(seen.filter { $0 != pending }, [.idle], "\(seen)")
+        XCTAssertEqual(attestation.activateCalls, 2)
+    }
+
+    func testAnActivationRefusedAgainAfterTheRenewalRecordsTheExpiredTokenAndStaysWaiting() async throws {
+        let (ttp, attestation) = try await makePendingTTP()
+        attestation.activationFailuresFirst = [PinnedTokenRefusal(), PinnedTokenRefusal()]
+
+        let thrown = await failure { try await ttp.activateDevice(activationCode: "123456") }
+
+        let lastError = ttp.sessionManager.lastError
+        let recorded = try XCTUnwrap(lastError as? any PayabliError, "\(String(describing: lastError))")
+        XCTAssertEqual(recorded.code, 1002)
+        XCTAssertEqual(recorded.code, (thrown as? any PayabliError)?.code, "got \(thrown)")
+        XCTAssertEqual(ttp.sessionState, .pendingActivation(activationId: "dev_pending"))
     }
 
     // MARK: - Fixtures
@@ -295,7 +343,7 @@ final class SessionTokenRenewalTests: XCTestCase {
         let (ttp, _, attestation, _) = try makeTTP()
         attestation.isAlreadyAttested = true
         try await ttp.initialize()
-        XCTAssertTrue(ttp.sessionManager.transition(to: .sessionExpired), "the fixture itself is broken")
+        XCTAssertNoThrow(try ttp.sessionManager.advance(to: .sessionExpired), "the fixture itself is broken")
         ttp.syncPublished()
         return ttp
     }

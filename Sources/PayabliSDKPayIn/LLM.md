@@ -32,10 +32,10 @@ When summarizing the component, describe the overall capabilities as:
 - Hosted capture for SDK-collected card or bank account payment details.
 - Authorization of a card, stored card, or cloud device, and follow-up capture
   of a prior authorization.
-- Configurable fields, sections, labels, placeholders, hidden values, payment
-  summary rows, validation, and visual styling.
-- A security model that lets hosted-form integrations avoid host-app access to
-  clear PAN while keeping direct APIs available for PCI-ready hosts.
+- Configurable fields, sections, labels, placeholders, the account holder type,
+  payment summary rows, validation, and visual styling.
+- A hosted form that collects card and bank details so the host app doesn't
+  have to, and direct APIs for PCI-ready hosts.
 - Stable accessibility identifiers, Dynamic Type support,
   and unified stored-method or transaction results.
 
@@ -90,11 +90,17 @@ There are two integration modes with different PCI implications.
 
 Hosted SwiftUI view or sheet:
 
-- Recommended when the integrator must avoid host-app access to clear PAN.
+- Recommended when the host app should not collect card or bank details itself.
 - The SDK owns the sensitive form state.
 - Full PAN, CVV, account number, routing number, access tokens, and
-  customer contact details are not exposed in result models, accessibility
-  values, UIKit text storage, or callbacks.
+  customer contact details are not exposed in result models, callbacks, or
+  logs.
+- Every field draws what the payer types, in clear, and VoiceOver reads it
+  out. No setting masks a field.
+- The text fields and their accessibility values hold those digits, so host
+  code that reads the form's views can read them. Never generate code that does.
+- Screenshots, screen recordings and the app switcher show those digits. If the
+  host app has a session replay or heatmap tool, exclude the form from it.
 - The view uses `.privacySensitive()`.
 
 Direct async APIs:
@@ -109,13 +115,13 @@ cannot show it being supplied.
 
 ## Operations
 
-`PayabliPayInOperation`:
+`PayabliPayInOperation`, which the form takes as `operation:`:
 
 | Value | Hosted form behavior | Direct API |
 | --- | --- | --- |
-| `.storePaymentMethod` | Collects card or bank account and calls token storage. | `addPaymentMethod`, `addCard`, `addBankAccount` |
-| `.capture` | Collects card or bank account and sends a MoneyIn getpaid request using `requestConfiguration`. | `capture(_:)` supports card, bank account, stored method, cloud, check, and cash. |
-| `.authorize` | Collects card only and sends a MoneyIn authorize request using `requestConfiguration`. | `authorize(_:)` accepts card, stored card, and cloud. |
+| `.storePaymentMethod(options)` | Collects card or bank account and calls token storage with `options`. `options` defaults to empty. | `storeMethod(_:)` |
+| `.capture(configuration)` | Collects card or bank account and sends a MoneyIn getpaid request built from `configuration`. | `capture(_:)` supports card, bank account, stored method, cloud, check, and cash. |
+| `.authorize(configuration)` | Collects card only and sends a MoneyIn authorize request built from `configuration`. | `authorize(_:)` accepts card, stored card, and cloud. |
 
 `captureAuthorizedTransaction(_:)` is a separate direct API for a prior
 authorization. It does not render as a hosted form mode.
@@ -140,11 +146,7 @@ Authorize guidance:
 The public initializer:
 
 ```swift
-PayabliPayIn(
-    session: PayabliSession,
-    operation: PayabliPayInOperation = .storePaymentMethod,
-    requestConfiguration: PayabliPayInRequestConfiguration? = nil
-)
+PayabliPayIn(session: PayabliSession)
 ```
 
 Public state:
@@ -154,41 +156,43 @@ Public state:
   published here: `voidTransaction(_:)` returns its result to its caller and
   leaves this as the last submission left it.
 - `lastStoredPaymentMethod`: convenience accessor for stored-method results.
-- `operation`: current operation.
-- `requestConfiguration`: transaction configuration used by hosted capture and
-  authorize forms.
 
 Configuration methods:
 
-- `configure(config:)`: keeps the installed session when `config` matches it. A different
-  configuration is not applied, and later submissions fail with `invalidConfiguration`.
+- `configure(config:)`: keeps the flow on the session it was built on, when that session is installed and
+  `config` matches it. Otherwise nothing is applied and later submissions fail with `invalidConfiguration`;
+  a flow for a newly installed session is built on that session.
 - `configure(config:theme:)`; theme is accepted for component uniformity.
-- `configure(operation:requestConfiguration:)`
-- `configure(requestConfiguration:)`
 
 ## Hosted SwiftUI View
 
 Inline form:
 
 ```swift
-PayabliPayInView(
-    component: paymentFlow,
+PayabliPayInForm(
+    payIn: paymentFlow,
+    operation: .capture(payment),
     configuration: configuration,
+    labels: labels,
     style: style,
-    onCompleted: { result in
-        switch result.kind {
-        case .storedPaymentMethod:
-            // A stored-method id is a token: keep it, do not log it.
-            storedMethodId = result.storedPaymentMethod?.storedMethodId
-            storedMethodType = result.storedPaymentMethod?.method
-        case .transaction:
+    onCompleted: { success in
+        switch success {
+        case let .payment(result):
             paymentTransId = result.transaction?.paymentTransId
+        case let .method(stored):
+            // A stored-method id is a token: keep it, do not log it.
+            storedMethodId = stored.storedMethodId
+            storedMethodType = stored.method
         }
     },
-    onError: { error in
+    onFailed: { error in
         // The form has already shown the payer a message. Keep the code; don't show
         // or log the description, which can quote what was submitted.
         errorCode = (error as? any PayabliError)?.code
+    },
+    onMethodChanged: { method in
+        // The payer switched method, or the configuration withdrew the chosen one.
+        // Never called for the method the form opens with.
     }
 )
 ```
@@ -198,54 +202,64 @@ Sheet:
 ```swift
 .payabliPayInSheet(
     isPresented: $isPresented,
-    component: paymentFlow,
+    payIn: paymentFlow,
+    operation: .capture(payment),
     configuration: configuration,
+    labels: labels,
     sheetConfiguration: PayabliPayInSheetConfiguration(
         title: "Payment",
         subtitle: "Review and submit"
     ),
     style: style,
-    onCompleted: { result in
-        outcome = result.code
+    onCompleted: { success in
+        switch success {
+        case let .payment(result):
+            outcome = result.code
+        case .method:
+            outcome = "stored"
+        }
     },
-    onError: { error in
+    onFailed: { error in
         // The form has already shown the payer a message. Keep the code; don't show
         // or log the description, which can quote what was submitted.
         errorCode = (error as? any PayabliError)?.code
-    }
+    },
+    onMethodChanged: { _ in }
 )
 ```
 
 ## Direct Store APIs
 
 ```swift
-let storedCard = try await paymentFlow.addCard(
-    PayabliPayInCardData(
+let storedCard = try await paymentFlow.storeMethod(PayabliPayInStoreRequest(
+    instrument: .card(PayabliPayInCardData(
         cardNumber: "4111111111111111",
-        expiration: "02/28",
-        cardholderName: "Jane Doe",
-        cvv: "123",
-        billingZip: "33139"
-    ),
-    options: PayabliPayInOptions(
+        expiryMonth: 2,
+        expiryYear: 2028,
+        securityCode: "123",
+        holderName: "Jane Doe",
+        postalCode: "33139"
+    )),
+    options: PayabliPayInStoreOptions(
         createAnonymous: false,
         forceCustomerCreation: true,
         source: "ios-sdk"
     )
-)
+))
 ```
 
 ```swift
-let storedBankAccount = try await paymentFlow.addBankAccount(
-    PayabliPayInBankAccountData(
+let storedBankAccount = try await paymentFlow.storeMethod(PayabliPayInStoreRequest(
+    instrument: .bankAccount(PayabliPayInBankAccountData(
         accountNumber: "111111111111",
+        routingNumber: "123456780",
         accountType: .checking,
         holderName: "Jane Doe",
-        routingNumber: "123456780",
-        secCode: .web,
-        holderType: .personal
-    )
-)
+        holderType: .personal,
+        secCode: .web
+    )),
+    options: PayabliPayInStoreOptions()
+))
 ```
 
 `PayabliPayInCardData` fields:
@@ -253,25 +267,28 @@ let storedBankAccount = try await paymentFlow.addBankAccount(
 | Field | Notes |
 | --- | --- |
 | `cardNumber` | Full PAN. Direct API only; PCI-sensitive. Digits are normalized before request. |
-| `expiration` | Accepts `MMYY` or `MM/YY`; normalized to `MM/YY` for capture. |
-| `cardholderName` | Required. |
-| `cvv` | Required. Direct API only; PCI-sensitive. |
-| `billingZip` | Postal code for card billing. Default label is `Postal code`. |
+| `expiryMonth` | `1` to `12`. |
+| `expiryYear` | Four digits, `2099` at the latest. An expiry before the current month is refused before sending, with `VALIDATION_ERROR`. |
+| `securityCode` | Required. Direct API only; PCI-sensitive. |
+| `holderName` | Required. |
+| `postalCode` | Postal code for card billing. Default label is `Postal code`. |
 
 `PayabliPayInBankAccountData` fields:
 
 | Field | Notes |
 | --- | --- |
 | `accountNumber` | Required. Direct API only; sensitive. |
+| `routingNumber` | Required routing number; checksum validation enabled by default. |
 | `accountType` | `.checking` or `.savings`; raw values are `Checking` and `Savings`. |
 | `holderName` | Required account holder name. |
-| `routingNumber` | Required routing number; checksum validation enabled by default. |
-| `secCode` | Optional; defaults to `.web`. Values: `.ppd`, `.web`, `.tel`, `.ccd`, `.boc`. |
 | `holderType` | Optional `.personal` or `.business`. |
-| `device` | Optional device identifier for bank account request payloads. |
+| `secCode` | Optional; `WEB` is sent when none is given. Values: `.ppd`, `.web`, `.tel`, `.ccd`, `.boc`. |
 
-`PayabliPayInOptions` is a typealias for
-`PayabliPayInTokenStorageOptions`. It carries no idempotency key: a repeat is not
+`cardNumber`, `securityCode` and `accountNumber` are passed as `String` and copied into buffers the SDK overwrites once each request is written. They can be set, and never read back from the value.
+
+`PayabliPayInStoreOptions` is what a store request carries besides the
+instrument, and what a form's `.storePaymentMethod(options)` sends. The form
+configuration carries none. It carries no idempotency key: a repeat is not
 recognizable on the store route, so a key sent there is read by nothing.
 
 | Field | Meaning |
@@ -295,10 +312,10 @@ recognizable on the store route, so a key sent there is read by nothing.
 
 | Field | Notes |
 | --- | --- |
-| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0, and greater than `serviceFee` plus `surchargeFee`. |
+| `totalAmount` | Required. The amount charged, including any surcharge sent. Must be greater than 0. |
 | `serviceFee` | Optional. Must not be negative. Currency JSON is normalized to two decimals such as `0.10`. |
 | `surchargeFee` | Optional. Already included in `totalAmount`. Must not be negative. Currency JSON is normalized to two decimals such as `0.30`. |
-| `currency` | Optional processor currency, for example `USD`. |
+| `currency` | Optional `PayabliCurrency`, for example `.usd`. When omitted, the payment is sent in USD. |
 | `checkNumber` | Optional for check flows. |
 | `checkUniqueId` | Optional for check flows. |
 
@@ -309,15 +326,15 @@ authorize forms:
 | --- | --- |
 | `paymentDetails` | Required amount/fee/currency details. |
 | `accountId` | Optional account identifier. |
-| `customerData` | Defaults or hidden customer data merged with form customer fields. |
+| `customerData` | Customer data merged with the form's customer fields. |
 | `ipAddress` | Optional customer IP address. |
-| `orderDescription` | Optional order description; hosted form order description can override this. |
+| `orderDescription` | Optional order description. |
 | `orderId` | Optional merchant order ID. |
 | `source` | Optional integration source string. |
 | `subdomain` | Optional subdomain query value. |
 | `subscriptionId` | Optional subscription ID. |
-| `paymentReference` | Optional. Your app's own name for the payment, kept on the device and never sent. Left unset on a new payment, the SDK names the payment and returns the name on `submissionInterrupted`. A call your app cancels throws `CancellationError`, whose outcome is unknown and which carries no name, so an app that cancels charges names each payment. A blank one is refused with `invalidInput("The paymentReference cannot be blank.")`. The SDK makes and keeps every idempotency key; the app never sets one. |
-| `attempt` | `.newPayment` by default, which sends a new key. `.retry` after `submissionInterrupted`, naming the same `paymentReference`, sends that payment's held key, so the service refuses a repeat; a refused retry ends in `submissionInterrupted` with type `.retryRefused`. A retry must describe the same payment (amount, fee, surcharge, currency, kind of method, and the order ID if the first attempt set one), or it is refused unsent with `.retryNotSamePayment` and the key stays. A retry that names no `paymentReference` is refused unsent with `invalidInput("A retry must name the paymentReference of the payment it repeats.")`; a retry naming a reference with nothing held sends a new key. A new payment naming a reference whose payment is still unresolved is refused unsent with `.paymentReferenceOpen`, as is any call, a retry included, on a payment or transaction another `PayabliPayIn` is still sending. Every `PayabliPayIn` for the same entry point and environment shares the held keys. |
+| `paymentReference` | Optional. Your app's own name for the payment, kept on the device and never sent. Left unset on a new payment, the SDK names the payment and returns the name on `PayabliPayInError.Unsettled`. A call your app cancels throws `CancellationError`, whose outcome is unknown and which carries no name, so an app that cancels charges names each payment. A blank one is refused with `PayabliPayInError.InvalidInput`, field `paymentReference`, reason "The paymentReference cannot be blank.". The SDK makes and keeps every idempotency key; the app never sets one. |
+| `attempt` | `.newPayment` by default, which sends a new key. `.retry` after `Unsettled`, naming the same `paymentReference`, sends that payment's held key, so the service refuses a repeat; a refused retry ends in `Unsettled` with type `.retryRefused`. A retry must describe the same payment (amount, fee, surcharge, currency with an omitted one read as USD, kind of method, and the order ID if the first attempt set one), or it is refused unsent with `.retryNotSamePayment` and the key stays. A retry that names no `paymentReference` is refused unsent with `InvalidInput`, field `paymentReference`; a retry naming a reference with nothing held sends a new key. A new payment naming a reference whose payment is still unresolved is refused unsent with `.paymentReferenceOpen`, as is any call, a retry included, on a payment or transaction another `PayabliPayIn` is still sending. Every `PayabliPayIn` for the same entry point and environment shares the held keys. |
 | `achValidation` | Verifies a bank account before it is debited. `true` adds the check to any the merchant's account already applies, and never turns one off. A failed check is a decline. |
 | `forceCustomerCreation` | Applies only when the payer can't be matched to an existing customer: `true` creates a new customer record each time. No effect when the payer is identified. |
 | `validation` | Client validation toggles. |
@@ -331,7 +348,7 @@ let request = PayabliPayInRequest(
         paymentDetails: PayabliPayInPaymentDetails(
             totalAmount: 1.00,
             serviceFee: 0.10,
-            currency: "USD"
+            currency: .usd
         ),
         orderDescription: "iOS checkout",
         source: "ios-sdk"
@@ -372,7 +389,7 @@ let captured = try await paymentFlow.captureAuthorizedTransaction(
         paymentDetails: PayabliPayInPaymentDetails(
             totalAmount: 1.00,
             serviceFee: 0.10,
-            currency: "USD"
+            currency: .usd
         )
     )
 )
@@ -381,7 +398,7 @@ let captured = try await paymentFlow.captureAuthorizedTransaction(
 ## Form Configuration Reference
 
 `PayabliPayInFormConfiguration` controls method availability, field
-layout, labels, placeholders, hidden defaults, validation, and payment summary
+layout, labels, placeholders, the holder type, validation, and payment summary
 display.
 
 | Field | Default | Purpose |
@@ -389,21 +406,21 @@ display.
 | `allowedMethods` | `[.card, .bankAccount]` | Which hosted methods can be selected. Authorize is normalized to card only. |
 | `defaultMethod` | `.card` | Initial selected method when it is included in `allowedMethods`. |
 | `cardFieldOrder` | cardholder, number, expiration, CVV, postal code | Legacy flat field order for card. Used when custom sections are not supplied. |
-| `bankFieldOrder` | holder, routing, account, account type, holder type | Legacy flat field order for the bank account. `secCode` is hidden from the form. |
+| `bankFieldOrder` | holder, routing, account, account type, holder type | Legacy flat field order for the bank account. The form never asks for a SEC code and sends `WEB`. |
 | `cardSections` | card fields, then an untitled summary | Section grouping for card UI. Section titles are configurable; an untitled summary is headed "Payment". |
 | `bankSections` | bank account fields, then an untitled summary | Section grouping for the bank account form. Section titles are configurable; an untitled summary is headed "Payment". |
-| `hiddenValues` | defaults with `secCode = .web` | Values included in submissions without rendering editable fields. |
+| `accountHolderType` | nil | The holder type sent when the form doesn't show `.accountHolderType`. When it does, the payer's choice is sent. |
 | `options` | empty options | Token-storage options for hosted store-payment-method submissions. |
-| `labels` | default labels | Form title, subtitle, submit text, field labels, and placeholders. |
 | `labelLayout` | `.external` | High-level label mode: `.external` or `.placeholder`. |
 | `showsFieldLabels` | follows `labelLayout` | Global visible-label switch. Set false for placeholder-only UI. |
 | `hiddenFieldLabels` | empty set | Hide labels for specific fields while preserving accessibility labels. |
-| `formatting` | card spaces on, `/`, account number masking on | Input formatting behavior. |
+| `formatting` | card spaces on, `/` | Input formatting behavior. |
 | `inputSizing` | 52pt high, 14pt padding | Default and per-field input size. Height is clamped to accessibility minimum. |
 | `cardBrandIconPlacement` | `.trailing` | `.leading`, `.trailing`, or `.hidden`. |
-| `errorMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
+| `failureMessagePlacement` | `.aboveSubmitButton` | `.top` or `.aboveSubmitButton`. |
+| `showsFailureMessage` | `true` | Whether the form draws its failure message. The marks a failure puts on fields stay, and the failure still reaches the host. |
 | `requiredFields` | amount always required | Optional fields that should be required when visible. |
-| `paymentSummary` | amount/fee defaults | Read-only Amount and Fee rows for capture/authorize. |
+| `paymentSummary` | fee/total defaults | Read-only Fee, Surcharge and Total rows for capture/authorize. |
 
 All `PayabliPayInField` values:
 
@@ -412,22 +429,19 @@ All `PayabliPayInField` values:
 | `.cardholderName` | Name on card | Card |
 | `.cardNumber` | Card number | Card |
 | `.cardExpiration` | Expiration | Card |
-| `.cardCvv` | CVV | Card |
-| `.cardZip` | Postal code | Card |
+| `.cardSecurityCode` | CVV | Card |
+| `.cardPostalCode` | Postal code | Card |
 | `.accountHolder` | Account holder | Bank account |
 | `.routingNumber` | Routing number | Bank account |
 | `.accountNumber` | Account number | Bank account |
 | `.accountType` | Account type | Bank account |
 | `.accountHolderType` | Holder type | Bank account |
-| `.secCode` | SEC code | bank account hidden value; not rendered by default |
-| `.deviceId` | Device | bank account, optional |
-| `.methodDescription` | Description | Customer/method metadata |
 | `.firstName` | First name | Customer |
 | `.lastName` | Last name | Customer |
 | `.customerNumber` | Customer number | Customer |
 | `.billingEmail` | Billing email | Customer |
-| `.billingZip` | Billing postal code | Customer |
-| `.amount` | Amount | Payment summary |
+| `.billingPostalCode` | Billing postal code | Customer |
+| `.amount` | Amount | Payment summary, drawing no row |
 | `.serviceFee` | Fee | Payment summary |
 | `.surchargeFee` | Surcharge | Payment summary |
 
@@ -451,14 +465,14 @@ let configuration = PayabliPayInFormConfiguration(
     cardSections: [
         PayabliPayInFieldSection(
             title: "Card Information",
-            fields: [.cardholderName, .cardNumber, .cardExpiration, .cardCvv, .cardZip],
+            fields: [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode],
             inputVerticalSpacing: 4,
             inputHorizontalSpacing: 8,
             fieldVerticalSpacings: [.cardNumber: 2]
         ),
         PayabliPayInFieldSection(
             title: "Customer Information",
-            fields: [.firstName, .lastName, .billingEmail, .billingZip]
+            fields: [.firstName, .lastName, .billingEmail, .billingPostalCode]
         )
     ]
 )
@@ -466,7 +480,7 @@ let configuration = PayabliPayInFormConfiguration(
 
 ## Labels And Placeholders
 
-`PayabliPayInLabels`:
+`PayabliPayInFormLabels`:
 
 | Field | Default | Purpose |
 | --- | --- | --- |
@@ -476,6 +490,10 @@ let configuration = PayabliPayInFormConfiguration(
 | `fieldLabels` | `defaultFieldLabels` | Visible and accessibility labels per field. |
 | `fieldPlaceholders` | empty | Placeholder text per field. |
 | `total` | nil (`Total`) | Label on the payment summary's Total row. |
+| `declinedMessage` | `nil` | The payer's message for a declined submission; `nil` or blank reads the SDK's own. |
+| `retryLaterMessage` | `nil` | The payer's message when the same submission may work later; `nil` or blank reads the SDK's own. |
+| `outcomeUnknownMessage` | `nil` | The payer's message when a submission may have gone through; `nil` or blank reads the SDK's own. |
+| `otherMessage` | `nil` | The payer's message for every failure category but the three named ones; `nil` or blank reads the SDK's own. |
 
 Visual labels can be hidden globally or per field. Accessibility labels are
 still derived from `fieldLabels`.
@@ -484,20 +502,19 @@ Placeholder-only example:
 
 ```swift
 let placeholderFields: [PayabliPayInField] = [
-    .cardholderName, .cardNumber, .cardExpiration, .cardCvv, .cardZip,
-    .firstName, .lastName, .billingEmail, .billingZip
+    .cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode,
+    .firstName, .lastName, .billingEmail, .billingPostalCode
 ]
 
-let labels = PayabliPayInLabels(
+let labels = PayabliPayInFormLabels(
     title: "Payment",
     submitButton: "Submit Payment",
     fieldPlaceholders: Dictionary(uniqueKeysWithValues: placeholderFields.map {
-        ($0, PayabliPayInLabels.defaultFieldLabels[$0] ?? $0.rawValue)
+        ($0, PayabliPayInFormLabels.defaultFieldLabels[$0] ?? $0.rawValue)
     })
 )
 
 let configuration = PayabliPayInFormConfiguration(
-    labels: labels,
     labelLayout: .placeholder,
     showsFieldLabels: false,
     hiddenFieldLabels: Set(placeholderFields)
@@ -507,21 +524,6 @@ let configuration = PayabliPayInFormConfiguration(
 Use `Postal code` for postal-code user-facing copy unless an integrator
 intentionally overrides the label.
 
-## Hidden Values
-
-`PayabliPayInHiddenValues`:
-
-| Field | Default | Purpose |
-| --- | --- | --- |
-| `accountHolderType` | nil | Hidden account holder type. |
-| `secCode` | `.web` | Hidden SEC code. |
-| `deviceId` | nil | Hidden device ID. |
-| `methodDescription` | nil | Hidden stored-method description. |
-| `customerData` | nil | Hidden/default customer data merged into the request. |
-
-Hidden values are useful when the integrator does not want an input displayed
-but must still send a value.
-
 ## Formatting And Sizing
 
 `PayabliPayInFormatting`:
@@ -530,7 +532,6 @@ but must still send a value.
 | --- | --- | --- |
 | `insertsCardNumberSpaces` | true | Formats card number groups visually. |
 | `expirationSeparator` | `/` | Separator used in expiration entry. Empty strings resolve to `/`. |
-| `masksAccountNumber` | true | Masks account number entry in the hosted field. |
 
 `PayabliPayInInputSizing`:
 
@@ -550,20 +551,19 @@ but must still send a value.
 ## Payment Summary
 
 Capture and authorize hosted forms display read-only payment summary rows before
-submit: Fee and Surcharge when sent as something other than zero, Amount (the total
-less the fee and the surcharge) beside either one unless `showsBaseAmount` is false, and Total
-whenever it is not zero. The last `.summary` section listed places and titles them;
+submit: Fee and Surcharge when sent as something other than zero, and Total
+whenever it is not zero, each the figure supplied. The last `.summary` section listed places and titles them;
 without one, a summary is added after the inputs. Rows are vertical. Labels are left aligned; values are right aligned.
-Relabel a money row through `PayabliPayInLabels.fieldLabels`, and the Total label
-through `PayabliPayInLabels.total`.
+Relabel a money row through `PayabliPayInFormLabels.fieldLabels`, and the Total label
+through `PayabliPayInFormLabels.total`.
 A host that draws its own summary reads each row from `PayabliPayInSummaryRows`. `labelText(for:labels:)` and `totalLabelText(labels:)` give the labels.
 `rowAmount(for:paymentDetails:)` and `totalRowAmount(paymentDetails:)` give the figures as
 `Decimal?`, where nil means the form draws no row. When submit would refuse the payment details,
 every figure is nil and the form draws no summary. A card or bank account submit refuses does not
-empty the summary. Amount is the total amount less the service
-fee and any surcharge, and Total is the total amount, which includes any surcharge sent.
+empty the summary. The fee and surcharge figures are the ones supplied, `.amount` has none, and
+Total is the total amount, which includes any surcharge sent.
 `formattedAmount(_:currency:)` writes a
-figure the way the form does.
+figure the way the form does. Pass the payment details' `PayabliCurrency?`; nil is drawn as USD, the currency an omitted one is sent in.
 
 `PayabliPayInPaymentSummaryConfiguration`:
 
@@ -591,11 +591,11 @@ PayabliPayInPaymentSummaryConfiguration(
 
 ## Style Reference
 
-Use `PayabliPayInStyle` for visual customization. The style can be
+Use `PayabliPayInFormStyle` for visual customization. The style can be
 passed directly to the view/sheet or injected with
 `.payabliPayInStyle(style)`.
 
-`PayabliPayInStyle`:
+`PayabliPayInFormStyle`:
 
 | Field | Purpose |
 | --- | --- |
@@ -723,24 +723,19 @@ Custom fonts:
 | Field | Meaning |
 | --- | --- |
 | `kind` | `.storedPaymentMethod` or `.transaction`. |
-| `code` | Stored-method result code or MoneyIn response code. |
-| `reason` | Result reason/result text. |
+| `code` | `1` for a stored method, or the MoneyIn response code. |
+| `reason` | The payment's reason; `nil` for a stored method. |
 | `explanation` | API explanation where present. |
 | `action` | API action/todo where present. |
 | `transaction` | Present for capture/authorize/capture-authorized responses. |
 | `storedPaymentMethod` | Present for token-storage responses. |
-| `apiResponse` | Full MoneyIn v2 response for transaction operations. |
 
 Stored-method result fields:
 
 - `storedMethodId`
 - `method`, the `PayabliPayInStoredMethodType` to charge it as
 - `methodReferenceId`
-- `resultCode`
-- `resultText`
 - `customerId`
-- `responseText`
-- `apiResponse`
 
 Transaction result fields:
 
@@ -775,8 +770,9 @@ Generated code must preserve:
   hidden visually
 - Dynamic Type behavior and vertical stacking at accessibility sizes
 - decorative card brand icons unless a useful hint is needed
-- no clear PAN, CVV, account number, routing number, access token, or customer
-  contact details in accessibility values
+- each field's accessibility value, which is the text the payer typed, or
+  "Empty"
+- no access token in accessibility values
 
 ## Validation
 
@@ -818,11 +814,13 @@ root README's "Other technologies" section shows how to write the native module.
 ## File Map
 
 - `PayabliPayIn.swift`: component facade and public operations.
-- `PayabliPayInView.swift`: hosted SwiftUI form.
+- `PayabliPayInForm.swift`: hosted SwiftUI form.
 - `PayabliPayInSheet.swift`: SwiftUI sheet modifier and sheet chrome.
+- `PayabliPayInFormLabels.swift`: the wording the form draws.
+- `PayabliPayInFailureMessage.swift`: the payer's message for a failure the form marks no field for.
 - `PayabliPayInFormConfiguration.swift`: field, section, label,
   placeholder, sizing, payment summary, and hosted form configuration.
-- `PayabliPayInStyle.swift`: fonts, colors, input, button, and layout
+- `PayabliPayInFormStyle.swift`: fonts, colors, input, button, and layout
   style model.
 - `PayabliPayInTypes.swift`: operation, transaction, request, result,
   and payment-method models.

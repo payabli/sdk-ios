@@ -6,7 +6,7 @@ import XCTest
 /// A refusal naming the entry point reports `ENTRY_POINT_REFUSED` and lands on a rejected configuration, from the
 /// configuration route and from setting the device up alike. A configuration 403 whose words name nothing classified
 /// still asks for an activation code.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class EntryPointRefusalTests: XCTestCase {
     private static let entryPointUnusable = "Entry point is not available for this request."
@@ -142,7 +142,12 @@ final class EntryPointRefusalTests: XCTestCase {
         storage: SecureStorage = InMemorySecureStorage()
     ) throws -> (PayabliTTP, AppAttestService) {
         let config = try PayabliConfig(entryPoint: "myEntry", environment: .sandbox, tokenProvider: { "seed" })
-        let session = PayabliSession(config: config, urlSession: StubURLProtocol.makeSession())
+        let session = PayabliSession(
+            config: config,
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
+        )
         let attestation = AppAttestService(
             transport: session.transport,
             attestor: MockAppAttestor(),

@@ -19,11 +19,12 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         let transport = InMemoryTelemetryTransport()
         let session = PayabliSession(
             config: try makeConfig(),
-            urlSession: StubURLProtocol.makeSession(),
-            telemetryTransport: transport
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession(), telemetryTransport: transport),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
-        await session.telemetry.emit(TelemetryEventName.ttpInitializeStarted)
+        session.telemetry.record(TelemetryEventName.ttpInitializeStarted)
         await session.telemetry.flush()
 
         let events = await transport.batches.flatMap { $0 }
@@ -34,9 +35,9 @@ final class PayabliSessionTelemetryTests: XCTestCase {
 
     func testAnInstalledSessionReportsItsStartFirstWithNoHostCode() async throws {
         let transport = InMemoryTelemetryTransport()
-        let session = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
+        let session = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
 
-        await session.telemetry.emit(TelemetryEventName.ttpInitializeStarted)
+        session.telemetry.record(TelemetryEventName.ttpInitializeStarted)
         await session.telemetry.flush()
 
         let events = await transport.batches.flatMap { $0 }
@@ -45,9 +46,9 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         XCTAssertEqual(events.first?.sessionId, session.telemetry.sessionId)
     }
 
-    func testARefusedRepeatCallReportsAStartAndAFailureOnTheLiveSession() async throws {
+    func testARefusedRepeatCallReportsOnlyItsFailureOnTheLiveSession() async throws {
         let transport = InMemoryTelemetryTransport()
-        let live = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
+        let live = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
 
         do {
             try await PayabliSession.initialize(config: makeConfig(entryPoint: "other"))
@@ -56,12 +57,11 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         await live.telemetry.settled()
 
         let events = await transport.batches.flatMap { $0 }
-        guard events.map(\.event) == ["sdk.initialized", "sdk.initialize.started", "sdk.initialize.failed"] else {
+        guard events.map(\.event) == ["sdk.initialized", "sdk.initialize.failed"] else {
             return XCTFail("sent without a flush, because a failure leaves at once: \(events.map(\.event))")
         }
         XCTAssertTrue(events.allSatisfy { $0.sessionId == live.telemetry.sessionId && $0.entry == "demo" })
-        XCTAssertEqual(events[1].properties, ["state": "ready"])
-        let failed = events[2].properties
+        let failed = events[1].properties
         XCTAssertEqual(Set(failed.keys), ["outcome", "code", "error_number", "reason", "duration_ms"])
         XCTAssertEqual(failed["outcome"], "refused")
         XCTAssertEqual(failed["code"], "INVALID_CONFIGURATION")
@@ -70,9 +70,64 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         XCTAssertNotNil(Int(failed["duration_ms"] ?? ""))
     }
 
+    func testAFailedBuildOfANewSessionIsConvertedAndReportedOnTheInstalledOne() async throws {
+        let transport = InMemoryTelemetryTransport()
+        let live = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
+        // A finished credential is the state in which an initialize builds a new session.
+        live.machine.finish()
+        struct Foreign: Error {}
+
+        do {
+            _ = try await PayabliSession.initialize(
+                config: makeConfig(),
+                wiring: SessionWiring(makeSession: { _, _, _ in throw Foreign() })
+            )
+            XCTFail("the error the session's build threw reached the caller unconverted")
+        } catch let failure as PayabliGenericError {
+            XCTAssertEqual(failure.type, .unknown)
+            XCTAssertEqual(failure.reason, PayabliErrorType.unknown.message)
+            XCTAssertNil(failure.detail)
+            let redacted = try XCTUnwrap(failure.underlying as? RedactedCause)
+            XCTAssertEqual(redacted.originalType, String(reflecting: Foreign.self))
+        } catch {
+            XCTFail("not the SDK's unknown failure: \(error)")
+        }
+        XCTAssertTrue(PayabliSession.current === live, "a failed initialize leaves the installed session in place")
+        await live.telemetry.settled()
+
+        let events = await transport.batches.flatMap { $0 }
+        guard events.map(\.event) == ["sdk.initialized", "sdk.initialize.failed"] else {
+            return XCTFail("sent without a flush, because a failure leaves at once: \(events.map(\.event))")
+        }
+        XCTAssertTrue(events.allSatisfy { $0.sessionId == live.telemetry.sessionId && $0.entry == "demo" })
+        let failed = events[1].properties
+        XCTAssertEqual(Set(failed.keys), ["outcome", "code", "error_number", "reason", "duration_ms", "failure_type"])
+        XCTAssertEqual(failed["outcome"], "failed")
+        XCTAssertEqual(failed["code"], "UNKNOWN")
+        XCTAssertEqual(failed["error_number"], String(PayabliErrorType.unknown.number))
+        XCTAssertEqual(failed["reason"], PayabliErrorType.unknown.message)
+        XCTAssertEqual(failed["failure_type"], String(describing: Foreign.self))
+        XCTAssertNotNil(Int(failed["duration_ms"] ?? ""))
+    }
+
+    func testAFailedBuildReportsABridgedFoundationErrorByItsSwiftType() async throws {
+        let transport = InMemoryTelemetryTransport()
+        let live = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
+        live.machine.finish()
+
+        _ = try? await PayabliSession.initialize(
+            config: makeConfig(),
+            wiring: SessionWiring(makeSession: { _, _, _ in throw URLError(.notConnectedToInternet) })
+        )
+        await live.telemetry.settled()
+
+        let failed = await transport.batches.flatMap { $0 }.last { $0.event == "sdk.initialize.failed" }
+        XCTAssertEqual(failed?.properties["failure_type"], "URLError")
+    }
+
     func testARepeatCallThatChangesNothingReportsNothing() async throws {
         let transport = InMemoryTelemetryTransport()
-        let live = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
+        let live = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
 
         let again = try await PayabliSession.initialize(config: makeConfig())
         await live.telemetry.settled()
@@ -87,8 +142,8 @@ final class PayabliSessionTelemetryTests: XCTestCase {
     func testATelemetryRouteThatRefusesEverythingLeavesTheSessionWorking() async throws {
         let transport = InMemoryTelemetryTransport()
         await transport.refuse(true)
-        let live = try PayabliSession.install(config: makeConfig(), telemetryTransport: transport)
-        await live.telemetry.emit(TelemetryEventName.ttpInitializeFailed, properties: ["outcome": "failed"])
+        let live = try PayabliSession.install(config: makeConfig(), wiring: SessionWiring(telemetryTransport: transport))
+        live.telemetry.record(TelemetryEventName.ttpInitializeFailed, properties: ["outcome": "failed"])
         await live.telemetry.settled()
 
         let again = try await PayabliSession.initialize(config: makeConfig())
@@ -102,9 +157,13 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         let transport = InMemoryTelemetryTransport()
         let session = try PayabliSession(
             config: makeConfig(),
-            urlSession: StubURLProtocol.makeSession(),
-            deviceIdentity: DeviceIdentity { "0f8d2a1c4b6e4a2f9c3d5e7f8a9b0c1d" },
-            telemetryTransport: transport
+            wiring: SessionWiring(
+                urlSession: StubURLProtocol.makeSession(),
+                deviceIdentity: DeviceIdentity { "0f8d2a1c4b6e4a2f9c3d5e7f8a9b0c1d" },
+                telemetryTransport: transport
+            ),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         await session.telemetry.flush()
@@ -119,9 +178,13 @@ final class PayabliSessionTelemetryTests: XCTestCase {
         let transport = InMemoryTelemetryTransport()
         let session = try PayabliSession(
             config: makeConfig(),
-            urlSession: StubURLProtocol.makeSession(),
-            deviceIdentity: DeviceIdentity { throw Unreadable() },
-            telemetryTransport: transport
+            wiring: SessionWiring(
+                urlSession: StubURLProtocol.makeSession(),
+                deviceIdentity: DeviceIdentity { throw Unreadable() },
+                telemetryTransport: transport
+            ),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         await session.telemetry.flush()
@@ -146,11 +209,13 @@ final class PayabliSessionTelemetryTests: XCTestCase {
                 let call = await calls.increment()
                 return "token-\(call)"
             }),
-            urlSession: StubURLProtocol.makeSession()
+            wiring: SessionWiring(urlSession: StubURLProtocol.makeSession()),
+            sink: SdkStateSink(),
+            predecessor: nil
         )
 
         _ = try await session.transport.perform(PayabliRequest(method: .get, path: "/api/v2/before"))
-        await session.telemetry.emit(TelemetryEventName.ttpInitializeFailed)
+        session.telemetry.record(TelemetryEventName.ttpInitializeFailed)
         // Settled first, so the explicit flush below is its own drain rather than joining the one the
         // failure event already scheduled: the two sends this test asserts are then deterministic.
         await session.telemetry.settled()

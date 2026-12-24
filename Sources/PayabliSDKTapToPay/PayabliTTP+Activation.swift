@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 // MARK: - Device activation
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 public extension PayabliTTP {
     /// Activate a pending device using an activation code supplied by the
@@ -43,7 +43,7 @@ public extension PayabliTTP {
                 entry: entryPoint,
                 activationId: activationId
             )
-            _ = sessionManager.transition(to: .idle)
+            try sessionManager.advance(to: .idle)
             syncPublished()
         } catch is ActivationRegistrationChanged {
             let failure = TapToPayError(
@@ -66,6 +66,8 @@ public extension PayabliTTP {
             markError(err)
             syncPublished()
             throw err
+        } catch let refused as PinnedTokenRefusal {
+            throw refused
         } catch {
             // The reason is the error's parsed description rather than a rendering
             // of its fields.
@@ -101,7 +103,8 @@ public extension PayabliTTP {
         return TapToPayError(
             type: .sdkInternalError,
             reason: "The activation could not be sent",
-            detail: "\(nsError.domain) \(nsError.code)"
+            detail: "\(nsError.domain) \(nsError.code)",
+            underlying: RedactedCause(error)
         )
     }
 

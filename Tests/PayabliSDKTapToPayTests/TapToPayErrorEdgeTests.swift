@@ -5,7 +5,7 @@ import XCTest
 
 /// Every public card-present call, in Swift and in Objective-C, hands its failure to a host as one
 /// `TapToPayError` carrying the catalog entry for its cause.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 final class TapToPayErrorEdgeTests: XCTestCase {
     override func setUp() {
@@ -128,7 +128,7 @@ final class TapToPayErrorEdgeTests: XCTestCase {
                 ttp.charge(
                     PayabliTTPChargeRequestObjC(
                         paymentDetails: PayabliTTPPaymentDetailsObjC(
-                            amount: 1, serviceFee: 0, currency: "USD", paymentDescription: nil
+                            amount: 1, serviceFee: 0, currency: .usd, paymentDescription: nil
                         )
                     )
                 ) { _, error in done(error) }

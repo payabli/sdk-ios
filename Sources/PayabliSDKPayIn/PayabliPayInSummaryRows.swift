@@ -1,41 +1,34 @@
 import Foundation
+import PayabliSDKCore
 
 /// The rows the payment summary draws, read one at a time by a host that draws its own summary.
 public enum PayabliPayInSummaryRows {
     public static func labelText(
         for field: PayabliPayInField,
-        labels: PayabliPayInLabels
+        labels: PayabliPayInFormLabels
     ) -> String {
         labels.label(for: field)
     }
 
-    public static func totalLabelText(labels: PayabliPayInLabels) -> String {
-        PayabliPayInLabels.nonBlank(labels.total) ?? "Total"
+    public static func totalLabelText(labels: PayabliPayInFormLabels) -> String {
+        PayabliPayInFormLabels.nonBlank(labels.total) ?? "Total"
     }
 
     /// The figure a money row shows, at the two places it is sent, or nil when the form draws no row for it.
     ///
-    /// Amount is the total amount less the service fee and any surcharge sent, and has a figure only while a fee or
-    /// a surcharge sits beside it. Every row is nil while submit would refuse the payment details.
+    /// The service fee and the surcharge are the figures supplied. Every other field, Amount included, has none, and
+    /// every row is nil while submit would refuse the payment details.
     ///
     /// - Parameter field: the money field whose figure the row shows; any other field draws no row.
     /// - Parameter paymentDetails: the payment's amounts, at the precision the request carries them.
     /// - Returns: the figure the row shows, or nil when there is none to show.
     public static func rowAmount(for field: PayabliPayInField, paymentDetails: PayabliPayInPaymentDetails?) -> Decimal? {
         guard let paymentDetails, areValid(paymentDetails) else { return nil }
-        let fee = PayInAmount.shown(paymentDetails.serviceFee)
-        let surcharge = PayInAmount.shown(paymentDetails.surchargeFee)
         switch field {
-        case .amount:
-            guard fee != nil || surcharge != nil,
-                  let charge = PayInAmount.shown(paymentDetails.totalAmount)
-            else { return nil }
-            let base = charge - (fee ?? 0) - (surcharge ?? 0)
-            return base.isZero ? nil : base
         case .serviceFee:
-            return fee
+            return PayInAmount.shown(paymentDetails.serviceFee)
         case .surchargeFee:
-            return surcharge
+            return PayInAmount.shown(paymentDetails.surchargeFee)
         default:
             return nil
         }
@@ -53,27 +46,19 @@ public enum PayabliPayInSummaryRows {
 
     /// A figure as the form writes it: the device locale's separators, the currency's symbol, two places.
     ///
-    /// A currency that is absent or not an ISO 4217 code writes the number alone, since the charge is then made
-    /// in a currency the request does not name.
-    ///
     /// - Parameter amount: the figure to write, rounded here to the wire's two places.
-    /// - Parameter currency: the charge's ISO 4217 code, which names the symbol; absent or not a code writes
-    ///   the figure without one.
+    /// - Parameter currency: the charge's currency, which names the symbol; nil is drawn as USD, the currency an omitted
+    ///   one is sent in.
     /// - Returns: the figure as text, in the device locale's separators.
-    public static func formattedAmount(_ amount: Decimal, currency: String?) -> String {
+    public static func formattedAmount(_ amount: Decimal, currency: PayabliCurrency?) -> String {
         formattedAmount(amount, currency: currency, locale: .current)
     }
 
-    static func formattedAmount(_ amount: Decimal, currency: String?, locale: Locale) -> String {
+    static func formattedAmount(_ amount: Decimal, currency: PayabliCurrency?, locale: Locale) -> String {
         let formatter = NumberFormatter()
         formatter.locale = locale
-        let code = currency?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if let code, isoCurrencyCodes.contains(code) {
-            formatter.numberStyle = .currency
-            formatter.currencyCode = code
-        } else {
-            formatter.numberStyle = .decimal
-        }
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency.asSent.code
         // The two places the wire carries, whatever the currency's own convention, so the text is the figure sent.
         formatter.minimumFractionDigits = PayInAmount.wireFractionDigits
         formatter.maximumFractionDigits = PayInAmount.wireFractionDigits
@@ -85,6 +70,4 @@ public enum PayabliPayInSummaryRows {
     private static func areValid(_ paymentDetails: PayabliPayInPaymentDetails) -> Bool {
         (try? paymentDetails.validate()) != nil
     }
-
-    private static let isoCurrencyCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier))
 }

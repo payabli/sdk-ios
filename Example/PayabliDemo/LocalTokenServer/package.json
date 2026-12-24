@@ -1,0 +1,8 @@
+{
+  "name": "payabli-demo-local-token-server",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -2,7 +2,9 @@ import Foundation
 import PayabliSDKCore
 
 /// A capture or an authorization, for an Objective-C caller. Each property is ``PayabliPayInRequestConfiguration``'s,
-/// and a factory method per kind sets the payment method.
+/// and a factory method per kind sets the payment method. `currency` is not optional: it defaults to `.usd` and is
+/// always sent. A `currency` or `attempt` set to a number that names no case is refused with `VALIDATION_ERROR`
+/// before anything is sent.
 @objc(PayabliPayInRequestObjC)
 public final class PayabliPayInRequestObjC: NSObject {
     let paymentMethod: PayabliPayInPaymentMethod
@@ -10,7 +12,7 @@ public final class PayabliPayInRequestObjC: NSObject {
     @objc public var totalAmount: Double
     @objc public var serviceFee: NSNumber?
     @objc public var surchargeFee: NSNumber?
-    @objc public var currency: String?
+    @objc public var currency: PayabliCurrency = .usd
     @objc public var checkNumber: String?
     @objc public var checkUniqueId: String?
     @objc public var accountId: String?
@@ -34,6 +36,14 @@ public final class PayabliPayInRequestObjC: NSObject {
         super.init()
     }
 
+    /// The buffers the factories built from strings: no host can reach them, so the wrapper
+    /// overwrites them when it is released.
+    deinit {
+        for digits in paymentMethod.sensitiveDigits {
+            digits.close()
+        }
+    }
+
     /// - Parameter storedMethodId: the stored method to charge.
     /// - Parameter method: `card` or `bankAccount`.
     /// - Parameter totalAmount: the amount to charge.
@@ -54,70 +64,65 @@ public final class PayabliPayInRequestObjC: NSObject {
     }
 
     /// - Parameter cardNumber: the card number the payer entered.
-    /// - Parameter expiration: the expiry, as `MM/YY`.
-    /// - Parameter cardholderName: the name on the card.
-    /// - Parameter cvv: the card's security code.
-    /// - Parameter billingZip: the billing postal code.
+    /// - Parameter expiryMonth: the expiry month, 1 to 12.
+    /// - Parameter expiryYear: the expiry year, four digits.
+    /// - Parameter securityCode: the card's security code.
+    /// - Parameter holderName: the name on the card.
+    /// - Parameter postalCode: the billing postal code.
     /// - Parameter saveIfSuccess: whether to store the card when the payment succeeds.
     /// - Parameter totalAmount: the amount to charge.
     /// - Returns: the request.
     @objc public static func card(
         cardNumber: String,
-        expiration: String,
-        cardholderName: String,
-        cvv: String,
-        billingZip: String,
+        expiryMonth: Int,
+        expiryYear: Int,
+        securityCode: String,
+        holderName: String,
+        postalCode: String,
         saveIfSuccess: Bool,
         totalAmount: Double
     ) -> PayabliPayInRequestObjC {
         let data = PayabliPayInCardData(
             cardNumber: cardNumber,
-            expiration: expiration,
-            cardholderName: cardholderName,
-            cvv: cvv,
-            billingZip: billingZip
+            expiryMonth: expiryMonth,
+            expiryYear: expiryYear,
+            securityCode: securityCode,
+            holderName: holderName,
+            postalCode: postalCode
         )
         let card = PayabliPayInPaymentMethod.Card(data: data, saveIfSuccess: saveIfSuccess)
         return PayabliPayInRequestObjC(paymentMethod: .card(card), totalAmount: totalAmount)
     }
 
     /// - Parameter accountNumber: the number of the bank account to debit.
-    /// - Parameter accountType: `Checking` or `Savings`.
-    /// - Parameter holderName: the account holder's name.
     /// - Parameter routingNumber: the routing number of the bank holding the account.
-    /// - Parameter secCode: `PPD`, `WEB`, `TEL`, `CCD` or `BOC`; nil for `WEB`.
-    /// - Parameter holderType: `personal` or `business`, or nil.
+    /// - Parameter accountType: the account's type.
+    /// - Parameter holderName: the account holder's name.
+    /// - Parameter holderType: the holder's type; `unspecified` leaves it out.
+    /// - Parameter secCode: the SEC code; `unspecified` sends `WEB`.
     /// - Parameter totalAmount: the amount to debit.
-    /// - Returns: the request, or nil when a named value is none of those listed.
+    /// - Returns: the request, or nil when a value is a number that names no case of its enum.
     @objc public static func bankAccount(
         accountNumber: String,
-        accountType: String,
-        holderName: String,
         routingNumber: String,
-        secCode: String?,
-        holderType: String?,
+        accountType: PayabliPayInAccountTypeCode,
+        holderName: String,
+        holderType: PayabliPayInAccountHolderTypeCode,
+        secCode: PayabliPayInSecCodeCode,
         totalAmount: Double
     ) -> PayabliPayInRequestObjC? {
-        guard let type = PayabliPayInAccountType(rawValue: accountType) else { return nil }
-        let code: PayabliPayInSecCode
-        if let secCode {
-            guard let named = PayabliPayInSecCode(rawValue: secCode) else { return nil }
-            code = named
-        } else {
-            code = .web
-        }
-        var holder: PayabliPayInAccountHolderType?
-        if let holderType {
-            guard let named = PayabliPayInAccountHolderType(rawValue: holderType) else { return nil }
-            holder = named
-        }
+        guard let values = try? PayabliPayInObjC.validated(
+            accountType: accountType,
+            secCode: secCode,
+            holderType: holderType
+        ) else { return nil }
         let data = PayabliPayInBankAccountData(
             accountNumber: accountNumber,
-            accountType: type,
-            holderName: holderName,
             routingNumber: routingNumber,
-            secCode: code,
-            holderType: holder
+            accountType: values.accountType,
+            holderName: holderName,
+            holderType: values.holderType,
+            secCode: values.secCode ?? .web
         )
         let account = PayabliPayInPaymentMethod.BankAccount(data: data)
         return PayabliPayInRequestObjC(paymentMethod: .bankAccount(account), totalAmount: totalAmount)
@@ -150,13 +155,18 @@ public final class PayabliPayInRequestObjC: NSObject {
         PayabliPayInRequestObjC(paymentMethod: .cash, totalAmount: totalAmount)
     }
 
-    func toSwift() -> PayabliPayInRequest {
-        let options = PayabliPayInRequestConfiguration(
+    /// The Swift request this wrapper carries, holding copies of the wrapper's digit buffers: a
+    /// payment spends its own copies and leaves the wrapper's digits for its next use.
+    ///
+    /// - Returns: the request.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` when `currency` or `attempt` is a number that names no case.
+    func toSwift() throws -> PayabliPayInRequest {
+        let options = try PayabliPayInRequestConfiguration(
             paymentDetails: PayabliPayInPaymentDetails(
                 totalAmount: totalAmount,
                 serviceFee: serviceFee?.doubleValue,
                 surchargeFee: surchargeFee?.doubleValue,
-                currency: currency,
+                currency: PayabliPayInObjC.validated(currency: currency),
                 checkNumber: checkNumber,
                 checkUniqueId: checkUniqueId
             ),
@@ -169,7 +179,7 @@ public final class PayabliPayInRequestObjC: NSObject {
             subdomain: subdomain,
             subscriptionId: subscriptionId?.int64Value,
             paymentReference: paymentReference,
-            attempt: attempt,
+            attempt: PayabliPayInObjC.validated(attempt: attempt),
             achValidation: achValidation?.boolValue,
             forceCustomerCreation: forceCustomerCreation?.boolValue,
             validation: PayabliPayInValidation(
@@ -177,18 +187,141 @@ public final class PayabliPayInRequestObjC: NSObject {
                 validatesRoutingNumberChecksum: validatesRoutingNumberChecksum
             )
         )
-        return PayabliPayInRequest(paymentMethod: paymentMethod, options: options)
+        return PayabliPayInRequest(paymentMethod: paymentMethod.withCopiedDigitBuffers(), options: options)
+    }
+}
+
+/// A payment method to store, for an Objective-C caller. Each property is
+/// ``PayabliPayInStoreRequest``'s, and a factory method per kind sets the method.
+@objc(PayabliPayInStoreRequestObjC)
+public final class PayabliPayInStoreRequestObjC: NSObject {
+    let instrument: PayabliPayInMethodInput
+
+    @objc public var achValidation: NSNumber?
+    @objc public var createAnonymous: NSNumber?
+    @objc public var forceCustomerCreation: NSNumber?
+    @objc public var temporary: NSNumber?
+    @objc public var customerData: PayabliPayInCustomerDataObjC?
+    /// The vendor's identifier, sent as the store options' vendor data with ``vendorNumber``.
+    @objc public var vendorId: NSNumber?
+    /// The vendor's number, sent as the store options' vendor data with ``vendorId``.
+    @objc public var vendorNumber: String?
+    @objc public var fallbackAuth: NSNumber?
+    @objc public var fallbackAuthAmount: NSNumber?
+    @objc public var methodDescription: String?
+    @objc public var source: String?
+    @objc public var subdomain: String?
+    @objc public var requiresLuhnCheck = PayabliPayInValidation.default.requiresLuhnCheck
+    @objc public var validatesRoutingNumberChecksum = PayabliPayInValidation.default.validatesRoutingNumberChecksum
+
+    private init(instrument: PayabliPayInMethodInput) {
+        self.instrument = instrument
+        super.init()
+    }
+
+    /// The buffers the factories built from strings: no host can reach them, so the wrapper
+    /// overwrites them when it is released.
+    deinit {
+        for digits in instrument.sensitiveDigits {
+            digits.close()
+        }
+    }
+
+    /// - Parameter cardNumber: the card number the payer entered.
+    /// - Parameter expiryMonth: the expiry month, 1 to 12.
+    /// - Parameter expiryYear: the expiry year, four digits.
+    /// - Parameter securityCode: the card's security code.
+    /// - Parameter holderName: the name on the card.
+    /// - Parameter postalCode: the billing postal code.
+    /// - Returns: the request.
+    @objc public static func card(
+        cardNumber: String,
+        expiryMonth: Int,
+        expiryYear: Int,
+        securityCode: String,
+        holderName: String,
+        postalCode: String
+    ) -> PayabliPayInStoreRequestObjC {
+        let data = PayabliPayInCardData(
+            cardNumber: cardNumber,
+            expiryMonth: expiryMonth,
+            expiryYear: expiryYear,
+            securityCode: securityCode,
+            holderName: holderName,
+            postalCode: postalCode
+        )
+        return PayabliPayInStoreRequestObjC(instrument: .card(data))
+    }
+
+    /// - Parameter accountNumber: the number of the bank account to store.
+    /// - Parameter routingNumber: the routing number of the bank holding the account.
+    /// - Parameter accountType: the account's type.
+    /// - Parameter holderName: the account holder's name.
+    /// - Parameter holderType: the holder's type; `unspecified` leaves it out.
+    /// - Parameter secCode: the SEC code; `unspecified` sends `WEB`.
+    /// - Returns: the request, or nil when a value is a number that names no case of its enum.
+    @objc public static func bankAccount(
+        accountNumber: String,
+        routingNumber: String,
+        accountType: PayabliPayInAccountTypeCode,
+        holderName: String,
+        holderType: PayabliPayInAccountHolderTypeCode,
+        secCode: PayabliPayInSecCodeCode
+    ) -> PayabliPayInStoreRequestObjC? {
+        guard let values = try? PayabliPayInObjC.validated(
+            accountType: accountType,
+            secCode: secCode,
+            holderType: holderType
+        ) else { return nil }
+        let data = PayabliPayInBankAccountData(
+            accountNumber: accountNumber,
+            routingNumber: routingNumber,
+            accountType: values.accountType,
+            holderName: holderName,
+            holderType: values.holderType,
+            secCode: values.secCode ?? .web
+        )
+        return PayabliPayInStoreRequestObjC(instrument: .bankAccount(data))
+    }
+
+    func toSwift() -> PayabliPayInStoreRequest {
+        let vendorData = vendorId == nil && vendorNumber == nil
+            ? nil
+            : PayabliPayInVendorData(vendorId: vendorId?.int64Value, vendorNumber: vendorNumber)
+        let options = PayabliPayInStoreOptions(
+            achValidation: achValidation?.boolValue,
+            createAnonymous: createAnonymous?.boolValue,
+            forceCustomerCreation: forceCustomerCreation?.boolValue,
+            temporary: temporary?.boolValue,
+            customerData: customerData?.toSwift(),
+            vendorData: vendorData,
+            fallbackAuth: fallbackAuth?.boolValue,
+            fallbackAuthAmount: fallbackAuthAmount?.intValue,
+            methodDescription: methodDescription,
+            source: source,
+            subdomain: subdomain,
+            validation: PayabliPayInValidation(
+                requiresLuhnCheck: requiresLuhnCheck,
+                validatesRoutingNumberChecksum: validatesRoutingNumberChecksum
+            )
+        )
+        return PayabliPayInStoreRequest(
+            instrument: instrument.withCopiedDigitBuffers(using: SensitiveDigits.copy(of:)),
+            options: options
+        )
     }
 }
 
 /// A capture of an authorization, for an Objective-C caller. Each property is ``PayabliPayInAuthorizedRequest``'s.
+/// `currency` is not optional: it defaults to `.usd` and is always sent. One set to a number that names no case is
+/// refused with `VALIDATION_ERROR` before anything is sent.
 @objc(PayabliPayInAuthorizedRequestObjC)
 public final class PayabliPayInAuthorizedRequestObjC: NSObject {
     @objc public let transId: String
     @objc public var totalAmount: Double
     @objc public var serviceFee: NSNumber?
     @objc public var surchargeFee: NSNumber?
-    @objc public var currency: String?
+    @objc public var currency: PayabliCurrency = .usd
 
     /// - Parameter transId: the authorization to capture.
     /// - Parameter totalAmount: the amount to capture.
@@ -198,14 +331,16 @@ public final class PayabliPayInAuthorizedRequestObjC: NSObject {
         super.init()
     }
 
-    func toSwift() -> PayabliPayInAuthorizedRequest {
-        PayabliPayInAuthorizedRequest(
+    /// - Returns: the request.
+    /// - Throws: ``PayabliPayInError/InvalidInput`` when `currency` is a number that names no case.
+    func toSwift() throws -> PayabliPayInAuthorizedRequest {
+        try PayabliPayInAuthorizedRequest(
             transId: transId,
             paymentDetails: PayabliPayInPaymentDetails(
                 totalAmount: totalAmount,
                 serviceFee: serviceFee?.doubleValue,
                 surchargeFee: surchargeFee?.doubleValue,
-                currency: currency
+                currency: PayabliPayInObjC.validated(currency: currency)
             )
         )
     }

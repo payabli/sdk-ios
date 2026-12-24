@@ -23,7 +23,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
             _ = try await viewModel.submit()
             XCTFail("a refusal must not read as a payment")
         } catch let PayabliPaymentError.validation(refusal) {
-            XCTAssertEqual(Set(refusal.errors?.keys.map { $0 } ?? []), ["paymentMethod.cardnumber", "customerData.firstName"])
+            XCTAssertEqual(Set(refusal.errors.keys), ["paymentMethod.cardnumber", "customerData.firstName"])
             XCTAssertEqual(refusal.rawCode, "E7002")
         } catch {
             XCTFail("Wrong error: \(error)")
@@ -39,8 +39,8 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         do {
             _ = try await viewModel.submit()
             XCTFail("a decline must not read as a payment")
-        } catch let PayabliPayInError.transactionFailed(failure) {
-            XCTAssertEqual(failure.code, "D0200")
+        } catch let error as PayabliPayInError.Refused {
+            XCTAssertEqual(error.failure.code, "D0200")
         } catch {
             XCTFail("Wrong error: \(error)")
         }
@@ -77,6 +77,18 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         XCTAssertEqual(viewModel.rejectedFields, [])
     }
 
+    func testTheServicesSecurityCodeAndPostalCodeNamesMarkTheFieldsOfThoseNames() {
+        let marked = ["cardcvv", "cardzip", "billingZip"].map { PayabliPayInRejectedFields.field(named: $0)?.rawValue }
+
+        XCTAssertEqual(marked, ["cardSecurityCode", "cardPostalCode", "billingPostalCode"])
+    }
+
+    func testTheSecurityCodeFieldIsFoundByItsOwnName() throws {
+        let field = try XCTUnwrap(PayabliPayInRejectedFields.field(named: "cardcvv"))
+
+        XCTAssertEqual(PayabliPayInAccessibility.fieldIdentifier(field), "payabli.payIn.field.cardSecurityCode")
+    }
+
     @MainActor
     func testEditingAMarkedFieldClearsOnlyItsOwnMark() async {
         let viewModel = filledCardForm(
@@ -86,11 +98,11 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
             )
         )
         _ = try? await viewModel.submit()
-        XCTAssertEqual(viewModel.rejectedFields, [.cardholderName, .cardZip])
+        XCTAssertEqual(viewModel.rejectedFields, [.cardholderName, .cardPostalCode])
 
         viewModel.cardholderName = "Janet Doe"
 
-        XCTAssertEqual(viewModel.rejectedFields, [.cardZip])
+        XCTAssertEqual(viewModel.rejectedFields, [.cardPostalCode])
     }
 
     @MainActor
@@ -119,6 +131,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
                     responseBody: Self.refusal(naming: ["paymentMethod.cardnumber", "customerData.firstName"])
                 )
             ),
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.firstName],
@@ -146,6 +159,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         let withFirstName = PayabliPayInFormConfiguration.defaultCardFieldOrder + [.firstName]
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], cardFieldOrder: withFirstName)
         )
         fillCard(viewModel)
@@ -155,18 +169,21 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
 
         viewModel.update(
             component: component,
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardFieldOrder: withFirstName,
-                labels: PayabliPayInLabels(title: "Pay now")
-            )
+                cardFieldOrder: withFirstName
+            ),
+            labels: PayabliPayInFormLabels(title: "Pay now")
         )
         XCTAssertEqual(viewModel.rejectedFields, [.cardholderName, .firstName])
         XCTAssertFalse(viewModel.canSubmit)
 
         viewModel.update(
             component: component,
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
+            operation: .capture(Self.requestConfiguration),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: viewModel.labels
         )
         XCTAssertEqual(viewModel.rejectedFields, [.cardholderName])
     }
@@ -184,10 +201,47 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
 
         viewModel.update(
             component: captureFlow(transport: UnreachableTransport()),
-            configuration: viewModel.configuration
+            operation: .capture(Self.requestConfiguration),
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
         )
 
         XCTAssertEqual(viewModel.rejectedFields, [])
+    }
+
+    @MainActor
+    func testANewComponentEmptiesEveryField() {
+        let viewModel = everyFieldFilled()
+
+        viewModel.update(
+            component: captureFlow(transport: UnreachableTransport()),
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+
+        assertEveryFieldEmpty(viewModel)
+    }
+
+    @MainActor
+    func testTheFirstComponentHandedBackOpensEmpty() {
+        let viewModel = everyFieldFilled()
+        let first = viewModel.component
+
+        viewModel.update(
+            component: captureFlow(transport: UnreachableTransport()),
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+        viewModel.update(
+            component: first,
+            operation: viewModel.operation,
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+
+        assertEveryFieldEmpty(viewModel)
     }
 
     @MainActor
@@ -199,12 +253,33 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
 
         viewModel.update(
             component: captureFlow(transport: UnreachableTransport()),
-            configuration: viewModel.configuration
+            operation: .capture(Self.requestConfiguration),
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
         )
         await transport.release()
         _ = try? await submission.value
 
         XCTAssertEqual(viewModel.rejectedFields, [])
+    }
+
+    @MainActor
+    func testARefusalOfAFlowReplacedInFlightDrawsNoMessage() async {
+        let transport = HeldRefusalTransport(responseBody: Self.refusal(naming: ["entryPoint"]))
+        let viewModel = filledCardForm(transport: transport)
+        let submission = Task { try await viewModel.submit() }
+        await transport.waitForRequest()
+
+        viewModel.update(
+            component: captureFlow(transport: UnreachableTransport()),
+            operation: .capture(Self.requestConfiguration),
+            configuration: viewModel.configuration,
+            labels: viewModel.labels
+        )
+        await transport.release()
+        _ = try? await submission.value
+
+        XCTAssertNil(viewModel.failureMessage)
     }
 
     /// A box a reconfiguration brings on screen holds a value the request already carried, because every
@@ -215,6 +290,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         let component = captureFlow(transport: transport)
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 bankFieldOrder: PayabliPayInFormConfiguration.defaultBankFieldOrder + [.firstName]
@@ -227,11 +303,13 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
 
         viewModel.update(
             component: component,
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder + [.firstName],
                 bankFieldOrder: PayabliPayInFormConfiguration.defaultBankFieldOrder + [.firstName]
-            )
+            ),
+            labels: PayabliPayInFormLabels()
         )
         await transport.release()
         _ = try? await submission.value
@@ -304,10 +382,9 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
             component: PayabliPayIn(
                 entryPoint: "entry",
                 environment: .sandbox,
-                transport: UnreachableTransport(),
-                operation: .capture,
-                requestConfiguration: Self.requestConfiguration
+                transport: UnreachableTransport()
             ),
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
         )
         fillCard(viewModel)
@@ -329,6 +406,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
                     responseBody: #"{"isSuccess":false,"responseText":"Invalid card number"}"#
                 )
             ),
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
         )
         fillCard(viewModel)
@@ -356,16 +434,16 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         let achTransport = MockPaymentCaptureTransport(responseBody: Self.approval)
         let achForm = PayabliPayInViewModel(
             component: captureFlow(transport: achTransport),
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount,
-                bankFieldOrder: PayabliPayInFormConfiguration.defaultBankFieldOrder + [.secCode, .deviceId]
+                bankFieldOrder: PayabliPayInFormConfiguration.defaultBankFieldOrder
             )
         )
         achForm.accountHolder = "Jane Doe"
         achForm.routingNumber = "021000021"
         achForm.accountNumber = "123456789"
-        achForm.deviceId = "device-1"
         _ = try await achForm.submit()
 
         var sent: Set<String> = []
@@ -391,9 +469,7 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         PayabliPayIn(
             entryPoint: "entry",
             environment: .sandbox,
-            transport: transport,
-            operation: .capture,
-            requestConfiguration: Self.requestConfiguration
+            transport: transport
         )
     }
 
@@ -402,9 +478,10 @@ final class PaymentMethodRejectedFieldsTests: XCTestCase {
         transport: any PayabliTransport,
         customerFields: Bool = false
     ) -> PayabliPayInViewModel {
-        let customer: [PayabliPayInField] = [.firstName, .lastName, .customerNumber, .billingEmail, .billingZip]
+        let customer: [PayabliPayInField] = [.firstName, .lastName, .customerNumber, .billingEmail, .billingPostalCode]
         let viewModel = PayabliPayInViewModel(
             component: captureFlow(transport: transport),
+            operation: .capture(Self.requestConfiguration),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
                 cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder
@@ -565,5 +642,49 @@ private struct UnreachableTransport: PayabliTransport {
         decoding _: T.Type
     ) async throws -> PayabliV2Envelope<T> {
         throw URLError(.notConnectedToInternet)
+    }
+}
+
+private extension PaymentMethodRejectedFieldsTests {
+    @MainActor
+    func everyFieldFilled() -> PayabliPayInViewModel {
+        let viewModel = PayabliPayInViewModel(
+            component: captureFlow(transport: UnreachableTransport()),
+            operation: .capture(Self.requestConfiguration),
+            configuration: PayabliPayInFormConfiguration(
+                allowedMethods: [.card, .bankAccount],
+                cardFieldOrder: PayabliPayInFormConfiguration.defaultCardFieldOrder
+                    + [.firstName, .lastName, .customerNumber, .billingEmail, .billingPostalCode]
+            )
+        )
+        fillCard(viewModel)
+        viewModel.cardExpirationMonth = 2
+        viewModel.cardExpirationYear = 2030
+        viewModel.firstName = "Jane"
+        viewModel.lastName = "Doe"
+        viewModel.customerNumber = "C-1"
+        viewModel.billingEmail = "jane@example.com"
+        viewModel.billingZip = "33139"
+        viewModel.accountHolder = "Jane Doe"
+        viewModel.routingNumber = "021000021"
+        viewModel.accountNumber = "123456789"
+        viewModel.accountType = .savings
+        viewModel.accountHolderType = .business
+        return viewModel
+    }
+
+    @MainActor
+    func assertEveryFieldEmpty(_ viewModel: PayabliPayInViewModel, line: UInt = #line) {
+        let typed = [
+            viewModel.cardholderName, viewModel.cardNumber, viewModel.cardExpiration, viewModel.cardCvv,
+            viewModel.cardZip, viewModel.firstName, viewModel.lastName, viewModel.customerNumber,
+            viewModel.billingEmail, viewModel.billingZip, viewModel.accountHolder, viewModel.routingNumber,
+            viewModel.accountNumber
+        ]
+        XCTAssertEqual(typed.filter { !$0.isEmpty }, [], line: line)
+        XCTAssertNil(viewModel.cardExpirationMonth, line: line)
+        XCTAssertNil(viewModel.cardExpirationYear, line: line)
+        XCTAssertEqual(viewModel.accountType, .checking, line: line)
+        XCTAssertEqual(viewModel.accountHolderType, .personal, line: line)
     }
 }

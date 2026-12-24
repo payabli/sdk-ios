@@ -60,12 +60,15 @@ struct PaymentCaptureQAView: View {
                                 DebugPrefillButton()
                             #endif
 
-                            PaymentFormHost(
-                                flow: paymentFlow,
-                                form: PayInForms.capture,
-                                onCompleted: handlePaymentCaptured,
-                                onFailed: handleError
-                            )
+                            // A flow is drawn by one form at a time.
+                            if !isPaymentCaptureSheetPresented {
+                                PaymentFormHost(
+                                    flow: paymentFlow,
+                                    form: PayInForms.capture,
+                                    onCompleted: handlePaymentCaptured,
+                                    onFailed: handleError
+                                )
+                            }
 
                             // The step that failed shows why. A failed form
                             // blocks the result row, which is the only other
@@ -257,7 +260,7 @@ struct PaymentCaptureQAView: View {
     /// Reverses the payment on screen.
     ///
     /// The identifier comes from the result the flow reported, so nothing here builds a
-    /// request or holds a key. A refusal is shown as the service worded it.
+    /// request or holds a key. A refusal shows its category's message, and its code goes to the log.
     private func reverse(_ transId: String) {
         // Both, because they cover different windows. The flow reports a submission from the moment
         // it reaches the service's door, and this screen knows from the moment it decided to send
@@ -278,12 +281,17 @@ struct PaymentCaptureQAView: View {
                 ).info("Payment reversed: \(outcome.code, privacy: .public)")
                 reversal.reversed(
                     transId,
-                    saying: "Reversed. Code: \(outcome.code) Reason: \(outcome.reason ?? "-")",
+                    saying: "Reversed. Code: \(outcome.code)",
                     onScreen: onScreen
                 )
             } catch {
+                let failure = PayInFailure(error, operation: .void)
+                Logger(
+                    subsystem: "com.payabli.example.app",
+                    category: "PaymentCaptureDiagnostics"
+                ).error("Payment reversal failed: \(failure.logLabel, privacy: .public)")
                 reversal.failed(
-                    PayInFailure(error, operation: .void),
+                    failure,
                     for: transId,
                     onScreen: onScreen
                 )
@@ -323,7 +331,6 @@ struct PaymentCaptureQAView: View {
         capturedResult = outcome
         resultText = [
             "Code: \(outcome.code)",
-            "Reason: \(outcome.reason ?? "-")",
             "Payment trans ID: \(outcome.transaction?.paymentTransId ?? "-")",
             "Gateway trans ID: \(outcome.transaction?.gatewayTransId ?? "-")",
             "Method: \(outcome.transaction?.method ?? "-")",
@@ -363,7 +370,7 @@ struct PaymentCaptureQAView: View {
 
 #Preview {
     WithDemoSession { session, _ in
-        PaymentCaptureQAView(paymentFlow: PayInSessions.preview(session: session, operation: .capture))
+        PaymentCaptureQAView(paymentFlow: PayInSessions.preview(session: session))
             .environmentObject(TokenProbeResults.inert())
             .environmentObject(DemoCustomerSetting())
     }

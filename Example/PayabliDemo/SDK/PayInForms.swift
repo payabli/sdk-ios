@@ -1,18 +1,15 @@
 import PayabliSDKPayIn
 
-/// What this app hands the SDK's form, for one operation.
-///
-/// Two values because the SDK separates them: the configuration is what to
-/// collect, the style is how it is drawn. A screen holds one of these and names
-/// neither type.
-///
-/// It also carries what the form is for, because a failure reads differently on
-/// each: only a capture sends an idempotency key, so only a capture can be refused
-/// as a repeat of an attempt the service already holds.
+/// What this app hands the SDK's form for one operation. The operation is carried with it,
+/// because this app reads a failure against it. A screen holds one of these and names none of
+/// the types.
 struct PayInFormSetup {
     let operation: PayInOperation
     let configuration: PayabliPayInFormConfiguration
-    let style: PayabliPayInStyle
+    let labels: PayabliPayInFormLabels
+    let style: PayabliPayInFormStyle
+    /// What a stored method is sent with; read only when the operation stores one.
+    var storeOptions = PayabliPayInStoreOptions()
 }
 
 /// The two forms this app shows.
@@ -36,8 +33,8 @@ enum PayInForms {
                         .cardholderName,
                         .cardNumber,
                         .cardExpiration,
-                        .cardCvv,
-                        .cardZip
+                        .cardSecurityCode,
+                        .cardPostalCode
                     ]),
                     sectionTitled("Customer Information", fields: storedMethodCustomerFields)
                 ],
@@ -50,34 +47,28 @@ enum PayInForms {
                     ]),
                     sectionTitled("Customer Information", fields: storedMethodCustomerFields)
                 ],
-                hiddenValues: PayabliPayInHiddenValues(
-                    accountHolderType: .personal,
-                    secCode: .web,
-                    methodDescription: QAIdentity.current.note("save")
-                ),
-                options: PayabliPayInOptions(
-                    // `createAnonymous` and `temporary` are left unset so the paypoint's
-                    // own settings decide them. The encoder omits only nil, so passing
-                    // `false` sends `createAnonymous=false` and `temporary=false`, which
-                    // opts the sample out of two behaviours on an integrator's behalf.
-                    // The sibling's store options set neither.
-                    forceCustomerCreation: true,
-                    source: "ios-payment-method-qa"
-                ),
-                labels: PayabliPayInLabels(
-                    title: "Save Payment Method",
-                    subtitle: "Create a card or bank account token.",
-                    submitButton: "Save payment method",
-                    fieldPlaceholders: placeholders
-                ),
                 labelLayout: PayInSharedConfiguration.labelLayout,
                 showsFieldLabels: PayInSharedConfiguration.showsFieldLabels,
                 hiddenFieldLabels: Set(PayInSharedConfiguration.fieldsWithHiddenLabels),
                 formatting: PayInSharedConfiguration.formatting,
                 inputSizing: PayInSharedConfiguration.inputSizing,
-                cardBrandIconPlacement: PayInSharedConfiguration.cardBrandIconPlacement
+                cardBrandIconPlacement: PayInSharedConfiguration.cardBrandIconPlacement,
+                accountHolderType: .personal
             ),
-            style: PayInSharedConfiguration.style
+            labels: PayabliPayInFormLabels(
+                title: "Save Payment Method",
+                subtitle: "Create a card or bank account token.",
+                submitButton: "Save payment method",
+                fieldPlaceholders: placeholders
+            ),
+            style: PayInSharedConfiguration.style,
+            storeOptions: PayabliPayInStoreOptions(
+                // `createAnonymous` and `temporary` stay unset so the paypoint decides them:
+                // the encoder omits only nil, so `false` would opt out of both.
+                forceCustomerCreation: true,
+                methodDescription: QAIdentity.current.note("save"),
+                source: "ios-payment-method-qa"
+            )
         )
     }
 
@@ -96,11 +87,11 @@ enum PayInForms {
                         .cardholderName,
                         .cardNumber,
                         .cardExpiration,
-                        .cardCvv,
-                        .cardZip
+                        .cardSecurityCode,
+                        .cardPostalCode
                     ]),
                     sectionTitled("Customer Information", fields: captureCustomerFields),
-                    sectionTitled("Payment Information", fields: [.amount, .serviceFee], style: .summary)
+                    sectionTitled("Payment Information", fields: [.serviceFee], style: .summary)
                 ],
                 bankSections: [
                     sectionTitled("Bank Information", fields: [
@@ -110,22 +101,8 @@ enum PayInForms {
                         .accountType
                     ]),
                     sectionTitled("Customer Information", fields: captureCustomerFields),
-                    sectionTitled("Payment Information", fields: [.amount, .serviceFee], style: .summary)
+                    sectionTitled("Payment Information", fields: [.serviceFee], style: .summary)
                 ],
-                hiddenValues: PayabliPayInHiddenValues(
-                    accountHolderType: .personal,
-                    secCode: .web,
-                    // What a transaction list shows as the note, and what names the device that sent it. Here
-                    // rather than only on the request configuration because this value wins over that one: the
-                    // component merges the form's description over the request's before it sends.
-                    methodDescription: QAIdentity.current.note("capture")
-                ),
-                labels: PayabliPayInLabels(
-                    title: "Payment Capture",
-                    subtitle: "Submit a card or bank account payment.",
-                    submitButton: "Submit Payment",
-                    fieldPlaceholders: placeholders
-                ),
                 labelLayout: PayInSharedConfiguration.labelLayout,
                 showsFieldLabels: PayInSharedConfiguration.showsFieldLabels,
                 hiddenFieldLabels: Set(PayInSharedConfiguration.fieldsWithHiddenLabels),
@@ -142,7 +119,14 @@ enum PayInForms {
                         color: .primary
                     ),
                     rowSpacing: 6
-                )
+                ),
+                accountHolderType: .personal
+            ),
+            labels: PayabliPayInFormLabels(
+                title: "Payment Capture",
+                subtitle: "Submit a card or bank account payment.",
+                submitButton: "Submit Payment",
+                fieldPlaceholders: placeholders
             ),
             style: PayInSharedConfiguration.style
         )

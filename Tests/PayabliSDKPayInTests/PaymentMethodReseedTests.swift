@@ -4,11 +4,6 @@ import Combine
 import XCTest
 
 /// What an update from the caller does to what the payer has typed.
-///
-/// The sibling's form is handed its values and decides on every composition whether
-/// the caller supplied a different seed, so a comparison that answers "unchanged"
-/// too readily submits the card the caller replaced. These establish which of those
-/// questions this platform has.
 @MainActor
 final class PaymentMethodReseedTests: XCTestCase {
     override func setUp() {
@@ -23,18 +18,22 @@ final class PaymentMethodReseedTests: XCTestCase {
     /// The caller can change the form under a payer mid-entry — a fee recalculated,
     /// a method withdrawn — and what has been typed is not the caller's to replace.
     func testAnUpdateLeavesTypedValuesAlone() {
+        let component = makeComponent()
         let viewModel = PayabliPayInViewModel(
-            component: makeComponent(),
+            component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount])
         )
         type(into: viewModel)
 
         viewModel.update(
-            component: makeComponent(entryPoint: "a-different-entry"),
+            component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 defaultMethod: .bankAccount
-            )
+            ),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.cardNumber, "4111 1111 1111 1111")
@@ -53,19 +52,27 @@ final class PaymentMethodReseedTests: XCTestCase {
         let configuration = PayabliPayInFormConfiguration(allowedMethods: [.card])
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: configuration
         )
         var publishes = 0
         let subscription = viewModel.objectWillChange.sink { _ in publishes += 1 }
         defer { subscription.cancel() }
 
-        viewModel.update(component: component, configuration: configuration)
+        viewModel.update(
+            component: component,
+            operation: .storePaymentMethod(),
+            configuration: configuration,
+            labels: PayabliPayInFormLabels()
+        )
 
         XCTAssertEqual(publishes, 0, "a re-render republished the form")
 
         viewModel.update(
             component: component,
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount])
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount]),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(publishes, 1, "a changed configuration did not republish")
@@ -76,6 +83,7 @@ final class PaymentMethodReseedTests: XCTestCase {
     func testAnUpdateReachesTheConfigurationItCarries() {
         let viewModel = PayabliPayInViewModel(
             component: makeComponent(),
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card, .bankAccount],
                 defaultMethod: .card
@@ -85,10 +93,12 @@ final class PaymentMethodReseedTests: XCTestCase {
 
         viewModel.update(
             component: makeComponent(),
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount
-            )
+            ),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.selectedMethod, .bankAccount, "a method the caller withdrew stayed selected")
@@ -100,8 +110,10 @@ final class PaymentMethodReseedTests: XCTestCase {
     /// never written into a field. So a caller replacing it replaces what is sent,
     /// with nothing on screen to compare against or to overwrite.
     func testConfiguredCustomerDataIsMergedRatherThanSeededIntoFields() {
+        let component = makeComponent()
         let viewModel = PayabliPayInViewModel(
-            component: makeComponent(),
+            component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
                 cardSections: [Self.customerSection]
@@ -112,18 +124,19 @@ final class PaymentMethodReseedTests: XCTestCase {
         // Through an update, not the initial build: a configuration carrying a
         // customer arriving mid-entry is the case that could overwrite a field.
         viewModel.update(
-            component: makeComponent(),
+            component: component,
+            operation: .storePaymentMethod(PayabliPayInStoreOptions(
+                customerData: PayabliPayInCustomerData(
+                    billingEmail: "configured@example.com",
+                    firstName: "Configured",
+                    lastName: "Customer"
+                )
+            )),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                cardSections: [Self.customerSection],
-                hiddenValues: PayabliPayInHiddenValues(
-                    customerData: PayabliPayInCustomerData(
-                        billingEmail: "configured@example.com",
-                        firstName: "Configured",
-                        lastName: "Customer"
-                    )
-                )
-            )
+                cardSections: [Self.customerSection]
+            ),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.firstName, "Typed", "a configured customer overwrote a typed field")
@@ -143,11 +156,11 @@ final class PaymentMethodReseedTests: XCTestCase {
         let component = PayabliPayIn(
             entryPoint: "entry",
             environment: .sandbox,
-            transport: transport,
-            operation: .storePaymentMethod
+            transport: transport
         )
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: Self.cardConfiguration(showingBillingZip: true)
         )
         viewModel.cardholderName = "Jane Doe"
@@ -159,7 +172,9 @@ final class PaymentMethodReseedTests: XCTestCase {
 
         viewModel.update(
             component: component,
-            configuration: Self.cardConfiguration(showingBillingZip: false)
+            operation: .storePaymentMethod(),
+            configuration: Self.cardConfiguration(showingBillingZip: false),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.billingZip, "", "a typed value survived its field going")
@@ -180,27 +195,23 @@ final class PaymentMethodReseedTests: XCTestCase {
 
     /// A host-supplied value for a field that is never shown still reaches the service.
     ///
-    /// A hidden value is the host's deliberate pass-through for a field the form never draws, so
-    /// the drop above touches nothing the payer did not type.
+    /// The host supplies it on the operation, and the drop above touches only what the payer typed.
     func testAHostSuppliedValueForAFieldThatIsNeverShownStillReachesTheService() async throws {
         let transport = ReseedTransport(responseBody: Self.storedMethodResponse)
         let component = PayabliPayIn(
             entryPoint: "entry",
             environment: .sandbox,
-            transport: transport,
-            operation: .storePaymentMethod
+            transport: transport
         )
-        let hiddenValues = PayabliPayInHiddenValues(
-            methodDescription: "Host description",
-            customerData: PayabliPayInCustomerData(billingZip: "host-33139")
+        let options = PayabliPayInStoreOptions(
+            customerData: PayabliPayInCustomerData(billingZip: "host-33139"),
+            methodDescription: "Host description"
         )
         let viewModel = PayabliPayInViewModel(
             component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                hiddenValues: hiddenValues,
-                labels: PayabliPayInLabels(title: "Before update")
-            )
+            operation: .storePaymentMethod(options),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(title: "Before update")
         )
         viewModel.cardholderName = "Jane Doe"
         viewModel.cardNumber = "4111111111111111"
@@ -212,11 +223,9 @@ final class PaymentMethodReseedTests: XCTestCase {
         // drops typed values, not only by the initial build.
         viewModel.update(
             component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                hiddenValues: hiddenValues,
-                labels: PayabliPayInLabels(title: "After update")
-            )
+            operation: .storePaymentMethod(options),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(title: "After update")
         )
 
         _ = try await viewModel.submit()
@@ -236,14 +245,25 @@ final class PaymentMethodReseedTests: XCTestCase {
         let component = makeComponent()
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: Self.cardConfiguration(showingBillingZip: true)
         )
         viewModel.billingZip = "33139"
 
-        viewModel.update(component: component, configuration: Self.cardConfiguration(showingBillingZip: false))
+        viewModel.update(
+            component: component,
+            operation: .storePaymentMethod(),
+            configuration: Self.cardConfiguration(showingBillingZip: false),
+            labels: PayabliPayInFormLabels()
+        )
         XCTAssertEqual(viewModel.billingZip, "", "a typed value survived its field going")
 
-        viewModel.update(component: component, configuration: Self.cardConfiguration(showingBillingZip: true))
+        viewModel.update(
+            component: component,
+            operation: .storePaymentMethod(),
+            configuration: Self.cardConfiguration(showingBillingZip: true),
+            labels: PayabliPayInFormLabels()
+        )
         XCTAssertEqual(viewModel.billingZip, "", "a dropped value returned with its field")
     }
 
@@ -255,6 +275,7 @@ final class PaymentMethodReseedTests: XCTestCase {
         let component = makeComponent()
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: Self.bankConfiguration(showingOptionalFields: true)
         )
         viewModel.accountHolder = "Jane Business"
@@ -262,47 +283,29 @@ final class PaymentMethodReseedTests: XCTestCase {
         viewModel.accountNumber = "1111111111"
         viewModel.accountType = .savings
         viewModel.accountHolderType = .business
-        viewModel.deviceId = "terminal-1"
-        viewModel.methodDescription = "Business account"
         viewModel.firstName = "Jane"
         viewModel.lastName = "Doe"
         viewModel.customerNumber = "cust-1"
         viewModel.billingEmail = "jane@example.com"
         viewModel.billingZip = "33139"
 
-        viewModel.update(component: component, configuration: Self.bankConfiguration(showingOptionalFields: false))
+        viewModel.update(
+            component: component,
+            operation: .storePaymentMethod(),
+            configuration: Self.bankConfiguration(showingOptionalFields: false),
+            labels: PayabliPayInFormLabels()
+        )
 
         XCTAssertEqual(viewModel.accountHolder, "Jane Business")
         XCTAssertEqual(viewModel.routingNumber, "123456780")
         XCTAssertEqual(viewModel.accountNumber, "1111111111")
         XCTAssertEqual(viewModel.accountType, .savings)
         XCTAssertEqual(viewModel.accountHolderType, .personal, "a picked value survived its field going")
-        XCTAssertEqual(viewModel.deviceId, "", "a typed value survived its field going")
-        XCTAssertEqual(viewModel.methodDescription, "", "a typed value survived its field going")
         XCTAssertEqual(viewModel.firstName, "", "a typed value survived its field going")
         XCTAssertEqual(viewModel.lastName, "", "a typed value survived its field going")
         XCTAssertEqual(viewModel.customerNumber, "", "a typed value survived its field going")
         XCTAssertEqual(viewModel.billingEmail, "", "a typed value survived its field going")
         XCTAssertEqual(viewModel.billingZip, "", "a typed value survived its field going")
-    }
-
-    /// A picked SEC code in a section the configuration takes away and returns starts empty.
-    ///
-    /// A card section can carry the SEC field, and its picker writes the same storage the hidden
-    /// value replaces at submission, so a picked code goes with the field like every other value.
-    func testAPickedSecCodeInASectionTheConfigurationTakesAwayAndReturnsStartsEmpty() {
-        let component = makeComponent()
-        let viewModel = PayabliPayInViewModel(
-            component: component,
-            configuration: Self.cardConfiguration(showingSecCode: true)
-        )
-        viewModel.secCode = .ppd
-
-        viewModel.update(component: component, configuration: Self.cardConfiguration(showingSecCode: false))
-        XCTAssertEqual(viewModel.secCode, .web, "a picked value survived its field going")
-
-        viewModel.update(component: component, configuration: Self.cardConfiguration(showingSecCode: true))
-        XCTAssertEqual(viewModel.secCode, .web, "a dropped value returned with its field")
     }
 
     /// A method the update withdraws takes its fields' values with it.
@@ -313,6 +316,7 @@ final class PaymentMethodReseedTests: XCTestCase {
         let component = makeComponent()
         let viewModel = PayabliPayInViewModel(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(allowedMethods: [.card, .bankAccount])
         )
         viewModel.cardholderName = "Jane Doe"
@@ -327,10 +331,12 @@ final class PaymentMethodReseedTests: XCTestCase {
 
         viewModel.update(
             component: component,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.bankAccount],
                 defaultMethod: .bankAccount
-            )
+            ),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.cardholderName, "", "a typed value survived its method going")
@@ -345,7 +351,9 @@ final class PaymentMethodReseedTests: XCTestCase {
 
         viewModel.update(
             component: component,
-            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card])
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels()
         )
 
         XCTAssertEqual(viewModel.accountHolder, "", "a typed value survived its method going")
@@ -367,16 +375,7 @@ final class PaymentMethodReseedTests: XCTestCase {
         PayabliPayInFormConfiguration(
             allowedMethods: [.card],
             cardSections: showingBillingZip
-                ? [PayabliPayInFieldSection(title: "Customer", fields: [.billingZip])]
-                : nil
-        )
-    }
-
-    private static func cardConfiguration(showingSecCode: Bool) -> PayabliPayInFormConfiguration {
-        PayabliPayInFormConfiguration(
-            allowedMethods: [.card],
-            cardSections: showingSecCode
-                ? [PayabliPayInFieldSection(fields: [.secCode])]
+                ? [PayabliPayInFieldSection(title: "Customer", fields: [.billingPostalCode])]
                 : nil
         )
     }
@@ -388,11 +387,11 @@ final class PaymentMethodReseedTests: XCTestCase {
             bankSections: showingOptionalFields
                 ? [
                     PayabliPayInFieldSection(
-                        fields: [.accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType, .deviceId]
+                        fields: [.accountHolder, .routingNumber, .accountNumber, .accountType, .accountHolderType]
                     ),
                     PayabliPayInFieldSection(
                         title: "Customer",
-                        fields: [.methodDescription, .firstName, .lastName, .customerNumber, .billingEmail, .billingZip]
+                        fields: [.firstName, .lastName, .customerNumber, .billingEmail, .billingPostalCode]
                     )
                 ]
                 : [
@@ -417,10 +416,10 @@ final class PaymentMethodReseedTests: XCTestCase {
     }
     """
 
-    private func makeComponent(entryPoint: String = "entry") -> PayabliPayIn {
+    private func makeComponent() -> PayabliPayIn {
         flowOnSession(
             token: "access-token",
-            entryPoint: entryPoint,
+            entryPoint: "entry",
             environment: .sandbox
         )
     }

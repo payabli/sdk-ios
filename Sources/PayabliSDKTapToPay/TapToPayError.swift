@@ -9,6 +9,8 @@ import PayabliSDKCore
 ///
 /// `refusal` is the charge's own refusal when this failure refused the charge, and nil when it did not.
 /// It does not change ``type``: a host branches on `refusal` for what this failure asks them to do.
+///
+/// `underlying` names the type of an error the SDK did not expect, and never carries its message.
 public struct TapToPayError: PayabliError, PayabliRetryAfter {
     public let type: PayabliErrorType
     public let reason: String
@@ -17,6 +19,9 @@ public struct TapToPayError: PayabliError, PayabliRetryAfter {
     public let capture: PayabliTTPCapture
     public let retryAfter: TimeInterval?
     public let refusal: TapToPayChargeRefusal?
+    public let httpStatus: Int?
+    public let rawCode: String?
+    public let underlying: Error?
 
     package init(
         type: PayabliErrorType,
@@ -25,7 +30,10 @@ public struct TapToPayError: PayabliError, PayabliRetryAfter {
         paymentTransId: String? = nil,
         capture: PayabliTTPCapture = .notCharged,
         retryAfter: TimeInterval? = nil,
-        refusal: TapToPayChargeRefusal? = nil
+        refusal: TapToPayChargeRefusal? = nil,
+        httpStatus: Int? = nil,
+        rawCode: String? = nil,
+        underlying: RedactedCause? = nil
     ) {
         self.type = type
         self.reason = reason
@@ -34,12 +42,36 @@ public struct TapToPayError: PayabliError, PayabliRetryAfter {
         self.capture = capture
         self.retryAfter = retryAfter
         self.refusal = refusal
+        self.httpStatus = httpStatus
+        self.rawCode = rawCode
+        self.underlying = underlying
     }
 }
 
-/// Bridges to `NSError` with the catalog number as its code, so an Objective-C caller branches on the
-/// same number telemetry reports. A refused customer adds `refusal` and
-/// `requiredFields`, every identifier the paypoint requires named by its ``PayabliTTPCustomerData`` property.
+extension TapToPayError {
+    /// The same failure, carrying the status of the answer it was read from.
+    ///
+    /// - Parameter httpStatus: the status the answer came with.
+    /// - Returns: a copy with `httpStatus` set and every other field unchanged.
+    func carrying(httpStatus: Int) -> TapToPayError {
+        TapToPayError(
+            type: type,
+            reason: reason,
+            detail: detail,
+            paymentTransId: paymentTransId,
+            capture: capture,
+            retryAfter: retryAfter,
+            refusal: refusal,
+            httpStatus: httpStatus,
+            rawCode: rawCode,
+            underlying: underlying as? RedactedCause
+        )
+    }
+}
+
+/// Bridges to `NSError` with the catalog number as its code, so an Objective-C caller branches on the same number
+/// telemetry reports. `userInfo` carries ``PayabliError/answerUserInfo``, `refusal` and `requiredFields` for a refused
+/// customer, and `NSUnderlyingErrorKey` naming the type of an error the SDK did not expect, never its message.
 extension TapToPayError: CustomNSError {
     public static var errorDomain: String {
         "com.payabli.ttp"
@@ -67,6 +99,10 @@ extension TapToPayError: CustomNSError {
             info["requiredFields"] = requiredFields
         case nil:
             break
+        }
+        info.merge(answerUserInfo) { _, answer in answer }
+        if let cause = underlying as? RedactedCause {
+            info[NSUnderlyingErrorKey] = cause as NSError
         }
         return info
     }

@@ -5,7 +5,7 @@ import XCTest
 
 // MARK: - A retry refused before its key is reserved
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 extension TTPChargeKeyTests {
     func testARetryRefusedAsNotReadyWhileItsSaleIsHeldStaysUnknownAndKeepsTheKey() async throws {
         let (ttp, provider) = try await makeReadyTTP(outcome: .indeterminate)
@@ -57,7 +57,7 @@ extension TTPChargeKeyTests {
         _ = waitOnActivation(ttp)
 
         let refused = await failure {
-            try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 2, currency: "USD"), attempt: .retry)
+            try await ttp.charge(paymentDetails: PayabliTTPPaymentDetails(amount: 2, currency: .usd), attempt: .retry)
         }
 
         XCTAssertEqual(refused?.type, .terminalNotReady)
@@ -81,13 +81,17 @@ extension TTPChargeKeyTests {
     /// - Returns: puts the terminal back to ready.
     private func waitOnActivation(_ ttp: PayabliTTP) -> () -> Void {
         for state: PayabliTTPSessionState in [.idle, .attestingDevice, .pendingActivation(activationId: "activation")] {
-            XCTAssertTrue(ttp.sessionManager.transition(to: state), "the fixture itself is broken if this fails")
+            XCTAssertNoThrow(try ttp.sessionManager.advance(to: state), "the fixture itself is broken if this fails")
         }
         ttp.syncPublished()
         return {
             let setUp: [PayabliTTPSessionState] = [.attestingDevice, .fetchingConfig, .initializingReader(percent: nil), .ready]
             for state in setUp {
-                XCTAssertTrue(ttp.sessionManager.transition(to: state), "the fixture itself is broken if this fails")
+                do {
+                    try ttp.sessionManager.advance(to: state)
+                } catch {
+                    XCTFail("the fixture itself is broken: \(error)")
+                }
             }
             ttp.syncPublished()
         }

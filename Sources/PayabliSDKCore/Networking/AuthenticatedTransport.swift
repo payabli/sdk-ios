@@ -42,16 +42,16 @@ struct AuthenticatedTransport: PayabliTransport {
         // Fails without a round trip once the holder is finished. The holder refuses a new mint on its own,
         // so this saves a send rather than guarding one.
         if let failure = auth.terminalFailure {
-            throw failure
+            throw request.sendsOnHeldCredentialOnly ? BearerDecoration.noneHeld() : failure
         }
 
         let stamped = SentToken()
         let firstAttempt = try await SentToken.$current.withValue(stamped) {
             try await base.perform(request)
         }
-        // A 401 is refused before the service acts on a request, whatever follows it, so that send ran nothing; a
-        // replay marks again at its own hand-off.
-        lowerTheMarkOnA401(firstAttempt)
+        // A 401 is refused before the service acts on a request, so that send ran nothing, unless the request declares
+        // the answer an open outcome; a replay marks again at its own hand-off.
+        lowerTheMarkOnA401(firstAttempt, of: request)
 
         guard recovery.isCredentialRejection(firstAttempt) else {
             return firstAttempt
@@ -63,7 +63,7 @@ struct AuthenticatedTransport: PayabliTransport {
 
         logger.info(
             "credential rejected: attempting recovery"
-                + " (\(request.method.rawValue) \(firstAttempt.statusCode))"
+                + " (\(request.method) \(firstAttempt.statusCode))"
         )
 
         // The token the chain stamped, not one read earlier: a rotation between the two reads would make them
@@ -88,39 +88,43 @@ struct AuthenticatedTransport: PayabliTransport {
         guard mayReplay(request, rejectedBy: firstAttempt) else {
             logger.warning(
                 "replay declined: the method is not idempotent and the status was not 401"
-                    + " (\(request.method.rawValue) \(firstAttempt.statusCode))"
+                    + " (\(request.method) \(firstAttempt.statusCode))"
             )
             return firstAttempt
         }
 
         // Re-entering the transport re-runs the chain, which reads the refreshed token.
-        logger.debug("replaying \(request.method.rawValue) under the current credential")
+        logger.debug("replaying \(request.method) under the current credential")
         let replayed = SentToken()
         let secondAttempt = try await SentToken.$current.withValue(replayed) {
             try await base.perform(request)
         }
-        lowerTheMarkOnA401(secondAttempt)
-        if recovery.isCredentialRejection(secondAttempt), !request.isCallerRefusal(secondAttempt) {
+        lowerTheMarkOnA401(secondAttempt, of: request)
+        if recovery.isCredentialRejection(secondAttempt), !request.isCallerRefusal(secondAttempt),
+           !request.isOpenOutcome(secondAttempt)
+        {
             logger.warning(
                 "recovery exhausted: the replay was refused too"
-                    + " (\(request.method.rawValue) \(secondAttempt.statusCode))"
+                    + " (\(request.method) \(secondAttempt.statusCode))"
             )
-            throw await finishingTheSession(refusedOn: replayed)
+            throw await finishingTheSession(refusedOn: replayed, answeredWith: secondAttempt)
         }
         return secondAttempt
     }
 
-    /// Lowers the payment's send mark when `attempt` was answered 401, since the service ran nothing for it.
+    /// Lowers the payment's send mark when `attempt` was answered 401, since the service ran nothing for it, unless
+    /// `request` declares the answer an open outcome.
     ///
     /// - Parameter attempt: one send's answer.
-    private func lowerTheMarkOnA401(_ attempt: PayabliResponse) {
-        if attempt.statusCode == 401 {
+    /// - Parameter request: the request whose declaration decides whether the send may have run.
+    private func lowerTheMarkOnA401(_ attempt: PayabliResponse, of request: PayabliRequest) {
+        if attempt.statusCode == 401, !request.isOpenOutcome(attempt) {
             PayabliSendMark.current?.lower()
         }
     }
 
-    /// Whether `rejection` goes back to the caller unrecovered: the route pins its credential, or refused the caller
-    /// rather than the credential.
+    /// Whether `rejection` goes back to the caller unrecovered: the route pins its credential, the answer leaves the
+    /// outcome open, or the route refused the caller rather than the credential.
     ///
     /// - Parameter request: the request whose route decides.
     /// - Parameter rejection: the credential rejection its first attempt received.
@@ -133,10 +137,10 @@ struct AuthenticatedTransport: PayabliTransport {
     ) async -> Bool {
         // Above the refresh, which is the half that breaks a pinned credential. The caller renews the token
         // once the sequence it belongs to has ended.
-        if request.pinsCredential {
+        if request.isCredentialPinned {
             logger.warning(
                 "recovery declined: the route pins the credential it was sent"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             if let sent = stamped.value {
                 await auth.recordPinnedRefusal(of: sent)
@@ -144,11 +148,27 @@ struct AuthenticatedTransport: PayabliTransport {
             return true
         }
 
+        // A refresh calls the host's provider, which this request never does.
+        if request.sendsOnHeldCredentialOnly {
+            logger.warning(
+                "recovery declined: the route sends on the held credential only"
+                    + " (\(request.method) \(rejection.statusCode))"
+            )
+            return true
+        }
+        // Before the refresh: the request may have run, so a replay could run it twice.
+        if request.isOpenOutcome(rejection) {
+            logger.warning(
+                "recovery declined: the answer leaves the outcome open"
+                    + " (\(request.method) \(rejection.statusCode))"
+            )
+            return true
+        }
         // Before the refresh: a fresh credential would be refused for this caller too.
         if request.isCallerRefusal(rejection) {
             logger.warning(
                 "recovery declined: the route refused this caller rather than its credential"
-                    + " (\(request.method.rawValue) \(rejection.statusCode))"
+                    + " (\(request.method) \(rejection.statusCode))"
             )
             return true
         }
@@ -156,12 +176,16 @@ struct AuthenticatedTransport: PayabliTransport {
     }
 
     /// Finishes the session on a replay refused in turn, unless its token has moved on or is being replaced: then the
-    /// refusal is about a token, and finishing would end a session whose next token works. The holder decides and
-    /// records that in one turn.
+    /// refusal is about a token. The holder decides and records that in one turn, and keeps the failure without the
+    /// answer's status and code, because every later request on a finished session throws it unsent.
     ///
     /// - Parameter replayed: the token the refused replay carried, if one was stamped.
+    /// - Parameter refusal: the answer to that replay, whose status and code the returned failure carries.
     /// - Returns: the failure the caller throws.
-    private func finishingTheSession(refusedOn replayed: SentToken) async -> PayabliGenericError {
+    private func finishingTheSession(
+        refusedOn replayed: SentToken,
+        answeredWith refusal: PayabliResponse
+    ) async -> PayabliGenericError {
         let exhausted = recovery.exhausted()
         let finished: Bool
         if let sent = replayed.value {
@@ -175,7 +199,7 @@ struct AuthenticatedTransport: PayabliTransport {
         if finished {
             onUnrecoverable(exhausted)
         }
-        return exhausted
+        return recovery.exhausted(by: refusal)
     }
 
     /// Whether sending `request` a second time is defensible after `rejection`.

@@ -118,3 +118,21 @@ struct TerminalReadinessView: View {
         }
     }
 }
+
+/// The device's readiness as a numbered step. It is not a ``FlowStep``, so it has no status of its own.
+struct DeviceCheckStepRow: View {
+    let index: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(index). Check the device")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.payabliOnSurface)
+            TerminalReadinessView()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.payabliSurfaceContainer)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}

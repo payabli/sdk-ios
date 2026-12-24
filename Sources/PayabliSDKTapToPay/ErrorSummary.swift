@@ -7,40 +7,39 @@ import PayabliSDKCore
 /// quote what was submitted, so they go to the caller and to the screen and stop
 /// there. Its `code` says as much as a log needs.
 enum ErrorSummary {
-    static func of(_ error: Error) -> String {
+    static func of(_ error: Error) -> PayabliLogMessage {
         switch error {
         case let ttp as PayabliTTPError:
             return of(ttp)
         case let payment as PayabliPaymentError:
             return of(payment)
         case let payabli as any PayabliError:
-            return payabli.type.rawValue
+            return "\(payabli.type)"
         default:
             // `NSError` on its own says nothing; the domain and code are what
             // identify a platform failure, and neither is server text.
             let ns = error as NSError
-            return "\(ns.domain)(\(ns.code))"
+            return "\(identifier: ns.domain)(\(ns.code))"
         }
     }
 
     /// A decline and a server failure both name their kind by a structured value: the decline's wire
     /// code and the server's status. Neither is free text.
     ///
-    /// The server's status is read from the response before the body, which is not the authority on what was answered.
-    ///
     /// - Parameter error: the payment error to name for a log.
     /// - Returns: the error's kind, with its wire code or status where it carries one.
-    static func of(_ error: PayabliPaymentError) -> String {
+    static func of(_ error: PayabliPaymentError) -> PayabliLogMessage {
         switch error {
         case let .decline(decline):
-            return "decline(\(decline.rawCode ?? "no code"))"
+            guard let code = decline.rawCode else { return "decline(no code)" }
+            return "decline(\(identifier: code))"
         case let .server(server):
-            let status = server.httpStatus ?? server.status
-            return "server(\(status.map(String.init) ?? "no status"))"
+            guard let status = server.httpStatus else { return "server(no status)" }
+            return "server(\(status))"
         case let .validation(validation):
-            return validation.type.rawValue
+            return "\(validation.type)"
         case let .generic(generic):
-            return generic.type.rawValue
+            return "\(generic.type)"
         }
     }
 
@@ -51,10 +50,11 @@ enum ErrorSummary {
     ///
     /// - Parameter error: the Tap to Pay error to name for a log.
     /// - Returns: the case's name, with structured details where it carries them.
-    static func of(_ error: PayabliTTPError) -> String {
+    static func of(_ error: PayabliTTPError) -> PayabliLogMessage {
         switch error {
         case .notInitialized: return "notInitialized"
-        case let .invalidState(current, attempted): return "invalidState(current: \(name(of: current)), attempted: \(attempted))"
+        case let .invalidState(current, attempted):
+            return "invalidState(current: \(name(of: current)), attempted: \(identifier: attempted))"
         case let .notReady(current): return "notReady(current: \(name(of: current)))"
         case .devicePendingActivation: return "devicePendingActivation"
         case .tokenExpired: return "tokenExpired"
@@ -82,7 +82,9 @@ enum ErrorSummary {
         case .readerOSVersionNotSupported: return "readerOSVersionNotSupported"
         case .cardDeclined: return "cardDeclined"
         case .outcomeUnknown: return "outcomeUnknown"
+        case .openingOutcomeUnknown: return "openingOutcomeUnknown"
         case .paymentNotTaken: return "paymentNotTaken"
+        case .merchantCredentialsRefused: return "merchantCredentialsRefused"
         }
     }
 
@@ -90,7 +92,7 @@ enum ErrorSummary {
     ///
     /// - Parameter state: the session state being named in a log line.
     /// - Returns: the state's name, as its case declares it.
-    private static func name(of state: PayabliTTPSessionState) -> String {
+    private static func name(of state: PayabliTTPSessionState) -> PayabliLogMessage {
         switch state {
         case .idle: return "idle"
         case .attestingDevice: return "attestingDevice"

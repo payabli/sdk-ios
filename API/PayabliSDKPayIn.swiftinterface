@@ -14,15 +14,11 @@ import UIKit
 import _Concurrency
 import _StringProcessing
 import _SwiftConcurrencyShims
-@_hasMissingDesignatedInitializers @objc(PayabliPayInStoredPaymentMethodObjC) final public class PayabliPayInStoredPaymentMethodObjC : ObjectiveC::NSObject {
+@_hasMissingDesignatedInitializers @objc(PayabliPayInStoredMethodObjC) final public class PayabliPayInStoredMethodObjC : ObjectiveC::NSObject {
   @objc final public let storedMethodId: Swift::String?
   @objc final public let method: Swift::String
   @objc final public let methodReferenceId: Swift::String?
-  @objc final public let resultCode: Foundation::NSNumber?
-  @objc final public let resultText: Swift::String?
   @objc final public let customerId: Foundation::NSNumber?
-  @objc final public let responseText: Swift::String
-  @objc final public let apiResponse: Foundation::NSDictionary
   @objc deinit
 }
 @_hasMissingDesignatedInitializers @objc(PayabliPayInTransactionObjC) final public class PayabliPayInTransactionObjC : ObjectiveC::NSObject {
@@ -41,8 +37,7 @@ import _SwiftConcurrencyShims
 }
 @_inheritsConvenienceInitializers @_hasMissingDesignatedInitializers @_Concurrency::MainActor @objc(PayabliPayInObjC) final public class PayabliPayInObjC : ObjectiveC::NSObject {
   @objc @_Concurrency::MainActor public static func create() throws -> PayabliSDKPayIn::PayabliPayInObjC
-  @objc @_Concurrency::MainActor final public func addCard(cardNumber: Swift::String, expiration: Swift::String, cardholderName: Swift::String, cvv: Swift::String, billingZip: Swift::String, createAnonymous: Swift::Bool, forceCustomerCreation: Swift::Bool, temporary: Swift::Bool, source: Swift::String?, completion: @escaping (PayabliSDKPayIn::PayabliPayInStoredPaymentMethodObjC?, Foundation::NSError?) -> Swift::Void)
-  @objc @_Concurrency::MainActor final public func addBankAccount(accountNumber: Swift::String, accountType: Swift::String, holderName: Swift::String, routingNumber: Swift::String, secCode: Swift::String?, holderType: Swift::String?, achValidation: Swift::Bool, createAnonymous: Swift::Bool, forceCustomerCreation: Swift::Bool, temporary: Swift::Bool, source: Swift::String?, completion: @escaping (PayabliSDKPayIn::PayabliPayInStoredPaymentMethodObjC?, Foundation::NSError?) -> Swift::Void)
+  @objc(storeMethodWithRequest:completion:) @_Concurrency::MainActor final public func storeMethod(_ request: PayabliSDKPayIn::PayabliPayInStoreRequestObjC, completion: @escaping (PayabliSDKPayIn::PayabliPayInStoredMethodObjC?, Foundation::NSError?) -> Swift::Void)
   @objc @_Concurrency::MainActor final public func readTransaction(transId: Swift::String, completion: @escaping (PayabliSDKPayIn::PayabliPayInTransactionObjC?, Foundation::NSError?) -> Swift::Void)
   @objc @_Concurrency::MainActor final public func capture(_ request: PayabliSDKPayIn::PayabliPayInRequestObjC, completion: @escaping (PayabliSDKPayIn::PayabliPayInResultObjC?, Foundation::NSError?) -> Swift::Void)
   @objc @_Concurrency::MainActor final public func authorize(_ request: PayabliSDKPayIn::PayabliPayInRequestObjC, completion: @escaping (PayabliSDKPayIn::PayabliPayInResultObjC?, Foundation::NSError?) -> Swift::Void)
@@ -63,7 +58,7 @@ import _SwiftConcurrencyShims
   @_Concurrency::MainActor final public var $lastResult: Combine::Published<PayabliSDKPayIn::PayabliPayInResult?>.Combine::Publisher {
     get
   }
-  @_Concurrency::MainActor final public var lastStoredPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredPaymentMethod? {
+  @_Concurrency::MainActor final public var lastStoredPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredMethod? {
     get
   }
   @_Concurrency::MainActor final public var entryPoint: Swift::String {
@@ -72,28 +67,10 @@ import _SwiftConcurrencyShims
   @_Concurrency::MainActor final public var environment: PayabliSDKCore::PayabliEnvironment {
     get
   }
-  @Combine::Published<PayabliSDKPayIn::PayabliPayInOperation> @_projectedValueProperty($operation) @_Concurrency::MainActor final public var operation: PayabliSDKPayIn::PayabliPayInOperation {
-    get
-  }
-  @_Concurrency::MainActor final public var $operation: Combine::Published<PayabliSDKPayIn::PayabliPayInOperation>.Combine::Publisher {
-    get
-  }
-  @Combine::Published<PayabliSDKPayIn::PayabliPayInRequestConfiguration?> @_projectedValueProperty($requestConfiguration) @_Concurrency::MainActor final public var requestConfiguration: PayabliSDKPayIn::PayabliPayInRequestConfiguration? {
-    get
-  }
-  @_Concurrency::MainActor final public var $requestConfiguration: Combine::Published<PayabliSDKPayIn::PayabliPayInRequestConfiguration?>.Combine::Publisher {
-    get
-  }
-  @_Concurrency::MainActor public init(session: PayabliSDKCore::PayabliSession, operation: PayabliSDKPayIn::PayabliPayInOperation = .storePaymentMethod, requestConfiguration: PayabliSDKPayIn::PayabliPayInRequestConfiguration? = nil)
+  @_Concurrency::MainActor public init(session: PayabliSDKCore::PayabliSession)
   @_Concurrency::MainActor final public func configure(config: PayabliSDKCore::PayabliConfig)
   @_Concurrency::MainActor final public func configure(config: PayabliSDKCore::PayabliConfig, theme _: PayabliSDKCore::PayabliTheme)
-  @_Concurrency::MainActor final public func configure(operation: PayabliSDKPayIn::PayabliPayInOperation, requestConfiguration: PayabliSDKPayIn::PayabliPayInRequestConfiguration? = nil)
-  @_Concurrency::MainActor final public func configure(requestConfiguration: PayabliSDKPayIn::PayabliPayInRequestConfiguration)
-  @_Concurrency::MainActor final public func submitConfigured(_ request: PayabliSDKPayIn::PayabliPayInRequest) async throws -> PayabliSDKPayIn::PayabliPayInResult
-  @_Concurrency::MainActor final public func submitConfigured(_ paymentMethod: PayabliSDKPayIn::PayabliPayInMethodInput, options: PayabliSDKPayIn::PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()) async throws -> PayabliSDKPayIn::PayabliPayInResult
-  @_Concurrency::MainActor final public func addPaymentMethod(_ paymentMethod: PayabliSDKPayIn::PayabliPayInMethodInput, options: PayabliSDKPayIn::PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()) async throws -> PayabliSDKPayIn::PayabliPayInStoredPaymentMethod
-  @_Concurrency::MainActor final public func addCard(_ card: PayabliSDKPayIn::PayabliPayInCardData, options: PayabliSDKPayIn::PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()) async throws -> PayabliSDKPayIn::PayabliPayInStoredPaymentMethod
-  @_Concurrency::MainActor final public func addBankAccount(_ ach: PayabliSDKPayIn::PayabliPayInBankAccountData, options: PayabliSDKPayIn::PayabliPayInTokenStorageOptions = PayabliPayInTokenStorageOptions()) async throws -> PayabliSDKPayIn::PayabliPayInStoredPaymentMethod
+  @_Concurrency::MainActor final public func storeMethod(_ request: PayabliSDKPayIn::PayabliPayInStoreRequest) async throws -> PayabliSDKPayIn::PayabliPayInStoredMethod
   @_Concurrency::MainActor final public func capture(_ request: PayabliSDKPayIn::PayabliPayInRequest) async throws -> PayabliSDKPayIn::PayabliPayInResult
   @_Concurrency::MainActor final public func authorize(_ request: PayabliSDKPayIn::PayabliPayInRequest) async throws -> PayabliSDKPayIn::PayabliPayInResult
   @_Concurrency::MainActor final public func captureAuthorizedTransaction(_ request: PayabliSDKPayIn::PayabliPayInAuthorizedRequest) async throws -> PayabliSDKPayIn::PayabliPayInResult
@@ -102,6 +79,50 @@ import _SwiftConcurrencyShims
   public typealias ObjectWillChangePublisher = Combine::ObservableObjectPublisher
   @objc deinit
 }
+@objc public enum PayabliPayInAccountTypeCode : Swift::Int, Swift::Sendable, Swift::CaseIterable {
+  case checking = 0
+  case savings = 1
+  public init?(rawValue: Swift::Int)
+  public typealias AllCases = [PayabliSDKPayIn::PayabliPayInAccountTypeCode]
+  public typealias RawValue = Swift::Int
+  nonisolated public static var allCases: [PayabliSDKPayIn::PayabliPayInAccountTypeCode] {
+    get
+  }
+  public var rawValue: Swift::Int {
+    get
+  }
+}
+@objc public enum PayabliPayInSecCodeCode : Swift::Int, Swift::Sendable, Swift::CaseIterable {
+  case unspecified = 0
+  case ppd = 1
+  case web = 2
+  case tel = 3
+  case ccd = 4
+  case boc = 5
+  public init?(rawValue: Swift::Int)
+  public typealias AllCases = [PayabliSDKPayIn::PayabliPayInSecCodeCode]
+  public typealias RawValue = Swift::Int
+  nonisolated public static var allCases: [PayabliSDKPayIn::PayabliPayInSecCodeCode] {
+    get
+  }
+  public var rawValue: Swift::Int {
+    get
+  }
+}
+@objc public enum PayabliPayInAccountHolderTypeCode : Swift::Int, Swift::Sendable, Swift::CaseIterable {
+  case unspecified = 0
+  case personal = 1
+  case business = 2
+  public init?(rawValue: Swift::Int)
+  public typealias AllCases = [PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode]
+  public typealias RawValue = Swift::Int
+  nonisolated public static var allCases: [PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode] {
+    get
+  }
+  public var rawValue: Swift::Int {
+    get
+  }
+}
 @_Concurrency::MainActor @preconcurrency public struct PayabliPayInCardBrandIcon : SwiftUICore::View {
   @_Concurrency::MainActor @preconcurrency public init(brand: PayabliSDKPayIn::PayabliPayInCardBrand, borderColor: SwiftUICore::Color, emptyBackgroundColor: SwiftUICore::Color = Color(uiColor: .tertiarySystemBackground), fallbackIconColor: SwiftUICore::Color = Color(uiColor: .secondaryLabel))
   @_Concurrency::MainActor @preconcurrency public var body: some SwiftUICore::View {
@@ -109,42 +130,77 @@ import _SwiftConcurrencyShims
   }
   public typealias Body = @_opaqueReturnTypeOf("$s15PayabliSDKPayIn0a3PayC13CardBrandIconV4bodyQrvp", 0) __
 }
-public enum PayabliPayInError : PayabliSDKCore::PayabliError, Swift::Equatable {
-  case invalidInput(Swift::String)
-  case missingAccessToken
-  case submissionInProgress
-  case transactionFailed(PayabliSDKPayIn::PayabliPayInFailure)
-  case submissionInterrupted(type: PayabliSDKCore::PayabliErrorType, causeType: Swift::String, paymentTransId: Swift::String?, paymentReference: Swift::String?)
-  public var type: PayabliSDKCore::PayabliErrorType {
+@_hasMissingDesignatedInitializers public class PayabliPayInError : PayabliSDKCore::PayabliError, @unchecked Swift::Sendable {
+  final public let type: PayabliSDKCore::PayabliErrorType
+  final public let reason: Swift::String
+  final public let detail: Swift::String?
+  final public let httpStatus: Swift::Int?
+  final public let rawCode: Swift::String?
+  @_hasMissingDesignatedInitializers final public class InvalidInput : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    final public let field: Swift::String?
+    public init(field: Swift::String?, reason: Swift::String)
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class Refused : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    final public let failure: PayabliSDKPayIn::PayabliPayInFailure
+    public init(failure: PayabliSDKPayIn::PayabliPayInFailure)
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class ServiceError : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    final public let failure: PayabliSDKPayIn::PayabliPayInFailure
+    public init(failure: PayabliSDKPayIn::PayabliPayInFailure)
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class Undecodable : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    public init()
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class Unsettled : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    final public var underlying: any Swift::Error {
+      get
+    }
+    final public let paymentTransId: Swift::String?
+    final public let paymentReference: Swift::String?
+    convenience public init(cause: any PayabliSDKCore::PayabliError, paymentTransId: Swift::String? = nil, paymentReference: Swift::String? = nil)
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class AlreadySubmitting : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    public init()
+    @objc deinit
+  }
+  @_hasMissingDesignatedInitializers final public class Interrupted : PayabliSDKPayIn::PayabliPayInError, @unchecked Swift::Sendable {
+    public init()
+    @objc deinit
+  }
+  @objc deinit
+}
+public enum PayabliPayInFormSuccess {
+  case payment(PayabliSDKPayIn::PayabliPayInResult)
+  case method(PayabliSDKPayIn::PayabliPayInStoredMethod)
+}
+@_Concurrency::MainActor @preconcurrency public struct PayabliPayInForm : SwiftUICore::View {
+  @_Concurrency::MainActor public init(payIn: PayabliSDKPayIn::PayabliPayIn, operation: PayabliSDKPayIn::PayabliPayInOperation, configuration: PayabliSDKPayIn::PayabliPayInFormConfiguration, labels: PayabliSDKPayIn::PayabliPayInFormLabels = PayabliPayInFormLabels(), style: PayabliSDKPayIn::PayabliPayInFormStyle? = nil, onCompleted: @escaping (PayabliSDKPayIn::PayabliPayInFormSuccess) -> Swift::Void, onFailed: @escaping (any PayabliSDKCore::PayabliError) -> Swift::Void, onMethodChanged: @escaping (PayabliSDKPayIn::PayabliPayInMethodType) -> Swift::Void)
+  @_Concurrency::MainActor @preconcurrency public var body: some SwiftUICore::View {
     get
   }
-  public var reason: Swift::String {
-    get
-  }
-  public var detail: Swift::String? {
-    get
-  }
-  public static func == (a: PayabliSDKPayIn::PayabliPayInError, b: PayabliSDKPayIn::PayabliPayInError) -> Swift::Bool
+  public typealias Body = @_opaqueReturnTypeOf("$s15PayabliSDKPayIn0a3PayC4FormV4bodyQrvp", 0) __
 }
 public enum PayabliPayInField : Swift::String, Swift::CaseIterable, Swift::Identifiable, Swift::Sendable {
   case cardholderName
   case cardNumber
   case cardExpiration
-  case cardCvv
-  case cardZip
+  case cardSecurityCode
+  case cardPostalCode
   case accountHolder
   case routingNumber
   case accountNumber
   case accountType
   case accountHolderType
-  case secCode
-  case deviceId
-  case methodDescription
   case firstName
   case lastName
   case customerNumber
   case billingEmail
-  case billingZip
+  case billingPostalCode
   case amount
   case serviceFee
   case surchargeFee
@@ -190,10 +246,10 @@ public enum PayabliPayInCardBrandIconPlacement : Swift::Sendable, Swift::Equatab
     get
   }
 }
-public enum PayabliPayInErrorMessagePlacement : Swift::Sendable, Swift::Equatable {
+public enum PayabliPayInFailureMessagePlacement : Swift::Sendable, Swift::Equatable {
   case top
   case aboveSubmitButton
-  public static func == (a: PayabliSDKPayIn::PayabliPayInErrorMessagePlacement, b: PayabliSDKPayIn::PayabliPayInErrorMessagePlacement) -> Swift::Bool
+  public static func == (a: PayabliSDKPayIn::PayabliPayInFailureMessagePlacement, b: PayabliSDKPayIn::PayabliPayInFailureMessagePlacement) -> Swift::Bool
   public func hash(into hasher: inout Swift::Hasher)
   public var hashValue: Swift::Int {
     get
@@ -202,36 +258,14 @@ public enum PayabliPayInErrorMessagePlacement : Swift::Sendable, Swift::Equatabl
 public struct PayabliPayInFormatting : Swift::Sendable {
   public let insertsCardNumberSpaces: Swift::Bool
   public let expirationSeparator: Swift::String
-  public let masksAccountNumber: Swift::Bool
-  public init(insertsCardNumberSpaces: Swift::Bool = true, expirationSeparator: Swift::String = "/", masksAccountNumber: Swift::Bool = true)
+  public init(insertsCardNumberSpaces: Swift::Bool = true, expirationSeparator: Swift::String = "/")
 }
-public struct PayabliPayInHiddenValues : Swift::Sendable {
-  public let accountHolderType: PayabliSDKPayIn::PayabliPayInAccountHolderType?
-  public let secCode: PayabliSDKPayIn::PayabliPayInSecCode?
-  public let deviceId: Swift::String?
-  public let methodDescription: Swift::String?
-  public let customerData: PayabliSDKPayIn::PayabliPayInCustomerData?
-  public init(accountHolderType: PayabliSDKPayIn::PayabliPayInAccountHolderType? = nil, secCode: PayabliSDKPayIn::PayabliPayInSecCode? = .web, deviceId: Swift::String? = nil, methodDescription: Swift::String? = nil, customerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil)
-}
-public typealias PayabliPayInOptions = PayabliSDKPayIn::PayabliPayInTokenStorageOptions
 public struct PayabliPayInInputSize : Swift::Sendable, Swift::Equatable {
   public let width: CoreFoundation::CGFloat?
   public let height: CoreFoundation::CGFloat
   public let horizontalPadding: CoreFoundation::CGFloat
   public init(width: CoreFoundation::CGFloat? = nil, height: CoreFoundation::CGFloat = 52, horizontalPadding: CoreFoundation::CGFloat = 14)
   public static func == (a: PayabliSDKPayIn::PayabliPayInInputSize, b: PayabliSDKPayIn::PayabliPayInInputSize) -> Swift::Bool
-}
-public struct PayabliPayInLabels : Swift::Sendable {
-  public let title: Swift::String?
-  public let subtitle: Swift::String?
-  public let submitButton: Swift::String?
-  public let fieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
-  public let fieldPlaceholders: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
-  public let total: Swift::String?
-  public init(title: Swift::String? = nil, subtitle: Swift::String? = nil, submitButton: Swift::String? = nil, fieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String] = Self.defaultFieldLabels, fieldPlaceholders: [PayabliSDKPayIn::PayabliPayInField : Swift::String] = [:], total: Swift::String? = nil)
-  public func label(for field: PayabliSDKPayIn::PayabliPayInField) -> Swift::String
-  public func placeholder(for field: PayabliSDKPayIn::PayabliPayInField) -> Swift::String?
-  public static let defaultFieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
 }
 public struct PayabliPayInFieldSection : Swift::Identifiable, Swift::Sendable {
   public let id: Swift::String
@@ -274,24 +308,172 @@ public struct PayabliPayInFormConfiguration : Swift::Sendable {
   public let defaultMethod: PayabliSDKPayIn::PayabliPayInMethodType
   public let cardFieldOrder: [PayabliSDKPayIn::PayabliPayInField]
   public let bankFieldOrder: [PayabliSDKPayIn::PayabliPayInField]
-  public let hiddenValues: PayabliSDKPayIn::PayabliPayInHiddenValues
-  public let options: PayabliSDKPayIn::PayabliPayInOptions
-  public let labels: PayabliSDKPayIn::PayabliPayInLabels
   public let labelLayout: PayabliSDKPayIn::PayabliPayInLabelLayout
   public let showsFieldLabels: Swift::Bool
   public let hiddenFieldLabels: Swift::Set<PayabliSDKPayIn::PayabliPayInField>
   public let formatting: PayabliSDKPayIn::PayabliPayInFormatting
   public let inputSizing: PayabliSDKPayIn::PayabliPayInInputSizing
   public let cardBrandIconPlacement: PayabliSDKPayIn::PayabliPayInCardBrandIconPlacement
-  public let errorMessagePlacement: PayabliSDKPayIn::PayabliPayInErrorMessagePlacement
+  public let failureMessagePlacement: PayabliSDKPayIn::PayabliPayInFailureMessagePlacement
   public let requiredFields: Swift::Set<PayabliSDKPayIn::PayabliPayInField>
   public let cardSections: [PayabliSDKPayIn::PayabliPayInFieldSection]
   public let bankSections: [PayabliSDKPayIn::PayabliPayInFieldSection]
   public let paymentSummary: PayabliSDKPayIn::PayabliPayInPaymentSummaryConfiguration
-  public let showsBaseAmount: Swift::Bool
-  public init(allowedMethods: [PayabliSDKPayIn::PayabliPayInMethodType] = [.card, .bankAccount], defaultMethod: PayabliSDKPayIn::PayabliPayInMethodType = .card, cardFieldOrder: [PayabliSDKPayIn::PayabliPayInField] = Self.defaultCardFieldOrder, bankFieldOrder: [PayabliSDKPayIn::PayabliPayInField] = Self.defaultBankFieldOrder, cardSections: [PayabliSDKPayIn::PayabliPayInFieldSection]? = nil, bankSections: [PayabliSDKPayIn::PayabliPayInFieldSection]? = nil, hiddenValues: PayabliSDKPayIn::PayabliPayInHiddenValues = PayabliPayInHiddenValues(), options: PayabliSDKPayIn::PayabliPayInOptions = PayabliPayInOptions(), labels: PayabliSDKPayIn::PayabliPayInLabels = PayabliPayInLabels(), labelLayout: PayabliSDKPayIn::PayabliPayInLabelLayout = .external, showsFieldLabels: Swift::Bool? = nil, hiddenFieldLabels: Swift::Set<PayabliSDKPayIn::PayabliPayInField> = [], formatting: PayabliSDKPayIn::PayabliPayInFormatting = PayabliPayInFormatting(), inputSizing: PayabliSDKPayIn::PayabliPayInInputSizing = PayabliPayInInputSizing(), cardBrandIconPlacement: PayabliSDKPayIn::PayabliPayInCardBrandIconPlacement = .trailing, errorMessagePlacement: PayabliSDKPayIn::PayabliPayInErrorMessagePlacement = .aboveSubmitButton, requiredFields: Swift::Set<PayabliSDKPayIn::PayabliPayInField> = [], paymentSummary: PayabliSDKPayIn::PayabliPayInPaymentSummaryConfiguration = PayabliPayInPaymentSummaryConfiguration(), showsBaseAmount: Swift::Bool = true)
+  public let showsFailureMessage: Swift::Bool
+  public let accountHolderType: PayabliSDKPayIn::PayabliPayInAccountHolderType?
+  public init(allowedMethods: [PayabliSDKPayIn::PayabliPayInMethodType] = [.card, .bankAccount], defaultMethod: PayabliSDKPayIn::PayabliPayInMethodType = .card, cardFieldOrder: [PayabliSDKPayIn::PayabliPayInField] = Self.defaultCardFieldOrder, bankFieldOrder: [PayabliSDKPayIn::PayabliPayInField] = Self.defaultBankFieldOrder, cardSections: [PayabliSDKPayIn::PayabliPayInFieldSection]? = nil, bankSections: [PayabliSDKPayIn::PayabliPayInFieldSection]? = nil, labelLayout: PayabliSDKPayIn::PayabliPayInLabelLayout = .external, showsFieldLabels: Swift::Bool? = nil, hiddenFieldLabels: Swift::Set<PayabliSDKPayIn::PayabliPayInField> = [], formatting: PayabliSDKPayIn::PayabliPayInFormatting = PayabliPayInFormatting(), inputSizing: PayabliSDKPayIn::PayabliPayInInputSizing = PayabliPayInInputSizing(), cardBrandIconPlacement: PayabliSDKPayIn::PayabliPayInCardBrandIconPlacement = .trailing, failureMessagePlacement: PayabliSDKPayIn::PayabliPayInFailureMessagePlacement = .aboveSubmitButton, requiredFields: Swift::Set<PayabliSDKPayIn::PayabliPayInField> = [], paymentSummary: PayabliSDKPayIn::PayabliPayInPaymentSummaryConfiguration = PayabliPayInPaymentSummaryConfiguration(), showsFailureMessage: Swift::Bool = true, accountHolderType: PayabliSDKPayIn::PayabliPayInAccountHolderType? = nil)
   public static let defaultCardFieldOrder: [PayabliSDKPayIn::PayabliPayInField]
   public static let defaultBankFieldOrder: [PayabliSDKPayIn::PayabliPayInField]
+}
+public struct PayabliPayInFormLabels : Swift::Sendable {
+  public let title: Swift::String?
+  public let subtitle: Swift::String?
+  public let submitButton: Swift::String?
+  public let fieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
+  public let fieldPlaceholders: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
+  public let total: Swift::String?
+  public let declinedMessage: Swift::String?
+  public let retryLaterMessage: Swift::String?
+  public let outcomeUnknownMessage: Swift::String?
+  public let otherMessage: Swift::String?
+  public init(title: Swift::String? = nil, subtitle: Swift::String? = nil, submitButton: Swift::String? = nil, fieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String] = Self.defaultFieldLabels, fieldPlaceholders: [PayabliSDKPayIn::PayabliPayInField : Swift::String] = [:], total: Swift::String? = nil, declinedMessage: Swift::String? = nil, retryLaterMessage: Swift::String? = nil, outcomeUnknownMessage: Swift::String? = nil, otherMessage: Swift::String? = nil)
+  public func label(for field: PayabliSDKPayIn::PayabliPayInField) -> Swift::String
+  public func placeholder(for field: PayabliSDKPayIn::PayabliPayInField) -> Swift::String?
+  public static let defaultFieldLabels: [PayabliSDKPayIn::PayabliPayInField : Swift::String]
+}
+public struct PayabliPayInTextStyle : Swift::Sendable {
+  public let font: SwiftUICore::Font
+  public let color: SwiftUICore::Color
+  public init(font: SwiftUICore::Font, color: SwiftUICore::Color)
+}
+public struct PayabliPayInInputStyle {
+  public let font: SwiftUICore::Font
+  public let uiFont: UIKit::UIFont?
+  public let textColor: SwiftUICore::Color
+  public let placeholderColor: SwiftUICore::Color
+  public let backgroundColor: SwiftUICore::Color
+  public let focusedBackgroundColor: SwiftUICore::Color?
+  public let borderColor: SwiftUICore::Color
+  public let focusedBorderColor: SwiftUICore::Color?
+  public let borderWidth: CoreFoundation::CGFloat
+  public let focusedBorderWidth: CoreFoundation::CGFloat
+  public let cornerRadius: CoreFoundation::CGFloat
+  public let pickerIconColor: SwiftUICore::Color
+  public init(font: SwiftUICore::Font = .body, uiFont: UIKit::UIFont? = nil, textColor: SwiftUICore::Color = .primary, placeholderColor: SwiftUICore::Color = Color(uiColor: .placeholderText), backgroundColor: SwiftUICore::Color = Color(uiColor: .secondarySystemBackground), focusedBackgroundColor: SwiftUICore::Color? = nil, borderColor: SwiftUICore::Color = Color(uiColor: .separator).opacity(0.45), focusedBorderColor: SwiftUICore::Color? = nil, borderWidth: CoreFoundation::CGFloat = 1, focusedBorderWidth: CoreFoundation::CGFloat = 1.5, cornerRadius: CoreFoundation::CGFloat = 8, pickerIconColor: SwiftUICore::Color = .secondary)
+}
+public struct PayabliPayInSubmitButtonStyle {
+  public let font: SwiftUICore::Font
+  public let backgroundColor: SwiftUICore::Color?
+  public let foregroundColor: SwiftUICore::Color
+  public let disabledBackgroundColor: SwiftUICore::Color
+  public let disabledForegroundColor: SwiftUICore::Color
+  public let cornerRadius: CoreFoundation::CGFloat
+  public let height: CoreFoundation::CGFloat
+  public let horizontalPadding: CoreFoundation::CGFloat
+  public init(font: SwiftUICore::Font = .body.weight(.semibold), backgroundColor: SwiftUICore::Color? = nil, foregroundColor: SwiftUICore::Color = .white, disabledBackgroundColor: SwiftUICore::Color = Color(uiColor: .systemGray5), disabledForegroundColor: SwiftUICore::Color = Color(uiColor: .secondaryLabel), cornerRadius: CoreFoundation::CGFloat = 8, height: CoreFoundation::CGFloat = 52, horizontalPadding: CoreFoundation::CGFloat = 16)
+}
+public struct PayabliPayInLayoutStyle {
+  public var contentSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var headerSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var fieldGroupSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var pairedFieldSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var labelSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var sectionSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var sectionTitleSpacing: CoreFoundation::CGFloat {
+    get
+  }
+  public var inputVerticalSpacing: CoreFoundation::CGFloat {
+    get
+    set
+  }
+  public var inputHorizontalSpacing: CoreFoundation::CGFloat {
+    get
+    set
+  }
+  public init(contentSpacing: CoreFoundation::CGFloat = 20, headerSpacing: CoreFoundation::CGFloat = 4, fieldGroupSpacing: CoreFoundation::CGFloat = 12, pairedFieldSpacing: CoreFoundation::CGFloat = 12, labelSpacing: CoreFoundation::CGFloat = 7, sectionSpacing: CoreFoundation::CGFloat = 18, sectionTitleSpacing: CoreFoundation::CGFloat = 10)
+}
+public struct PayabliPayInFormStyle {
+  public let accentColor: SwiftUICore::Color
+  public let title: PayabliSDKPayIn::PayabliPayInTextStyle
+  public let subtitle: PayabliSDKPayIn::PayabliPayInTextStyle
+  public let sectionTitle: PayabliSDKPayIn::PayabliPayInTextStyle
+  public let label: PayabliSDKPayIn::PayabliPayInTextStyle
+  public let input: PayabliSDKPayIn::PayabliPayInInputStyle
+  public let submitButton: PayabliSDKPayIn::PayabliPayInSubmitButtonStyle
+  public let error: PayabliSDKPayIn::PayabliPayInTextStyle
+  public let layout: PayabliSDKPayIn::PayabliPayInLayoutStyle
+  public init(accentColor: SwiftUICore::Color = .accentColor, title: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
+            font: .title3.weight(.semibold),
+            color: .primary
+        ), subtitle: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
+            font: .subheadline,
+            color: .secondary
+        ), sectionTitle: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
+            font: .subheadline.weight(.semibold),
+            color: .primary
+        ), label: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
+            font: .footnote.weight(.medium),
+            color: Color(uiColor: .secondaryLabel)
+        ), input: PayabliSDKPayIn::PayabliPayInInputStyle = PayabliPayInInputStyle(), submitButton: PayabliSDKPayIn::PayabliPayInSubmitButtonStyle = PayabliPayInSubmitButtonStyle(), error: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
+            font: .footnote,
+            color: .red
+        ), layout: PayabliSDKPayIn::PayabliPayInLayoutStyle = PayabliPayInLayoutStyle())
+  public static let `default`: PayabliSDKPayIn::PayabliPayInFormStyle
+}
+extension SwiftUICore::EnvironmentValues {
+  public var payabliPayInStyle: PayabliSDKPayIn::PayabliPayInFormStyle {
+    get
+    set
+  }
+}
+extension SwiftUICore::View {
+  @_Concurrency::MainActor @preconcurrency public func payabliPayInStyle(_ style: PayabliSDKPayIn::PayabliPayInFormStyle) -> some SwiftUICore::View
+  
+}
+public struct PayabliPayInCardData : Swift::CustomStringConvertible, Swift::CustomDebugStringConvertible, Swift::CustomReflectable, Swift::Sendable {
+  public var expiryMonth: Swift::Int
+  public var expiryYear: Swift::Int
+  public var holderName: Swift::String
+  public var postalCode: Swift::String
+  public init(cardNumber: Swift::String, expiryMonth: Swift::Int, expiryYear: Swift::Int, securityCode: Swift::String, holderName: Swift::String, postalCode: Swift::String)
+  public var description: Swift::String {
+    get
+  }
+  public var debugDescription: Swift::String {
+    get
+  }
+  public var customMirror: Swift::Mirror {
+    get
+  }
+}
+public struct PayabliPayInBankAccountData : Swift::CustomStringConvertible, Swift::CustomDebugStringConvertible, Swift::CustomReflectable, Swift::Sendable {
+  public var routingNumber: Swift::String
+  public var accountType: PayabliSDKPayIn::PayabliPayInAccountType
+  public var holderName: Swift::String
+  public var holderType: PayabliSDKPayIn::PayabliPayInAccountHolderType?
+  public var secCode: PayabliSDKPayIn::PayabliPayInSecCode?
+  public init(accountNumber: Swift::String, routingNumber: Swift::String, accountType: PayabliSDKPayIn::PayabliPayInAccountType, holderName: Swift::String, holderType: PayabliSDKPayIn::PayabliPayInAccountHolderType? = nil, secCode: PayabliSDKPayIn::PayabliPayInSecCode? = nil)
+  public var description: Swift::String {
+    get
+  }
+  public var debugDescription: Swift::String {
+    get
+  }
+  public var customMirror: Swift::Mirror {
+    get
+  }
 }
 public enum PayabliPayInMethodType : Swift::RawRepresentable, Swift::CaseIterable, Swift::Identifiable, Swift::Sendable {
   case card
@@ -394,58 +576,6 @@ public enum PayabliPayInSecCode : Swift::String, Swift::CaseIterable, Swift::Ide
     get
   }
 }
-public enum PayabliPayInTokenStorageError : PayabliSDKCore::PayabliError {
-  case invalidInput(Swift::String)
-  case missingAccessToken
-  case saveFailed(PayabliSDKPayIn::PayabliPayInSaveFailure)
-  public var type: PayabliSDKCore::PayabliErrorType {
-    get
-  }
-  public var reason: Swift::String {
-    get
-  }
-  public var detail: Swift::String? {
-    get
-  }
-}
-public struct PayabliPayInSaveFailure : Swift::Codable, Swift::Sendable, Swift::Equatable {
-  public let isSuccess: Swift::Bool?
-  public let responseText: Swift::String
-  public let responseCode: Swift::Int?
-  public let resultCode: Swift::Int?
-  public let resultText: Swift::String?
-  public let explanation: Swift::String?
-  public let todoAction: Swift::String?
-  public let httpStatusCode: Swift::Int?
-  public init(isSuccess: Swift::Bool? = nil, responseText: Swift::String, responseCode: Swift::Int? = nil, resultCode: Swift::Int? = nil, resultText: Swift::String? = nil, explanation: Swift::String? = nil, todoAction: Swift::String? = nil, httpStatusCode: Swift::Int? = nil)
-  public var reason: Swift::String {
-    get
-  }
-  public var detail: Swift::String? {
-    get
-  }
-  public static func == (a: PayabliSDKPayIn::PayabliPayInSaveFailure, b: PayabliSDKPayIn::PayabliPayInSaveFailure) -> Swift::Bool
-  public func encode(to encoder: any Swift::Encoder) throws
-  public init(from decoder: any Swift::Decoder) throws
-}
-public struct PayabliPayInCardData : Swift::Sendable {
-  public var cardNumber: Swift::String
-  public var expiration: Swift::String
-  public var cardholderName: Swift::String
-  public var cvv: Swift::String
-  public var billingZip: Swift::String
-  public init(cardNumber: Swift::String, expiration: Swift::String, cardholderName: Swift::String, cvv: Swift::String, billingZip: Swift::String)
-}
-public struct PayabliPayInBankAccountData : Swift::Sendable {
-  public var accountNumber: Swift::String
-  public var accountType: PayabliSDKPayIn::PayabliPayInAccountType
-  public var holderName: Swift::String
-  public var routingNumber: Swift::String
-  public var secCode: PayabliSDKPayIn::PayabliPayInSecCode?
-  public var holderType: PayabliSDKPayIn::PayabliPayInAccountHolderType?
-  public var device: Swift::String?
-  public init(accountNumber: Swift::String, accountType: PayabliSDKPayIn::PayabliPayInAccountType, holderName: Swift::String, routingNumber: Swift::String, secCode: PayabliSDKPayIn::PayabliPayInSecCode? = .web, holderType: PayabliSDKPayIn::PayabliPayInAccountHolderType? = nil, device: Swift::String? = nil)
-}
 public enum PayabliPayInMethodInput : Swift::Sendable {
   case card(PayabliSDKPayIn::PayabliPayInCardData)
   case bankAccount(PayabliSDKPayIn::PayabliPayInBankAccountData)
@@ -486,7 +616,7 @@ public struct PayabliPayInVendorData : Swift::Codable, Swift::Sendable {
   public func encode(to encoder: any Swift::Encoder) throws
   public init(from decoder: any Swift::Decoder) throws
 }
-public struct PayabliPayInTokenStorageOptions : Swift::Sendable {
+public struct PayabliPayInStoreOptions : Swift::Sendable {
   public var achValidation: Swift::Bool?
   public var createAnonymous: Swift::Bool?
   public var forceCustomerCreation: Swift::Bool?
@@ -501,53 +631,97 @@ public struct PayabliPayInTokenStorageOptions : Swift::Sendable {
   public var validation: PayabliSDKPayIn::PayabliPayInValidation
   public init(achValidation: Swift::Bool? = nil, createAnonymous: Swift::Bool? = nil, forceCustomerCreation: Swift::Bool? = nil, temporary: Swift::Bool? = nil, customerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil, vendorData: PayabliSDKPayIn::PayabliPayInVendorData? = nil, fallbackAuth: Swift::Bool? = nil, fallbackAuthAmount: Swift::Int? = nil, methodDescription: Swift::String? = nil, source: Swift::String? = nil, subdomain: Swift::String? = nil, validation: PayabliSDKPayIn::PayabliPayInValidation = .default)
 }
-public struct PayabliPayInTokenStorageAPIResponseData : Swift::Codable, Swift::Sendable, Swift::Equatable {
-  public let referenceId: Swift::String?
-  public let resultCode: Swift::Int?
-  public let resultText: Swift::String?
-  public let explanation: Swift::String?
-  public let todoAction: Swift::String?
-  public let customerId: Swift::Int64?
-  public let methodReferenceId: Swift::String?
-  public init(referenceId: Swift::String? = nil, resultCode: Swift::Int? = nil, resultText: Swift::String? = nil, explanation: Swift::String? = nil, todoAction: Swift::String? = nil, customerId: Swift::Int64? = nil, methodReferenceId: Swift::String? = nil)
-  public init(from decoder: any Swift::Decoder) throws
-  public static func == (a: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponseData, b: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponseData) -> Swift::Bool
-  public func encode(to encoder: any Swift::Encoder) throws
-}
-public struct PayabliPayInTokenStorageAPIResponse : Swift::Codable, Swift::Sendable, Swift::Equatable {
-  public let isSuccess: Swift::Bool?
-  public let responseText: Swift::String
-  public let responseCode: Swift::Int?
-  public let responseData: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponseData?
-  public init(isSuccess: Swift::Bool? = nil, responseText: Swift::String, responseCode: Swift::Int? = nil, responseData: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponseData? = nil)
-  public init(from decoder: any Swift::Decoder) throws
-  public func failure(httpStatusCode: Swift::Int? = nil) -> PayabliSDKPayIn::PayabliPayInSaveFailure
-  public static func == (a: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponse, b: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponse) -> Swift::Bool
-  public func encode(to encoder: any Swift::Encoder) throws
-}
-public struct PayabliPayInStoredPaymentMethod : Swift::Sendable, Swift::Equatable {
+public struct PayabliPayInStoredMethod : Swift::Sendable, Swift::Equatable {
   public let storedMethodId: Swift::String?
   public let method: PayabliSDKPayIn::PayabliPayInStoredMethodType
   public let methodReferenceId: Swift::String?
-  public let resultCode: Swift::Int?
-  public let resultText: Swift::String?
   public let customerId: Swift::Int64?
-  public let responseText: Swift::String
-  public let apiResponse: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponse
-  public init(storedMethodId: Swift::String?, method: PayabliSDKPayIn::PayabliPayInStoredMethodType, methodReferenceId: Swift::String?, resultCode: Swift::Int?, resultText: Swift::String?, customerId: Swift::Int64?, responseText: Swift::String, apiResponse: PayabliSDKPayIn::PayabliPayInTokenStorageAPIResponse? = nil)
-  public static func == (a: PayabliSDKPayIn::PayabliPayInStoredPaymentMethod, b: PayabliSDKPayIn::PayabliPayInStoredPaymentMethod) -> Swift::Bool
-}
-extension PayabliSDKPayIn::PayabliPayInMethodInput : Swift::Encodable {
-  public func encode(to encoder: any Swift::Encoder) throws
+  public init(storedMethodId: Swift::String?, method: PayabliSDKPayIn::PayabliPayInStoredMethodType, methodReferenceId: Swift::String?, customerId: Swift::Int64?)
+  public static func == (a: PayabliSDKPayIn::PayabliPayInStoredMethod, b: PayabliSDKPayIn::PayabliPayInStoredMethod) -> Swift::Bool
 }
 extension PayabliSDKPayIn::PayabliPayInMethodInput {
   public func validate(_ validation: PayabliSDKPayIn::PayabliPayInValidation = .default) throws
+}
+public enum PayabliPayInOperation : Swift::Sendable {
+  case storePaymentMethod(_: PayabliSDKPayIn::PayabliPayInStoreOptions = PayabliPayInStoreOptions())
+  case capture(PayabliSDKPayIn::PayabliPayInRequestConfiguration)
+  case authorize(PayabliSDKPayIn::PayabliPayInRequestConfiguration)
+}
+extension PayabliSDKPayIn::PayabliPayInMethodInput : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentDetails : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInCustomerData : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInVendorData : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInStoreOptions : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInRequestConfiguration : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Card : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::BankAccount : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Stored : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::CloudDevice : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInPaymentMethod.PayabliSDKPayIn::Check : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInStoreRequest : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
+}
+extension PayabliSDKPayIn::PayabliPayInRequest : Swift::CustomStringConvertible {
+  public var description: Swift::String {
+    get
+  }
 }
 @_hasMissingDesignatedInitializers @objc(PayabliPayInRequestObjC) final public class PayabliPayInRequestObjC : ObjectiveC::NSObject {
   @objc final public var totalAmount: Swift::Double
   @objc final public var serviceFee: Foundation::NSNumber?
   @objc final public var surchargeFee: Foundation::NSNumber?
-  @objc final public var currency: Swift::String?
+  @objc final public var currency: PayabliSDKCore::PayabliCurrency
   @objc final public var checkNumber: Swift::String?
   @objc final public var checkUniqueId: Swift::String?
   @objc final public var accountId: Swift::String?
@@ -564,20 +738,39 @@ extension PayabliSDKPayIn::PayabliPayInMethodInput {
   @objc final public var forceCustomerCreation: Foundation::NSNumber?
   @objc final public var requiresLuhnCheck: Swift::Bool
   @objc final public var validatesRoutingNumberChecksum: Swift::Bool
+  @objc deinit
   @objc public static func stored(storedMethodId: Swift::String, method: Swift::String, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC?
-  @objc public static func card(cardNumber: Swift::String, expiration: Swift::String, cardholderName: Swift::String, cvv: Swift::String, billingZip: Swift::String, saveIfSuccess: Swift::Bool, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC
-  @objc public static func bankAccount(accountNumber: Swift::String, accountType: Swift::String, holderName: Swift::String, routingNumber: Swift::String, secCode: Swift::String?, holderType: Swift::String?, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC?
+  @objc public static func card(cardNumber: Swift::String, expiryMonth: Swift::Int, expiryYear: Swift::Int, securityCode: Swift::String, holderName: Swift::String, postalCode: Swift::String, saveIfSuccess: Swift::Bool, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC
+  @objc public static func bankAccount(accountNumber: Swift::String, routingNumber: Swift::String, accountType: PayabliSDKPayIn::PayabliPayInAccountTypeCode, holderName: Swift::String, holderType: PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode, secCode: PayabliSDKPayIn::PayabliPayInSecCodeCode, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC?
   @objc public static func cloudDevice(device: Swift::String, saveIfSuccess: Swift::Bool, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC
   @objc public static func check(holderName: Swift::String, totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC
   @objc public static func cash(totalAmount: Swift::Double) -> PayabliSDKPayIn::PayabliPayInRequestObjC
+}
+@_hasMissingDesignatedInitializers @objc(PayabliPayInStoreRequestObjC) final public class PayabliPayInStoreRequestObjC : ObjectiveC::NSObject {
+  @objc final public var achValidation: Foundation::NSNumber?
+  @objc final public var createAnonymous: Foundation::NSNumber?
+  @objc final public var forceCustomerCreation: Foundation::NSNumber?
+  @objc final public var temporary: Foundation::NSNumber?
+  @objc final public var customerData: PayabliSDKPayIn::PayabliPayInCustomerDataObjC?
+  @objc final public var vendorId: Foundation::NSNumber?
+  @objc final public var vendorNumber: Swift::String?
+  @objc final public var fallbackAuth: Foundation::NSNumber?
+  @objc final public var fallbackAuthAmount: Foundation::NSNumber?
+  @objc final public var methodDescription: Swift::String?
+  @objc final public var source: Swift::String?
+  @objc final public var subdomain: Swift::String?
+  @objc final public var requiresLuhnCheck: Swift::Bool
+  @objc final public var validatesRoutingNumberChecksum: Swift::Bool
   @objc deinit
+  @objc public static func card(cardNumber: Swift::String, expiryMonth: Swift::Int, expiryYear: Swift::Int, securityCode: Swift::String, holderName: Swift::String, postalCode: Swift::String) -> PayabliSDKPayIn::PayabliPayInStoreRequestObjC
+  @objc public static func bankAccount(accountNumber: Swift::String, routingNumber: Swift::String, accountType: PayabliSDKPayIn::PayabliPayInAccountTypeCode, holderName: Swift::String, holderType: PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode, secCode: PayabliSDKPayIn::PayabliPayInSecCodeCode) -> PayabliSDKPayIn::PayabliPayInStoreRequestObjC?
 }
 @objc(PayabliPayInAuthorizedRequestObjC) final public class PayabliPayInAuthorizedRequestObjC : ObjectiveC::NSObject {
   @objc final public let transId: Swift::String
   @objc final public var totalAmount: Swift::Double
   @objc final public var serviceFee: Foundation::NSNumber?
   @objc final public var surchargeFee: Foundation::NSNumber?
-  @objc final public var currency: Swift::String?
+  @objc final public var currency: PayabliSDKCore::PayabliCurrency
   @objc public init(transId: Swift::String, totalAmount: Swift::Double)
   @objc deinit
 }
@@ -638,116 +831,20 @@ public struct PayabliPayInSheetConfiguration {
   public init(title: Swift::String? = nil, subtitle: Swift::String? = nil, dismissButton: PayabliSDKPayIn::PayabliPayInSheetDismissButton = .close, dismissesOnSuccess: Swift::Bool = true, detents: Swift::Set<SwiftUI::PresentationDetent> = [.medium, .large], dragIndicatorVisibility: SwiftUICore::Visibility = .visible, contentInsets: SwiftUICore::EdgeInsets = EdgeInsets(top: 20, leading: 20, bottom: 24, trailing: 20), movesFormHeaderToSheetHeader: Swift::Bool = true, sizesToContentWhenPossible: Swift::Bool = true, expandsToLargeWhenContentDoesNotFit: Swift::Bool = true)
 }
 extension SwiftUICore::View {
-  @_Concurrency::MainActor @preconcurrency public func payabliPayInSheet(isPresented: SwiftUICore::Binding<Swift::Bool>, component: PayabliSDKPayIn::PayabliPayIn, configuration: PayabliSDKPayIn::PayabliPayInFormConfiguration = PayabliPayInFormConfiguration(), sheetConfiguration: PayabliSDKPayIn::PayabliPayInSheetConfiguration = PayabliPayInSheetConfiguration(), style: PayabliSDKPayIn::PayabliPayInStyle? = nil, onCompleted: @escaping (PayabliSDKPayIn::PayabliPayInResult) -> Swift::Void, onError: @escaping (any Swift::Error) -> Swift::Void = { _ in }) -> some SwiftUICore::View
+  @_Concurrency::MainActor @preconcurrency public func payabliPayInSheet(isPresented: SwiftUICore::Binding<Swift::Bool>, payIn: PayabliSDKPayIn::PayabliPayIn, operation: PayabliSDKPayIn::PayabliPayInOperation, configuration: PayabliSDKPayIn::PayabliPayInFormConfiguration, labels: PayabliSDKPayIn::PayabliPayInFormLabels = PayabliPayInFormLabels(), sheetConfiguration: PayabliSDKPayIn::PayabliPayInSheetConfiguration = PayabliPayInSheetConfiguration(), style: PayabliSDKPayIn::PayabliPayInFormStyle? = nil, onCompleted: @escaping (PayabliSDKPayIn::PayabliPayInFormSuccess) -> Swift::Void, onFailed: @escaping (any PayabliSDKCore::PayabliError) -> Swift::Void, onMethodChanged: @escaping (PayabliSDKPayIn::PayabliPayInMethodType) -> Swift::Void) -> some SwiftUICore::View
   
 }
-public struct PayabliPayInTextStyle : Swift::Sendable {
-  public let font: SwiftUICore::Font
-  public let color: SwiftUICore::Color
-  public init(font: SwiftUICore::Font, color: SwiftUICore::Color)
-}
-public struct PayabliPayInInputStyle {
-  public let font: SwiftUICore::Font
-  public let uiFont: UIKit::UIFont?
-  public let textColor: SwiftUICore::Color
-  public let placeholderColor: SwiftUICore::Color
-  public let backgroundColor: SwiftUICore::Color
-  public let focusedBackgroundColor: SwiftUICore::Color?
-  public let borderColor: SwiftUICore::Color
-  public let focusedBorderColor: SwiftUICore::Color?
-  public let borderWidth: CoreFoundation::CGFloat
-  public let focusedBorderWidth: CoreFoundation::CGFloat
-  public let cornerRadius: CoreFoundation::CGFloat
-  public let pickerIconColor: SwiftUICore::Color
-  public init(font: SwiftUICore::Font = .body, uiFont: UIKit::UIFont? = nil, textColor: SwiftUICore::Color = .primary, placeholderColor: SwiftUICore::Color = Color(uiColor: .placeholderText), backgroundColor: SwiftUICore::Color = Color(uiColor: .secondarySystemBackground), focusedBackgroundColor: SwiftUICore::Color? = nil, borderColor: SwiftUICore::Color = Color(uiColor: .separator).opacity(0.45), focusedBorderColor: SwiftUICore::Color? = nil, borderWidth: CoreFoundation::CGFloat = 1, focusedBorderWidth: CoreFoundation::CGFloat = 1.5, cornerRadius: CoreFoundation::CGFloat = 8, pickerIconColor: SwiftUICore::Color = .secondary)
-}
-public struct PayabliPayInSubmitButtonStyle {
-  public let font: SwiftUICore::Font
-  public let backgroundColor: SwiftUICore::Color?
-  public let foregroundColor: SwiftUICore::Color
-  public let disabledBackgroundColor: SwiftUICore::Color
-  public let disabledForegroundColor: SwiftUICore::Color
-  public let cornerRadius: CoreFoundation::CGFloat
-  public let height: CoreFoundation::CGFloat
-  public let horizontalPadding: CoreFoundation::CGFloat
-  public init(font: SwiftUICore::Font = .body.weight(.semibold), backgroundColor: SwiftUICore::Color? = nil, foregroundColor: SwiftUICore::Color = .white, disabledBackgroundColor: SwiftUICore::Color = Color(uiColor: .systemGray5), disabledForegroundColor: SwiftUICore::Color = Color(uiColor: .secondaryLabel), cornerRadius: CoreFoundation::CGFloat = 8, height: CoreFoundation::CGFloat = 52, horizontalPadding: CoreFoundation::CGFloat = 16)
-}
-public struct PayabliPayInLayoutStyle {
-  public var contentSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var headerSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var fieldGroupSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var pairedFieldSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var labelSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var sectionSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var sectionTitleSpacing: CoreFoundation::CGFloat {
-    get
-  }
-  public var inputVerticalSpacing: CoreFoundation::CGFloat {
-    get
-    set
-  }
-  public var inputHorizontalSpacing: CoreFoundation::CGFloat {
-    get
-    set
-  }
-  public init(contentSpacing: CoreFoundation::CGFloat = 20, headerSpacing: CoreFoundation::CGFloat = 4, fieldGroupSpacing: CoreFoundation::CGFloat = 12, pairedFieldSpacing: CoreFoundation::CGFloat = 12, labelSpacing: CoreFoundation::CGFloat = 7, sectionSpacing: CoreFoundation::CGFloat = 18, sectionTitleSpacing: CoreFoundation::CGFloat = 10)
-}
-public struct PayabliPayInStyle {
-  public let accentColor: SwiftUICore::Color
-  public let title: PayabliSDKPayIn::PayabliPayInTextStyle
-  public let subtitle: PayabliSDKPayIn::PayabliPayInTextStyle
-  public let sectionTitle: PayabliSDKPayIn::PayabliPayInTextStyle
-  public let label: PayabliSDKPayIn::PayabliPayInTextStyle
-  public let input: PayabliSDKPayIn::PayabliPayInInputStyle
-  public let submitButton: PayabliSDKPayIn::PayabliPayInSubmitButtonStyle
-  public let error: PayabliSDKPayIn::PayabliPayInTextStyle
-  public let layout: PayabliSDKPayIn::PayabliPayInLayoutStyle
-  public init(accentColor: SwiftUICore::Color = .accentColor, title: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
-            font: .title3.weight(.semibold),
-            color: .primary
-        ), subtitle: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
-            font: .subheadline,
-            color: .secondary
-        ), sectionTitle: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
-            font: .subheadline.weight(.semibold),
-            color: .primary
-        ), label: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
-            font: .footnote.weight(.medium),
-            color: Color(uiColor: .secondaryLabel)
-        ), input: PayabliSDKPayIn::PayabliPayInInputStyle = PayabliPayInInputStyle(), submitButton: PayabliSDKPayIn::PayabliPayInSubmitButtonStyle = PayabliPayInSubmitButtonStyle(), error: PayabliSDKPayIn::PayabliPayInTextStyle = PayabliPayInTextStyle(
-            font: .footnote,
-            color: .red
-        ), layout: PayabliSDKPayIn::PayabliPayInLayoutStyle = PayabliPayInLayoutStyle())
-  public static let `default`: PayabliSDKPayIn::PayabliPayInStyle
-}
-extension SwiftUICore::EnvironmentValues {
-  public var payabliPayInStyle: PayabliSDKPayIn::PayabliPayInStyle {
-    get
-    set
-  }
-}
-extension SwiftUICore::View {
-  @_Concurrency::MainActor @preconcurrency public func payabliPayInStyle(_ style: PayabliSDKPayIn::PayabliPayInStyle) -> some SwiftUICore::View
-  
+public struct PayabliPayInStoreRequest : Swift::Sendable {
+  public let instrument: PayabliSDKPayIn::PayabliPayInMethodInput
+  public let options: PayabliSDKPayIn::PayabliPayInStoreOptions
+  public init(instrument: PayabliSDKPayIn::PayabliPayInMethodInput, options: PayabliSDKPayIn::PayabliPayInStoreOptions)
 }
 public enum PayabliPayInSummaryRows {
-  public static func labelText(for field: PayabliSDKPayIn::PayabliPayInField, labels: PayabliSDKPayIn::PayabliPayInLabels) -> Swift::String
-  public static func totalLabelText(labels: PayabliSDKPayIn::PayabliPayInLabels) -> Swift::String
+  public static func labelText(for field: PayabliSDKPayIn::PayabliPayInField, labels: PayabliSDKPayIn::PayabliPayInFormLabels) -> Swift::String
+  public static func totalLabelText(labels: PayabliSDKPayIn::PayabliPayInFormLabels) -> Swift::String
   public static func rowAmount(for field: PayabliSDKPayIn::PayabliPayInField, paymentDetails: PayabliSDKPayIn::PayabliPayInPaymentDetails?) -> Foundation::Decimal?
   public static func totalRowAmount(paymentDetails: PayabliSDKPayIn::PayabliPayInPaymentDetails?) -> Foundation::Decimal?
-  public static func formattedAmount(_ amount: Foundation::Decimal, currency: Swift::String?) -> Swift::String
+  public static func formattedAmount(_ amount: Foundation::Decimal, currency: PayabliSDKCore::PayabliCurrency?) -> Swift::String
 }
 public enum PayabliPayInTransactionStatus : Swift::Sendable, Swift::Hashable {
   case initiated
@@ -761,24 +858,6 @@ public enum PayabliPayInTransactionStatus : Swift::Sendable, Swift::Hashable {
   public static func == (a: PayabliSDKPayIn::PayabliPayInTransactionStatus, b: PayabliSDKPayIn::PayabliPayInTransactionStatus) -> Swift::Bool
   public func hash(into hasher: inout Swift::Hasher)
   public var hashValue: Swift::Int {
-    get
-  }
-}
-public enum PayabliPayInOperation : Swift::String, Swift::CaseIterable, Swift::Identifiable, Swift::Sendable, Swift::Equatable {
-  case storePaymentMethod
-  case capture
-  case authorize
-  public var id: Swift::String {
-    get
-  }
-  public init?(rawValue: Swift::String)
-  public typealias AllCases = [PayabliSDKPayIn::PayabliPayInOperation]
-  public typealias ID = Swift::String
-  public typealias RawValue = Swift::String
-  nonisolated public static var allCases: [PayabliSDKPayIn::PayabliPayInOperation] {
-    get
-  }
-  public var rawValue: Swift::String {
     get
   }
 }
@@ -863,13 +942,13 @@ public struct PayabliPayInPaymentDetails : Swift::Codable, Swift::Sendable, Swif
   public let totalAmount: Swift::Double
   public let serviceFee: Swift::Double?
   public let surchargeFee: Swift::Double?
-  public let currency: Swift::String?
+  public let currency: PayabliSDKCore::PayabliCurrency?
   public let checkNumber: Swift::String?
   public let checkUniqueId: Swift::String?
-  public init(totalAmount: Swift::Double, serviceFee: Swift::Double? = nil, surchargeFee: Swift::Double? = nil, currency: Swift::String? = nil, checkNumber: Swift::String? = nil, checkUniqueId: Swift::String? = nil)
-  public static func == (a: PayabliSDKPayIn::PayabliPayInPaymentDetails, b: PayabliSDKPayIn::PayabliPayInPaymentDetails) -> Swift::Bool
-  public func encode(to encoder: any Swift::Encoder) throws
+  public init(totalAmount: Swift::Double, serviceFee: Swift::Double? = nil, surchargeFee: Swift::Double? = nil, currency: PayabliSDKCore::PayabliCurrency? = nil, checkNumber: Swift::String? = nil, checkUniqueId: Swift::String? = nil)
   public init(from decoder: any Swift::Decoder) throws
+  public func encode(to encoder: any Swift::Encoder) throws
+  public static func == (a: PayabliSDKPayIn::PayabliPayInPaymentDetails, b: PayabliSDKPayIn::PayabliPayInPaymentDetails) -> Swift::Bool
 }
 public struct PayabliPayInRequest : Swift::Sendable {
   public let paymentMethod: PayabliSDKPayIn::PayabliPayInPaymentMethod
@@ -899,7 +978,7 @@ public struct PayabliPayInRequestConfiguration : Swift::Sendable {
   public let forceCustomerCreation: Swift::Bool?
   public let validation: PayabliSDKPayIn::PayabliPayInValidation
   public init(paymentDetails: PayabliSDKPayIn::PayabliPayInPaymentDetails, accountId: Swift::String? = nil, customerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil, ipAddress: Swift::String? = nil, orderDescription: Swift::String? = nil, orderId: Swift::String? = nil, source: Swift::String? = nil, subdomain: Swift::String? = nil, subscriptionId: Swift::Int64? = nil, paymentReference: Swift::String? = nil, attempt: PayabliSDKCore::PayabliAttempt = .newPayment, achValidation: Swift::Bool? = nil, forceCustomerCreation: Swift::Bool? = nil, validation: PayabliSDKPayIn::PayabliPayInValidation = .default)
-  public func request(paymentMethod: PayabliSDKPayIn::PayabliPayInPaymentMethod, customerData formCustomerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil, orderDescription formOrderDescription: Swift::String? = nil) -> PayabliSDKPayIn::PayabliPayInRequest
+  public func request(paymentMethod: PayabliSDKPayIn::PayabliPayInPaymentMethod, customerData formCustomerData: PayabliSDKPayIn::PayabliPayInCustomerData? = nil) -> PayabliSDKPayIn::PayabliPayInRequest
 }
 public struct PayabliPayInAuthorizedRequest : Swift::Sendable {
   public let transId: Swift::String
@@ -914,7 +993,8 @@ public struct PayabliPayInFailure : Swift::Codable, Swift::Sendable, Swift::Equa
   public let status: Swift::Int?
   public let detail: Swift::String?
   public let httpStatusCode: Swift::Int?
-  public init(code: Swift::String? = nil, reason: Swift::String? = nil, explanation: Swift::String? = nil, action: Swift::String? = nil, status: Swift::Int? = nil, detail: Swift::String? = nil, httpStatusCode: Swift::Int? = nil)
+  public let paymentTransId: Swift::String?
+  public init(code: Swift::String? = nil, reason: Swift::String? = nil, explanation: Swift::String? = nil, action: Swift::String? = nil, status: Swift::Int? = nil, detail: Swift::String? = nil, httpStatusCode: Swift::Int? = nil, paymentTransId: Swift::String? = nil)
   public var reasonText: Swift::String {
     get
   }
@@ -932,27 +1012,9 @@ public struct PayabliPayInResult : Swift::Sendable, Swift::Equatable {
   public let explanation: Swift::String?
   public let action: Swift::String?
   public let transaction: PayabliSDKPayIn::PayabliPayInTransaction?
-  public let storedPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredPaymentMethod?
-  public let apiResponse: PayabliSDKPayIn::PayabliPayInAPIResponse?
-  public init(apiResponse: PayabliSDKPayIn::PayabliPayInAPIResponse)
-  public init(storedPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredPaymentMethod)
+  public let storedPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredMethod?
+  public init(storedPaymentMethod: PayabliSDKPayIn::PayabliPayInStoredMethod)
   public static func == (a: PayabliSDKPayIn::PayabliPayInResult, b: PayabliSDKPayIn::PayabliPayInResult) -> Swift::Bool
-}
-public struct PayabliPayInAPIResponse : Swift::Codable, Swift::Sendable, Swift::Equatable {
-  public let code: Swift::String
-  public let reason: Swift::String?
-  public let explanation: Swift::String?
-  public let action: Swift::String?
-  public let data: PayabliSDKPayIn::PayabliPayInTransaction?
-  public let token: Swift::String?
-  public init(code: Swift::String, reason: Swift::String? = nil, explanation: Swift::String? = nil, action: Swift::String? = nil, data: PayabliSDKPayIn::PayabliPayInTransaction? = nil, token: Swift::String? = nil)
-  public var isApproved: Swift::Bool {
-    get
-  }
-  public func failure(httpStatusCode: Swift::Int? = nil) -> PayabliSDKPayIn::PayabliPayInFailure
-  public static func == (a: PayabliSDKPayIn::PayabliPayInAPIResponse, b: PayabliSDKPayIn::PayabliPayInAPIResponse) -> Swift::Bool
-  public func encode(to encoder: any Swift::Encoder) throws
-  public init(from decoder: any Swift::Decoder) throws
 }
 public struct PayabliPayInTransaction : Swift::Codable, Swift::Sendable, Swift::Equatable {
   public let paymentTransId: Swift::String?
@@ -1005,21 +1067,11 @@ public struct PayabliPayInResponseData : Swift::Codable, Swift::Sendable, Swift:
   public func encode(to encoder: any Swift::Encoder) throws
   public init(from decoder: any Swift::Decoder) throws
 }
-extension PayabliSDKPayIn::PayabliPayInPaymentMethod : Swift::Encodable {
-  public func encode(to encoder: any Swift::Encoder) throws
-}
 public struct PayabliPayInValidation : Swift::Sendable {
   public var requiresLuhnCheck: Swift::Bool
   public var validatesRoutingNumberChecksum: Swift::Bool
   public init(requiresLuhnCheck: Swift::Bool = true, validatesRoutingNumberChecksum: Swift::Bool = true)
   public static let `default`: PayabliSDKPayIn::PayabliPayInValidation
-}
-@_Concurrency::MainActor @preconcurrency public struct PayabliPayInView : SwiftUICore::View {
-  @_Concurrency::MainActor public init(component: PayabliSDKPayIn::PayabliPayIn, configuration: PayabliSDKPayIn::PayabliPayInFormConfiguration = PayabliPayInFormConfiguration(), style: PayabliSDKPayIn::PayabliPayInStyle? = nil, onCompleted: @escaping (PayabliSDKPayIn::PayabliPayInResult) -> Swift::Void, onError: @escaping (any Swift::Error) -> Swift::Void = { _ in })
-  @_Concurrency::MainActor @preconcurrency public var body: some SwiftUICore::View {
-    get
-  }
-  public typealias Body = @_opaqueReturnTypeOf("$s15PayabliSDKPayIn0a3PayC4ViewV4bodyQrvp", 0) __
 }
 public enum PayabliPayInModule {
   public static var version: Swift::String {
@@ -1028,7 +1080,17 @@ public enum PayabliPayInModule {
 }
 extension PayabliSDKPayIn::PayabliPayInObjC : Swift::Sendable {}
 extension PayabliSDKPayIn::PayabliPayIn : Swift::Sendable {}
+extension PayabliSDKPayIn::PayabliPayInAccountTypeCode : Swift::Equatable {}
+extension PayabliSDKPayIn::PayabliPayInAccountTypeCode : Swift::Hashable {}
+extension PayabliSDKPayIn::PayabliPayInAccountTypeCode : Swift::RawRepresentable {}
+extension PayabliSDKPayIn::PayabliPayInSecCodeCode : Swift::Equatable {}
+extension PayabliSDKPayIn::PayabliPayInSecCodeCode : Swift::Hashable {}
+extension PayabliSDKPayIn::PayabliPayInSecCodeCode : Swift::RawRepresentable {}
+extension PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode : Swift::Equatable {}
+extension PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode : Swift::Hashable {}
+extension PayabliSDKPayIn::PayabliPayInAccountHolderTypeCode : Swift::RawRepresentable {}
 extension PayabliSDKPayIn::PayabliPayInCardBrandIcon : Swift::Sendable {}
+extension PayabliSDKPayIn::PayabliPayInForm : Swift::Sendable {}
 extension PayabliSDKPayIn::PayabliPayInField : Swift::Equatable {}
 extension PayabliSDKPayIn::PayabliPayInField : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInField : Swift::RawRepresentable {}
@@ -1036,7 +1098,7 @@ extension PayabliSDKPayIn::PayabliPayInSectionStyle : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInLabelLayout : Swift::Equatable {}
 extension PayabliSDKPayIn::PayabliPayInLabelLayout : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInCardBrandIconPlacement : Swift::Hashable {}
-extension PayabliSDKPayIn::PayabliPayInErrorMessagePlacement : Swift::Hashable {}
+extension PayabliSDKPayIn::PayabliPayInFailureMessagePlacement : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInMethodType : Swift::Equatable {}
 extension PayabliSDKPayIn::PayabliPayInMethodType : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInCardBrand : Swift::Hashable {}
@@ -1051,12 +1113,9 @@ extension PayabliSDKPayIn::PayabliPayInSecCode : Swift::Equatable {}
 extension PayabliSDKPayIn::PayabliPayInSecCode : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInSecCode : Swift::RawRepresentable {}
 extension PayabliSDKPayIn::PayabliPayInSheetDismissButton : Swift::Hashable {}
-extension PayabliSDKPayIn::PayabliPayInOperation : Swift::Hashable {}
-extension PayabliSDKPayIn::PayabliPayInOperation : Swift::RawRepresentable {}
 extension PayabliSDKPayIn::PayabliPayInAuthorizationMethod : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInAuthorizationMethod : Swift::RawRepresentable {}
 extension PayabliSDKPayIn::PayabliPayInResultKind : Swift::Hashable {}
 extension PayabliSDKPayIn::PayabliPayInResultKind : Swift::RawRepresentable {}
 extension PayabliSDKPayIn::PayabliPayInStoredMethodType : Swift::Equatable {}
 extension PayabliSDKPayIn::PayabliPayInStoredMethodType : Swift::Hashable {}
-extension PayabliSDKPayIn::PayabliPayInView : Swift::Sendable {}

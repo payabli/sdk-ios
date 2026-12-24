@@ -10,7 +10,7 @@ final class PayabliPayInFailureMessageTests: XCTestCase {
     }
 
     func testEachCategoryDrawsItsMessageForAPaymentOrAnAuthorization() {
-        for operation in [PayabliPayInOperation.capture, .authorize] {
+        for operation in [PayabliPayInOperation.Kind.capture, .authorize] {
             for category in PayabliErrorCategory.allCases {
                 let expected = switch category {
                 case .declined: "The payment was declined. Try another payment method."
@@ -29,9 +29,9 @@ final class PayabliPayInFailureMessageTests: XCTestCase {
 
     func testAnInterruptedSubmissionWarnsWhateverItsCausesCategory() {
         for type in [PayabliErrorType.rateLimited, .tokenExpired, .tokenProviderFailed, .validation] {
-            let interrupted = PayabliPayInError.submissionInterrupted(
+            let interrupted = PayabliPayInError.Unsettled(
                 type: type,
-                causeType: "test",
+                cause: PayabliGenericError(type: type, reason: "test"),
                 paymentTransId: nil,
                 paymentReference: "p1"
             )
@@ -49,6 +49,7 @@ final class PayabliPayInFailureMessageTests: XCTestCase {
             let expected = switch category {
             case .declined: "This payment method couldn't be saved. Try another one."
             case .retryLater: "The payment method couldn't be saved. Please try again."
+            case .outcomeUnknown: "We couldn't confirm the payment method was saved."
             default: "The payment method couldn't be saved."
             }
             XCTAssertEqual(
@@ -59,15 +60,74 @@ final class PayabliPayInFailureMessageTests: XCTestCase {
         }
     }
 
-    func testAnErrorOutsideTheCatalogDrawsTheDefaultMessage() {
+    func testAnErrorOutsideTheCatalogDrawsTheOutcomeUnknownMessage() {
         XCTAssertEqual(
             PayabliPayInFailureMessage.text(for: URLError(.notConnectedToInternet), operation: .capture),
-            "The payment couldn't be completed."
+            "This payment may have gone through. Check before paying again."
         )
         XCTAssertEqual(
             PayabliPayInFailureMessage.text(for: URLError(.notConnectedToInternet), operation: .storePaymentMethod),
-            "The payment method couldn't be saved."
+            "We couldn't confirm the payment method was saved."
         )
+    }
+
+    func testAnErrorOutsideTheCatalogDrawsTheHostsOutcomeUnknownWording() {
+        XCTAssertEqual(
+            PayabliPayInFailureMessage.text(
+                for: URLError(.notConnectedToInternet),
+                operation: .capture,
+                labels: PayabliPayInFormLabels(outcomeUnknownMessage: "We can't tell whether that went through.")
+            ),
+            "We can't tell whether that went through."
+        )
+    }
+
+    func testAnErrorOutsideTheCatalogDrawsTheOutcomeItIsReportedAs() {
+        let failure = URLError(.notConnectedToInternet)
+        let reported = PayabliGenericError(
+            type: .unknown,
+            reason: PayabliErrorType.unknown.message,
+            underlying: RedactedCause(failure)
+        )
+        for operation in PayabliPayInOperation.Kind.allCases {
+            XCTAssertEqual(
+                PayabliPayInFailureMessage.text(for: failure, operation: operation),
+                PayabliPayInFailureMessage.text(for: reported, operation: operation),
+                "\(operation)"
+            )
+        }
+    }
+
+    func testAConvertedFailureDrawsItsCategorysMessage() {
+        let converted = PayabliGenericError(
+            type: .unknown,
+            reason: PayabliErrorType.unknown.message,
+            underlying: RedactedCause(URLError(.notConnectedToInternet))
+        )
+        for operation in PayabliPayInOperation.Kind.allCases {
+            XCTAssertEqual(
+                PayabliPayInFailureMessage.text(for: converted, operation: operation),
+                PayabliPayInFailureMessage.text(for: .outcomeUnknown, operation: operation),
+                "\(operation)"
+            )
+        }
+        XCTAssertEqual(
+            PayabliPayInFailureMessage.text(for: converted, operation: .capture),
+            "This payment may have gone through. Check before paying again."
+        )
+    }
+
+    func testAnUnrecognizedStatusWarnsItsOutcomeIsUnknown() {
+        for operation in [PayabliPayInOperation.Kind.capture, .authorize] {
+            XCTAssertEqual(
+                PayabliPayInFailureMessage.text(
+                    for: PayabliGenericError(type: .unknown, reason: "HTTP 580"),
+                    operation: operation
+                ),
+                "This payment may have gone through. Check before paying again.",
+                "\(operation)"
+            )
+        }
     }
 
     func testACatalogErrorDrawsItsCategorysMessage() {

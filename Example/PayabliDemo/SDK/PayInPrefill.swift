@@ -1,19 +1,13 @@
 import PayabliSDKPayIn
 
-/// The form fields this app can fill, and how to find one on screen.
-///
-/// The SDK owns the form's field state and offers no way to seed it, so the debug
-/// prefill reaches the rendered fields by the `accessibilityIdentifier` the SDK
-/// assigns. That identifier is built from an SDK type, so it is named here rather
-/// than rebuilt by the screen that types into it.
-///
-/// The sibling seeds through the form's own `initialValues` instead, so nothing
-/// there reaches around the form. This platform has no such parameter.
+/// The form fields the debug prefill fills, found by the `accessibilityIdentifier` the SDK assigns,
+/// because the SDK offers no way to seed its form. The identifier is built from an SDK type, so it
+/// is named here rather than rebuilt by the screen that types into it.
 enum PayInPrefillField: CaseIterable {
     case cardholderName
     case cardNumber
-    case cardCvv
-    case cardZip
+    case cardSecurityCode
+    case cardPostalCode
     case firstName
     case lastName
     case billingEmail
@@ -31,8 +25,8 @@ enum PayInPrefillField: CaseIterable {
         switch self {
         case .cardholderName: return .cardholderName
         case .cardNumber: return .cardNumber
-        case .cardCvv: return .cardCvv
-        case .cardZip: return .cardZip
+        case .cardSecurityCode: return .cardSecurityCode
+        case .cardPostalCode: return .cardPostalCode
         case .firstName: return .firstName
         case .lastName: return .lastName
         case .billingEmail: return .billingEmail

@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 // MARK: - Initialize & reinitialize
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @MainActor
 extension PayabliTTP {
     // MARK: - Public entrypoints
@@ -16,7 +16,9 @@ extension PayabliTTP {
     ///   3. Hand credentials to the provider, which holds them at runtime only.
     ///   4. Prepare reader, transition to `.ready`.
     ///
-    /// A call made during a charge waits for the charge to end, then runs.
+    /// A call made while another `initialize()` on this instance is pending joins it and gets its outcome, unless a
+    /// charge has claimed the session since. A call made during any other setup or a charge waits for it to end, then
+    /// runs.
     public func initialize() async throws {
         try await reportingToHost {
             try await runSessionSetup(.initialize) { try await self.runInitialize() }
@@ -43,9 +45,9 @@ extension PayabliTTP {
     ///   - sale: The sale the charge describes.
     ///   - body: The charge, run in the caller's task while the gate is held.
     /// - Returns: The charge's result.
-    /// - Throws: `sessionNotInitialized` when this terminal's session was replaced or ended; `notReady` when a charge
-    ///   on any entry point holds the gate, or for a declared retry `paymentReferenceOpen` when its key is being sent,
-    ///   else `terminalNotReady`. A refused retry carries the capture ``refusedRetry(of:)`` reads.
+    /// - Throws: `sessionNotInitialized` when this terminal's session was replaced or ended. `notReady` while a charge on
+    ///   any entry point holds the gate or a close holds this one: `paymentReferenceOpen` for a declared retry whose key
+    ///   is being sent, carrying the capture ``refusedRetry(of:)`` reads, else `terminalNotReady`.
     func holdingSessionSetup<T>(
         attempt: PayabliAttempt,
         sale: ChargeDescription,
@@ -64,7 +66,7 @@ extension PayabliTTP {
             )
         }
         let gate = SessionSetupGate.shared
-        if gate.runningCharge != nil {
+        if gate.runningCharge != nil || gate.isClosing(entryPoint) {
             guard attempt == .retry else {
                 throw PayabliTTPError.notReady(current: sessionState)
             }
@@ -98,7 +100,9 @@ extension PayabliTTP {
         let start = clock.now
         reports.initializeStarted()
         do {
-            try await renewingRefusedToken(landsSecondRefusal: true) { try await self.runInitializePhases() }
+            try await settlingRefusedMoves {
+                try await self.renewingRefusedToken(landsSecondRefusal: true) { try await self.runInitializePhases() }
+            }
         } catch let withdrawn as CancellationError {
             throw withdrawn
         } catch {
@@ -112,10 +116,9 @@ extension PayabliTTP {
         // 0. Eligibility.
         try await runEligibility()
 
-        // Start from `.idle`, whatever the caller left behind. The matrix is
-        // narrow — from `.sessionExpired` only `.reinitializing` is reachable —
-        // and transition results are discarded, so without this every phase ran
-        // and the state never moved.
+        // Start from `.idle`, whatever the caller left behind: from
+        // `.sessionExpired` only `.reinitializing` is reachable, so the first
+        // phase's move would be refused and the setup would fail.
         sessionManager.reset()
         syncPublished()
 
@@ -131,7 +134,7 @@ extension PayabliTTP {
 
         // 4. Prepare reader and mark ready.
         try await runPrepareReaderPhase()
-        _ = sessionManager.transition(to: .ready)
+        try sessionManager.advance(to: .ready)
         syncPublished()
     }
 
@@ -171,16 +174,29 @@ extension PayabliTTP {
         default:
             throw PayabliTTPError.notReady(current: sessionState)
         }
-        try await renewingRefusedToken(landsSecondRefusal: true) { try await self.runRepair() }
+        let startedAt = ContinuousClock.now
+        reports.reinitializeStarted()
+        try await settlingRefusedMoves {
+            try self.enterRepair()
+            try await self.renewingRefusedToken(landsSecondRefusal: true) { try await self.runRepair() }
+        }
+        reports.reinitializeSucceeded(after: ContinuousClock.now - startedAt)
     }
 
-    /// Steps 2–4 of `initialize()`, from a state the repair has already accepted.
-    private func runRepair() async throws {
-        _ = sessionManager.transition(to: .reinitializing)
+    /// Moves the session into the repair once, before the run a refused token may repeat, so the rerun starts from
+    /// the state the refusal arrived in. Only an expired session passes through `.reinitializing`; an idle or
+    /// failed one goes straight to the configuration.
+    private func enterRepair() throws {
+        if sessionState == .sessionExpired {
+            try sessionManager.advance(to: .reinitializing)
+            syncPublished()
+        }
+        try sessionManager.advance(to: .fetchingConfig)
         syncPublished()
-        _ = sessionManager.transition(to: .fetchingConfig)
-        syncPublished()
+    }
 
+    /// Steps 2–4 of `initialize()`, from the state ``enterRepair()`` left.
+    private func runRepair() async throws {
         // 2. Fresh /config (credentials never survive between sessions).
         let config = try await runFetchConfigPhase()
 
@@ -189,13 +205,13 @@ extension PayabliTTP {
 
         // 4. Re-prepare reader and mark ready.
         try await runPrepareReaderPhase()
-        _ = sessionManager.transition(to: .ready)
+        try sessionManager.advance(to: .ready)
         syncPublished()
     }
 
-    /// Runs `sequence`, and once more after renewing the token when a device route refused it. Every session sequence
-    /// runs through here. The first refusal lands nowhere; a second, or a failed renewal, reaches the caller and lands
-    /// only when `landsSecondRefusal` is true, so an activation's leaves the session waiting for its code.
+    /// Runs `sequence`, and once more after renewing the token when a device route refused it. The first refusal is
+    /// neither recorded nor landed; a second, or a failed renewal, is recorded, reaches the caller, and lands only when
+    /// `landsSecondRefusal` is true, so an activation's leaves the session waiting for its code.
     ///
     /// - Parameter landsSecondRefusal: whether a failure after the renewal moves the session.
     /// - Parameter sequence: the session work, from its first call.
@@ -208,29 +224,49 @@ extension PayabliTTP {
         } catch is PinnedTokenRefusal {
             logger.info("a device route refused the token: renewing it and running again")
         }
-        // Once after the renewal, so its refusal is reported ahead of the second run, and once at the end, for that
-        // run's own refusal.
-        defer { reports.releaseHeld() }
         do {
-            defer { reports.releaseHeld() }
             _ = try await session.renewRefusedToken()
         } catch {
-            landIfAsked(error, landsSecondRefusal)
+            recordFailure(error, lands: landsSecondRefusal)
             throw error
         }
         do {
             try await sequence()
         } catch let refused as PinnedTokenRefusal {
-            let expired = PayabliGenericError(type: refused.type, reason: refused.reason)
-            landIfAsked(expired, landsSecondRefusal)
+            let expired = PayabliGenericError(
+                type: refused.type,
+                reason: refused.reason,
+                httpStatus: refused.httpStatus,
+                rawCode: refused.rawCode
+            )
+            recordFailure(expired, lands: landsSecondRefusal)
             throw expired
         }
         // Any other failure of the second run was landed by the phase that threw it, which may have chosen a state
         // its error alone would not name.
     }
 
-    private func landIfAsked(_ failure: Error, _ lands: Bool) {
-        guard lands else { return }
+    /// Runs `sequence`, and lands a move the transition table refused as this SDK's internal error, since no phase
+    /// catches a refusal raised before it starts.
+    ///
+    /// - Parameter sequence: the session work, from its first move.
+    private func settlingRefusedMoves(_ sequence: @MainActor () async throws -> Void) async throws {
+        do {
+            try await sequence()
+        } catch let refused as RefusedSessionMove {
+            throw settled(refused)
+        }
+    }
+
+    /// Records the failure a renewed run ends on, and lands it when asked.
+    ///
+    /// - Parameter failure: the failure the caller is given.
+    /// - Parameter lands: whether it moves the session; otherwise the session stays where it was.
+    private func recordFailure(_ failure: Error, lands: Bool) {
+        guard lands else {
+            sessionManager.recordError(failure)
+            return
+        }
         markError(failure)
         syncPublished()
     }
@@ -262,7 +298,7 @@ extension PayabliTTP {
         } catch PayabliTTPError.devicePendingActivation {
             // Attested: the device owes an activation code, which is not a failed attestation.
             reports.attestationSucceeded(after: clock.now - start)
-            throw PayabliTTPError.devicePendingActivation
+            throw PayabliTTPError.devicePendingActivation()
         } catch {
             reports.attestationFailed(error, after: clock.now - start)
             throw error
@@ -277,22 +313,29 @@ extension PayabliTTP {
             // published state stayed where `reset()` left it. The
             // caller and the observable state would then describe different things.
             if try await attestation.isAttested(for: entryPoint) {
-                _ = sessionManager.transition(to: .fetchingConfig)
+                try sessionManager.advance(to: .fetchingConfig)
                 syncPublished()
                 return
             }
 
-            _ = sessionManager.transition(to: .attestingDevice)
+            try sessionManager.advance(to: .attestingDevice)
             syncPublished()
 
             _ = try await attestation.attest(entry: entryPoint)
-            _ = sessionManager.transition(to: .fetchingConfig)
+            try sessionManager.advance(to: .fetchingConfig)
             syncPublished()
         } catch PayabliTTPError.devicePendingActivation {
             if let failure = landPendingActivation() {
                 throw failure
             }
-            throw PayabliTTPError.devicePendingActivation
+            throw PayabliTTPError.devicePendingActivation()
+        } catch let refusal as any PayabliError where refusal.type == .devicePendingActivation {
+            // A route's refusal asking for a code, which only a held registration can take.
+            if let failure = landPendingActivation() {
+                guard let status = refusal.httpStatus else { throw failure }
+                throw (failure as? PayabliTTPError)?.carrying(httpStatus: status) ?? failure
+            }
+            throw refusal
         } catch {
             markError(error)
             syncPublished()
@@ -304,8 +347,8 @@ extension PayabliTTP {
 
     /// Fetches `/config`, with the session in `.fetchingConfig`.
     ///
-    /// A pending backend lands `.pendingActivation`; a core error, a 401 included, passes through as it
-    /// arrived; anything else wraps as `.configFailed`, with the state classified from the arrival.
+    /// A pending backend lands `.pendingActivation`; any other failure is settled by `settled(_:)`, with the state
+    /// classified from it.
     ///
     /// - Returns: the route's configuration, carrying the reader credentials.
     private func runFetchConfigPhase() async throws -> TTPConfig {
@@ -313,25 +356,11 @@ extension PayabliTTP {
             return try await configClient.fetchConfig(entry: entryPoint)
         } catch let pending as ConfigPendingActivation {
             if let failure = landPendingActivation(answeredFor: pending.presentedDeviceId) {
-                throw failure
+                throw (failure as? PayabliTTPError)?.carrying(httpStatus: pending.httpStatus) ?? failure
             }
-            throw PayabliTTPError.devicePendingActivation
+            throw PayabliTTPError.devicePendingActivation(httpStatus: pending.httpStatus)
         } catch {
-            // A core error keeps its own code and the wait the service asked for, and a cancellation stays one.
-            // Anything else is wrapped with its parsed description, so the fields
-            // the service named still reach the merchant. `String(describing:)`
-            // renders every stored property instead, the page token among them.
-            let failure: Error = if error is PayabliTTPError || error is any PayabliError || error is CancellationError {
-                error
-            } else {
-                PayabliTTPError.configFailed(reason: error.localizedDescription)
-            }
-            // Marked as it arrived, so a permission this paypoint has not
-            // granted still reaches `.pendingActivation` and a service that was
-            // briefly away still reads as one to try again.
-            markError(error)
-            syncPublished()
-            throw failure
+            throw settled(error)
         }
     }
 
@@ -347,10 +376,7 @@ extension PayabliTTP {
         do {
             try provider.configure(credentials: credentials)
         } catch {
-            markError(error)
-            syncPublished()
-            throw error as? PayabliTTPError
-                ?? PayabliTTPError.readerSetupFailed(reason: String(describing: error))
+            throw settled(error)
         }
     }
 
@@ -369,7 +395,7 @@ extension PayabliTTP {
             }
         }
 
-        _ = sessionManager.transition(to: .initializingReader(percent: nil))
+        try sessionManager.advance(to: .initializingReader(percent: nil))
         syncPublished()
         do {
             try await provider.prepareReader { [weak self] event in
@@ -384,11 +410,30 @@ extension PayabliTTP {
             markPendingTerms()
             throw PayabliTTPError.termsNotAccepted
         } catch {
-            markError(error)
-            syncPublished()
-            throw error as? PayabliTTPError
-                ?? PayabliTTPError.readerSetupFailed(reason: String(describing: error))
+            throw settled(error)
         }
+    }
+
+    /// Settles a setup failure in one place: lands it, and answers what the caller is told. The SDK's own failures, a
+    /// core one and a cancellation keep their kind; an error the SDK did not expect is its internal error, naming the
+    /// type and never the message.
+    ///
+    /// - Parameter error: what the setup step threw.
+    /// - Returns: the failure the caller is told, already landed.
+    private func settled(_ error: Error) -> Error {
+        let failure: Error = if error is PayabliTTPError || error is any PayabliError || error is CancellationError {
+            error
+        } else {
+            TapToPayError(
+                type: .sdkInternalError,
+                reason: PayabliErrorType.sdkInternalError.message,
+                detail: nil,
+                underlying: RedactedCause(error)
+            )
+        }
+        markError(failure)
+        syncPublished()
+        return failure
     }
 
     // MARK: - Shared transitions
@@ -396,17 +441,18 @@ extension PayabliTTP {
     private func landPendingActivation(answeredFor presented: String? = nil) -> Error? {
         let failure: Error
         switch storedRegistration() {
-        case let .held(activationId) where presented == nil || presented == activationId:
-            _ = sessionManager.transition(to: .pendingActivation(activationId: activationId))
+        case let .held(activationId):
+            // The registration held when the answer is settled is the truth, even one replaced while it was in flight.
+            sessionManager.settle(to: .pendingActivation(activationId: activationId))
             syncPublished()
             return nil
-        case .held, .none where presented != nil:
-            let stale = PayabliTTPError.configFailed(
+        case .none where presented != nil:
+            let removed = PayabliTTPError.configFailed(
                 reason: "The registration changed while the configuration was fetched; initialize again"
             )
-            _ = sessionManager.transition(to: .failed(reason: .serviceUnavailable))
+            sessionManager.settle(to: .failed(reason: .serviceUnavailable))
             syncPublished()
-            return stale
+            return removed
         case .none:
             failure = PayabliTTPError.configFailed(reason: "The device is pending activation, and no registration is stored for it")
         case .unreadable:
@@ -449,7 +495,7 @@ extension PayabliTTP {
     }
 
     private func markPendingTerms() {
-        _ = sessionManager.transition(to: .pendingTerms)
+        sessionManager.settle(to: .pendingTerms)
         syncPublished()
     }
 }

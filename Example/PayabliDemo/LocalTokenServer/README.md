@@ -36,6 +36,8 @@ Start the server:
 node server.mjs
 ```
 
+Run its tests with `npm test`, which needs no `.env` and no network.
+
 By default the server binds only to `127.0.0.1`. Keep that default when testing
 in Simulator so local credentials and returned access tokens are not exposed on
 your LAN. The server authenticates no caller: a request with no `Origin` header
@@ -304,10 +306,31 @@ share one serial.
 A host app reads the id from the session state, `.pendingActivation(activationId:)`,
 and sends it here as `deviceId`. The sample app shows it on the activation sheet.
 
-With no `deviceId`, the server uses the newest pending device. `resolvedFrom`
-reports which path was used: `request`, `onlyPendingDevice`, or
-`newestOf<count>Pending` — the count is in the value, so `newestOf8Pending`
-tells you the choice was made from eight candidates and is worth checking.
+An app can report its activation ID first, so a request with no `deviceId`
+still names exactly that device:
+
+```bash
+curl -X POST http://127.0.0.1:8787/payabli/activation-id \
+  -H 'Content-Type: application/json' \
+  -d '{"deviceId":"4da924ef-..."}'
+```
+
+The server answers `204`. `entry` defaults as it does for the activation code.
+A body that is not a JSON object, a request with no `deviceId`, and an `entry`
+or `deviceId` longer than 128 characters each answer `400`.
+
+A report is unauthenticated, like every route here. The server keeps one ID
+per entry point and the last report wins, so a second device reporting on the
+same entry point replaces the first. Reports live in memory until the server
+restarts. A script working with more than one pending device on an entry point
+must pass `deviceId` on every request rather than rely on a report.
+
+With no `deviceId`, the server uses the ID reported for the entry point, and
+otherwise the newest pending device. `resolvedFrom` reports which path was
+used: `request`, `reported`, `onlyPendingDevice`, or `newestOf<count>Pending` —
+the count is in the value, so `newestOf8Pending` tells you the choice was made
+from eight candidates and is worth checking. A reported device whose challenge
+is declined answers the decline; it never falls back to another device.
 
 Device listing uses `/Cloud/list`.
 
@@ -318,10 +341,32 @@ Activation code behavior:
 - Idempotent within the validity window: an unexpired code is returned again
   with `alreadyIssued: true` rather than reissued, so a resend is a repeat call.
 - A device that is already active returns
-  `Activation challenge declined (400): Device is not pending activation.`
+  `Activation challenge for <deviceId> (resolvedFrom <path>) declined (400): Device is not pending activation.`
+  The message names the device and how it was chosen, so a stale report shows
+  as `resolvedFrom reported`.
 
 The SDK never requests an activation code. A production backend controls who
 can request one and how it reaches the user.
+
+### The sample app's "Activate automatically" switch
+
+The switch is under **Configuration** and is on by default. It is a QA
+shortcut against this server, not a pattern for a production app, which never
+fetches its own activation code.
+
+- On: when the session reaches `.pendingActivation`, the app requests the code
+  from `/payabli/activation-code` with its activation ID and activates with it.
+  It does this once per activation ID and never retries an activation by
+  itself, because five wrong attempts discard a code. The code sheet opens
+  when another code could help: the server issued none, or the code was
+  refused. A refusal that means the device must be set up again is left to
+  the enable step.
+- Off: the app reports its activation ID to `/payabli/activation-id` and opens
+  the code sheet. A report that failed is sent again the next time the screen
+  acts on that ID; reporting spends no activation attempt.
+
+Turning the switch while the session is waiting for a code acts again for that
+activation ID in the new mode.
 
 ## Contract
 
@@ -332,6 +377,7 @@ can request one and how it reaches the user.
 | `POST /payabli/exchange-token` | `{ "accessToken": "...", "upstreamStatus": 200, "source": "credential-exchange" }` |
 | `GET \| POST /payabli/devices` | `{ "entry": "...", "devices": [ … ] }` |
 | `POST /payabli/activation-code` | `{ "code": "123456", "expiresAt": "...", "alreadyIssued": false, … }` |
+| `POST /payabli/activation-id` | `204`, no body. Takes `{ "entry"?: "...", "deviceId": "..." }` |
 
 The token shape is what the app's access-token callbacks expect. The two device
 endpoints exist so device setup can be scripted; a production backend decides

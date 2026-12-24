@@ -1,7 +1,7 @@
 # PayabliDemo
 
 SwiftUI demo app exercising the public `PayabliTTP` and
-`PayabliPayInView` APIs, covering card-present and card-not-present
+`PayabliPayInForm` APIs, covering card-present and card-not-present
 end to end against sandbox.
 
 ## What it covers
@@ -10,14 +10,21 @@ end to end against sandbox.
   reader prepare via `try await ttp.initialize()`.
 - **Charge** — full sale pipeline (`/initiate` → NFC tap → `/update`)
   via `try await ttp.charge(paymentDetails:customer:)`.
+- **Close a payment** — sends the close for a transaction ID, filled in
+  from the last charge, via `try await ttp.closeCapturedCharge(paymentTransId:)`.
 - **Activate device** — pending-device activation with an out-of-band
   code via `ttp.activateDevice(activationCode:)`.
-- **State log** — every session state the terminal moves through,
-  newest first.
+- **Log** — each change of session-state case from the moment the screen
+  first opens, by the SDK's case name (`attestingDevice`, `fetchingConfig`,
+  `ready`), and each failed enable, activation, charge or close, newest
+  first and capped at 100 lines. An enable that leaves the device waiting
+  for an activation code shows as `pendingActivation`, not as a failure. A
+  change of payload alone, such as the reader's progress, a charge's
+  activity or a failure's reason, adds no line.
 - **Session badge** — the navigation bar shows where the reader has got to,
   color-coded, as `TapToPaySessionStatus`: the SDK's states in this app's
   own words.
-- **PayIn payment flow** — SwiftUI `PayabliPayInView` tabs that can
+- **PayIn payment flow** — SwiftUI `PayabliPayInForm` tabs that can
   render stored-method and capture forms, hide optional values, apply a custom
   style, and return token-storage or MoneyIn API responses.
 
@@ -93,8 +100,8 @@ You also need to:
 ### Hardware requirement
 
 Tap to Pay only works on **physical iPhone XS or newer running iOS
-16.7+**. The demo will fail at the eligibility gate when run on the
-Simulator (you'll see a `notReady` error early in `initialize()`).
+18.0+**, and the demo's deployment target is 18.0. The demo will fail at the
+eligibility gate when run on the Simulator (you'll see a `notReady` error early in `initialize()`).
 
 The PayIn payment flow tabs can be visually exercised in the Simulator.
 Submitting either form requires the sample's PayIn access-token callbacks to
@@ -103,8 +110,7 @@ access token.
 
 The sample uses the public `PayabliPayIn` initializers and the
 SDK-owned transport path. This preserves the hosted-form security model: clear
-PAN is not exposed to host-visible text fields, accessibility values,
-callbacks, or custom transports.
+PAN is not exposed to callbacks or custom transports.
 
 ## Architecture notes
 

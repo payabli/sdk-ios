@@ -55,18 +55,17 @@ The component supports four PayIn workflows:
 
 | Workflow | API surface | Endpoint family | Notes |
 | --- | --- | --- | --- |
-| Store card or bank account payment method | Hosted form and direct async API | `/api/TokenStorage/add` | Use hosted form when the host app must not access clear PAN. |
+| Store card or bank account payment method | Hosted form and direct async API | `/api/TokenStorage/add` | Use the hosted form when the host app should not collect card details itself. |
 | Capture transaction | Hosted form and direct async API | `/api/v2/MoneyIn/getpaid` | Hosted form collects card or bank account; direct API also supports stored, cloud, check, and cash methods. |
 | Authorize transaction | Hosted form and direct async API | `/api/v2/MoneyIn/authorize` | The hosted form collects a card only. The direct API accepts a card, a stored card, or a cloud device. |
 | Capture prior authorization | Direct async API | `/api/v2/MoneyIn/capture/{transId}` | Uses a prior authorization transaction ID. |
 
-`PayabliPayInOperation` selects the hosted form behavior:
+`PayabliPayInOperation` selects the hosted form behavior. The form takes it as `operation:`, and a payment carries
+the `PayabliPayInRequestConfiguration` it sends:
 
-- `.storePaymentMethod`
-- `.capture`
-- `.authorize`
-
-The default is `.storePaymentMethod`.
+- `.storePaymentMethod(options)`, carrying the `PayabliPayInStoreOptions` the stored method is sent with
+- `.capture(configuration)`
+- `.authorize(configuration)`
 
 ## Authentication Model
 
@@ -90,11 +89,13 @@ integrators to manually supply a `requestToken` header.
 ## Hosted Form Versus Direct API
 
 The hosted SwiftUI form and sheet are recommended for integrations where the
-host app must avoid direct access to clear card data. In hosted form mode:
+host app should not collect card or bank details itself. In hosted form mode:
 
 - the SDK owns card and bank account field state
-- clear PAN is not written into host-visible `UITextField.text`
-- accessibility values do not expose sensitive values
+- every field draws what the payer types, and VoiceOver reads it out
+- the text fields and their accessibility values hold what is typed, so host code
+  that reads the form's views can read it
+- nothing the payer types is written to a log or a telemetry event
 - completion callbacks return stored-method or transaction results, not raw
   card or bank data
 
@@ -103,8 +104,8 @@ are PCI-sensitive because the host app constructs and passes card or bank accoun
 
 ## Hosted UI Capabilities
 
-`PayabliPayInView` can be embedded inline. The sheet modifier
-`.payabliPayInSheet(...)` presents the same component in SwiftUI
+`PayabliPayInForm` can be embedded inline. The sheet modifier
+`.payabliPayInSheet(...)` presents the same form in SwiftUI
 sheet form.
 
 The hosted form supports:
@@ -125,10 +126,9 @@ The hosted form supports:
 - per-section vertical and horizontal input spacing
 - per-field vertical spacing after specific inputs
 - required optional customer fields
-- hidden values for account holder type, SEC code, device ID, method description,
-  and customer data
+- an account holder type sent without showing the field
 - card brand detection with leading, trailing, or hidden brand icons
-- read-only amount and fee summary rows for capture and authorize
+- read-only fee, surcharge and total summary rows for capture and authorize
 - configurable fonts, colors, borders, input sizing, button styling, and layout
 - Dynamic Type and accessibility-size layout behavior
 
@@ -145,22 +145,19 @@ Supported fields:
 | `.cardholderName` | Name on card | Card input |
 | `.cardNumber` | Card number | Card input |
 | `.cardExpiration` | Expiration | Card input |
-| `.cardCvv` | CVV | Card input |
-| `.cardZip` | Postal code | Card input |
+| `.cardSecurityCode` | CVV | Card input |
+| `.cardPostalCode` | Postal code | Card input |
 | `.accountHolder` | Account holder | bank account input |
 | `.routingNumber` | Routing number | bank account input |
 | `.accountNumber` | Account number | bank account input |
 | `.accountType` | Account type | bank account input |
-| `.accountHolderType` | Holder type | bank account input or hidden value |
-| `.secCode` | SEC code | Hidden by default |
-| `.deviceId` | Device | Optional bank account metadata |
-| `.methodDescription` | Description | Stored-method metadata |
+| `.accountHolderType` | Holder type | bank account input, or `accountHolderType` on the configuration |
 | `.firstName` | First name | Customer information |
 | `.lastName` | Last name | Customer information |
 | `.customerNumber` | Customer number | Customer information |
 | `.billingEmail` | Billing email | Customer information |
-| `.billingZip` | Billing postal code | Customer information |
-| `.amount` | Amount | Read-only payment summary |
+| `.billingPostalCode` | Billing postal code | Customer information |
+| `.amount` | Amount | None: the summary draws no row for it |
 | `.serviceFee` | Fee | Read-only payment summary |
 | `.surchargeFee` | Surcharge | Read-only payment summary |
 
@@ -169,7 +166,7 @@ Section names are fully configurable:
 ```swift
 PayabliPayInFieldSection(
     title: "Customer Information",
-    fields: [.firstName, .lastName, .billingEmail, .billingZip]
+    fields: [.firstName, .lastName, .billingEmail, .billingPostalCode]
 )
 ```
 
@@ -182,7 +179,7 @@ Each section can also configure:
 
 ## Labels And Placeholders
 
-`PayabliPayInLabels` controls:
+`PayabliPayInFormLabels` controls:
 
 - `title`
 - `subtitle`
@@ -195,23 +192,22 @@ and use placeholder text while the component continues to use the label strings
 for accessibility.
 
 ```swift
-let labels = PayabliPayInLabels(
+let labels = PayabliPayInFormLabels(
     title: "Payment",
     submitButton: "Submit Payment",
     fieldPlaceholders: [
         .cardholderName: "Name on card",
         .cardNumber: "Card number",
         .cardExpiration: "Expiration",
-        .cardCvv: "CVV",
-        .cardZip: "Postal code"
+        .cardSecurityCode: "CVV",
+        .cardPostalCode: "Postal code"
     ]
 )
 
 let configuration = PayabliPayInFormConfiguration(
-    labels: labels,
     labelLayout: .placeholder,
     showsFieldLabels: false,
-    hiddenFieldLabels: [.cardholderName, .cardNumber, .cardExpiration, .cardCvv, .cardZip]
+    hiddenFieldLabels: [.cardholderName, .cardNumber, .cardExpiration, .cardSecurityCode, .cardPostalCode]
 )
 ```
 
@@ -221,21 +217,20 @@ code is `Billing postal code`.
 ## Payment Summary
 
 Capture and authorize forms include a non-editable payment summary section,
-drawn from `PayabliPayInPaymentDetails`. A fee or surcharge sent as something
-other than zero gets its own row, an Amount row shows the total less the fee
-and the surcharge beside either one, and Total, what the payment charges, ends the summary
-whenever it is not zero. With a $1.00 total and a $0.10 fee it reads:
+drawn from `PayabliPayInPaymentDetails`. Each row shows a figure as you supplied
+it: a fee or surcharge sent as something other than zero gets its own row, and
+Total, what the payment charges, ends the summary whenever it is not zero. With a
+$1.00 total and a $0.10 fee it reads:
 
 | Label | Figure |
 | --- | --- |
-| Amount | $0.90 |
 | Fee | $0.10 |
 | Total | $1.00 |
 
-The device locale writes the number and `currency` supplies the symbol. Mark a
+The device locale writes the number and `currency` supplies the symbol; an omitted
+currency is drawn as USD, the currency it is sent in. Mark a
 section `style: .summary` to place the rows and title them; without one, the
-form adds a summary after the inputs. `showsBaseAmount: false` drops the Amount
-row.
+form adds a summary after the inputs.
 
 The styling is configurable through `PayabliPayInPaymentSummaryConfiguration`:
 
@@ -243,14 +238,14 @@ The styling is configurable through `PayabliPayInPaymentSummaryConfiguration`:
 - `valueStyle`
 - `rowSpacing`
 
-Relabel a money row through `PayabliPayInLabels.fieldLabels`, and the Total label
-through `PayabliPayInLabels.total`.
+Relabel a money row through `PayabliPayInFormLabels.fieldLabels`, and the Total label
+through `PayabliPayInFormLabels.total`.
 
 Rows are vertical. Labels are left aligned and values are right aligned.
 
 ## Styling Capabilities
 
-Use `PayabliPayInStyle` to style the hosted form.
+Use `PayabliPayInFormStyle` to style the hosted form.
 
 Configurable style areas:
 
@@ -298,18 +293,17 @@ try await paymentFlow.authorize(PayabliPayInRequest(
 `PayabliPayInResult` is a unified result wrapper:
 
 - `kind == .storedPaymentMethod` for token-storage success
-- `storedPaymentMethod` contains stored-method identifiers, the `method` to charge
-  it as, and response text
+- `storedPaymentMethod` contains stored-method identifiers and the `method` to charge
+  it as
 - `kind == .transaction` for capture, authorize, and capture-authorized success
 - `transaction` contains transaction IDs, method, amount, status, response data,
   and other MoneyIn response fields
-- `apiResponse` carries the full MoneyIn response for transaction operations
 
 ## Other Technologies
 
 An app written in another technology, such as React Native, Flutter or .NET MAUI, reaches the SDK through its
 Objective-C surface. [Language support](../README.md#language-support) lists the Objective-C types, and
-[Other technologies](../README.md#other-technologies) shows how to write the native module.
+[Other technologies](OtherTechnologies.md) shows how to write the native module.
 
 ## Reference Docs
 

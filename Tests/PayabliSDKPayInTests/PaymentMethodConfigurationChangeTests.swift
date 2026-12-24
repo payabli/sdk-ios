@@ -1,3 +1,4 @@
+import PayabliSDKCore
 @testable import PayabliSDKPayIn
 import SwiftUI
 import UIKit
@@ -8,26 +9,41 @@ import XCTest
 @MainActor
 final class PaymentMethodConfigurationChangeTests: XCTestCase {
     func testWithdrawnMethodLeavesTheFormOnTheFirstRenderAfterTheChange() {
-        let component = flowOnSession()
-        let host = hostedForm(component: component, configuration: configuration(allowedMethods: [.card, .bankAccount]))
+        let payIn = flowOnSession()
+        let host = hostedForm(payIn: payIn, configuration: configuration(allowedMethods: [.card, .bankAccount]))
         XCTAssertEqual(host.view.payabliSubviews(of: UISegmentedControl.self).count, 1)
 
-        host.rootView = form(component: component, configuration: configuration(allowedMethods: [.card]))
+        host.rootView = form(payIn: payIn, configuration: configuration(allowedMethods: [.card]))
         render(host)
 
         XCTAssertEqual(host.view.payabliSubviews(of: UISegmentedControl.self).count, 0)
     }
 
     func testEachChangeAppliesItsOwnConfigurationRatherThanThePreviousOne() {
-        let component = flowOnSession()
-        let host = hostedForm(component: component, configuration: configuration(allowedMethods: [.card, .bankAccount]))
+        let payIn = flowOnSession()
+        let host = hostedForm(payIn: payIn, configuration: configuration(allowedMethods: [.card, .bankAccount]))
 
-        host.rootView = form(component: component, configuration: configuration(allowedMethods: [.card]))
+        host.rootView = form(payIn: payIn, configuration: configuration(allowedMethods: [.card]))
         render(host)
-        host.rootView = form(component: component, configuration: configuration(allowedMethods: [.card, .bankAccount]))
+        host.rootView = form(payIn: payIn, configuration: configuration(allowedMethods: [.card, .bankAccount]))
         render(host)
 
         XCTAssertEqual(host.view.payabliSubviews(of: UISegmentedControl.self).count, 1)
+    }
+
+    func testAChangeOfOperationAndConfigurationTogetherKeepsTheNewConfiguration() {
+        let payIn = flowOnSession()
+        let host = hostedForm(payIn: payIn, configuration: configuration(allowedMethods: [.card, .bankAccount]))
+        XCTAssertEqual(host.view.payabliSubviews(of: UISegmentedControl.self).count, 1)
+
+        host.rootView = form(
+            payIn: payIn,
+            operation: Self.captureAttempt(.retry),
+            configuration: configuration(allowedMethods: [.card])
+        )
+        render(host)
+
+        XCTAssertEqual(host.view.payabliSubviews(of: UISegmentedControl.self).count, 0)
     }
 
     /// The summary row is SwiftUI text, which a hosted unit test cannot read back, so this asserts on
@@ -36,131 +52,313 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
         let component = captureComponent()
         let viewModel = PayabliPayInViewModel(
             component: component,
-            configuration: configuration(amountLabel: "Order total")
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: labels(amountLabel: "Order total")
         )
         viewModel.cardholderName = "Ada Lovelace"
 
-        viewModel.update(component: component, configuration: configuration(amountLabel: "Due today"))
+        viewModel.update(
+            component: component,
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: labels(amountLabel: "Due today")
+        )
 
         XCTAssertEqual(viewModel.paymentSummaryLabelText(for: .amount), "Due today")
         XCTAssertEqual(viewModel.cardholderName, "Ada Lovelace")
     }
 
     func testTypedEntrySurvivesAChangeThatKeepsItsField() throws {
-        let component = flowOnSession()
-        let host = hostedForm(component: component, configuration: configuration(allowedMethods: [.card, .bankAccount]))
+        let payIn = flowOnSession()
+        let host = hostedForm(payIn: payIn, configuration: configuration(allowedMethods: [.card, .bankAccount]))
         let nameField = try XCTUnwrap(textField(labelled: "Name on card", in: host))
         type("Ada Lovelace", into: nameField)
         render(host)
 
-        host.rootView = form(component: component, configuration: configuration(allowedMethods: [.card]))
+        host.rootView = form(payIn: payIn, configuration: configuration(allowedMethods: [.card]))
         render(host)
 
         XCTAssertEqual(textField(labelled: "Name on card", in: host)?.text, "Ada Lovelace")
     }
 
-    func testChangingTheBaseAmountSwitchAloneIsAConfigurationChange() {
-        let withBaseAmount = PayInPaymentFlowConfigurationChange(configuration(showsBaseAmount: true))
-        let withoutBaseAmount = PayInPaymentFlowConfigurationChange(configuration(showsBaseAmount: false))
+    func testChangingTheOperationAloneIsAChange() {
+        let first = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.captureAttempt(.newPayment),
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels()
+        )
+        let retry = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.captureAttempt(.retry),
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels()
+        )
 
-        XCTAssertNotEqual(withBaseAmount, withoutBaseAmount)
+        XCTAssertNotEqual(first, retry)
     }
 
-    @MainActor
-    func testTheSheetHeaderMoveKeepsTheBaseAmountSwitch() {
-        let component = flowOnSession()
-        let content = PayabliPayInSheetContent(
-            isPresented: .constant(true),
-            component: component,
-            configuration: PayabliPayInFormConfiguration(
-                allowedMethods: [.card],
-                showsBaseAmount: false
-            ),
-            sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
-            style: nil,
-            onCompleted: { _ in },
-            onError: { _ in }
+    func testANewComponentAloneIsAChange() {
+        let first = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels()
+        )
+        let next = PayInFormInputs(
+            component: captureComponent(),
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels()
         )
 
-        XCTAssertFalse(
-            content.formConfiguration.showsBaseAmount,
-            "the sheet path rebuilds the form configuration, so the switch a host set must survive the rebuild"
-        )
+        XCTAssertNotEqual(first, next)
     }
 
     func testChangingTheTotalLabelAloneIsAConfigurationChange() {
-        let before = PayInPaymentFlowConfigurationChange(
-            PayabliPayInFormConfiguration(allowedMethods: [.card], labels: PayabliPayInLabels())
+        let before = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels()
         )
-        let after = PayInPaymentFlowConfigurationChange(
-            PayabliPayInFormConfiguration(allowedMethods: [.card], labels: PayabliPayInLabels(total: "Amount due"))
+        let after = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(total: "Amount due")
         )
 
         XCTAssertNotEqual(before, after)
     }
 
     @MainActor
-    func testTheSheetHeaderMoveKeepsTheTotalLabel() {
-        let component = flowOnSession()
+    func testTheSheetHeaderMoveKeepsTheFailureMessageSwitch() {
+        let payIn = flowOnSession()
         let content = PayabliPayInSheetContent(
             isPresented: .constant(true),
-            component: component,
+            payIn: payIn,
+            operation: .storePaymentMethod(),
             configuration: PayabliPayInFormConfiguration(
                 allowedMethods: [.card],
-                labels: PayabliPayInLabels(total: "Amount due")
+                showsFailureMessage: false
+            ),
+            labels: PayabliPayInFormLabels(),
+            sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
+            style: nil,
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
+        )
+
+        XCTAssertFalse(
+            content.configuration.showsFailureMessage,
+            "the sheet hands the form the configuration it was given, so the switch a host set must survive the move"
+        )
+    }
+
+    @MainActor
+    func testTheSheetHeaderMoveKeepsTheTotalLabel() {
+        let payIn = flowOnSession()
+        let content = PayabliPayInSheetContent(
+            isPresented: .constant(true),
+            payIn: payIn,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(total: "Amount due"),
+            sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
+            style: nil,
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
+        )
+
+        XCTAssertEqual(content.formLabels.total, "Amount due")
+    }
+
+    @MainActor
+    func testTheSheetHeaderMoveKeepsTheFailureMessages() {
+        let payIn = flowOnSession()
+        let content = PayabliPayInSheetContent(
+            isPresented: .constant(true),
+            payIn: payIn,
+            operation: .storePaymentMethod(),
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(
+                declinedMessage: "That card didn't work.",
+                retryLaterMessage: "It's busy right now. Try once more.",
+                outcomeUnknownMessage: "We can't tell whether that went through.",
+                otherMessage: "Something went wrong on our side."
             ),
             sheetConfiguration: PayabliPayInSheetConfiguration(movesFormHeaderToSheetHeader: true),
             style: nil,
             onCompleted: { _ in },
-            onError: { _ in }
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
 
-        XCTAssertEqual(content.formConfiguration.labels.total, "Amount due")
+        XCTAssertEqual(content.formLabels.declinedMessage, "That card didn't work.")
+        XCTAssertEqual(content.formLabels.retryLaterMessage, "It's busy right now. Try once more.")
+        XCTAssertEqual(content.formLabels.outcomeUnknownMessage, "We can't tell whether that went through.")
+        XCTAssertEqual(content.formLabels.otherMessage, "Something went wrong on our side.")
+    }
+
+    func testChangingTheShowsFailureMessageSwitchAloneIsAConfigurationChange() {
+        let drawingIt = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], showsFailureMessage: true),
+            labels: PayabliPayInFormLabels()
+        )
+        let hidingIt = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card], showsFailureMessage: false),
+            labels: PayabliPayInFormLabels()
+        )
+
+        XCTAssertNotEqual(drawingIt, hidingIt)
+    }
+
+    func testChangingAFailureMessageLabelAloneIsAConfigurationChange() {
+        let plain = PayabliPayInFormLabels()
+        let withEachFailureMessage = [
+            PayabliPayInFormLabels(declinedMessage: "That card didn't work."),
+            PayabliPayInFormLabels(retryLaterMessage: "It's busy right now. Try once more."),
+            PayabliPayInFormLabels(outcomeUnknownMessage: "We can't tell whether that went through."),
+            PayabliPayInFormLabels(otherMessage: "Something went wrong on our side.")
+        ]
+
+        for labels in withEachFailureMessage {
+            XCTAssertNotEqual(
+                PayInFormInputs(
+                    component: inputsComponent,
+                    operation: Self.capture,
+                    configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+                    labels: plain
+                ),
+                PayInFormInputs(
+                    component: inputsComponent,
+                    operation: Self.capture,
+                    configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+                    labels: labels
+                )
+            )
+        }
+    }
+
+    func testFailureWordingThatForgesAnotherComponentIsStillAConfigurationChange() {
+        let first = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(declinedMessage: "No|retryLater:Wait", retryLaterMessage: "Soon")
+        )
+        let second = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(declinedMessage: "No", retryLaterMessage: "Wait|retryLater:Soon")
+        )
+
+        XCTAssertNotEqual(first, second)
+    }
+
+    func testFieldWordingThatForgesAnotherFieldIsStillAConfigurationChange() {
+        let first = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(fieldLabels: [.amount: "Total,cardNumber=Due"])
+        )
+        let second = PayInFormInputs(
+            component: inputsComponent,
+            operation: Self.capture,
+            configuration: PayabliPayInFormConfiguration(allowedMethods: [.card]),
+            labels: PayabliPayInFormLabels(fieldLabels: [.amount: "Total", .cardNumber: "Due"])
+        )
+
+        XCTAssertNotEqual(first, second)
+    }
+
+    func testAnUpdateToWordingThatCollidesWithTheWordingOnScreenStillApplies() {
+        let component = captureComponent()
+        let viewModel = PayabliPayInViewModel(
+            component: component,
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels(declinedMessage: "No|retryLater:Wait", retryLaterMessage: "Soon")
+        )
+
+        viewModel.update(
+            component: component,
+            operation: Self.capture,
+            configuration: configuration(),
+            labels: PayabliPayInFormLabels(declinedMessage: "No", retryLaterMessage: "Wait|retryLater:Soon")
+        )
+
+        XCTAssertEqual(viewModel.labels.declinedMessage, "No")
+        XCTAssertEqual(viewModel.labels.retryLaterMessage, "Wait|retryLater:Soon")
     }
 
     // MARK: - Fixtures
 
     private func configuration(
-        allowedMethods: [PayabliPayInMethodType] = [.card],
-        amountLabel: String? = nil,
-        showsBaseAmount: Bool = true
+        allowedMethods: [PayabliPayInMethodType] = [.card]
     ) -> PayabliPayInFormConfiguration {
         PayabliPayInFormConfiguration(
             allowedMethods: allowedMethods,
             defaultMethod: .card,
-            cardFieldOrder: [.amount] + PayabliPayInFormConfiguration.defaultCardFieldOrder,
-            labels: PayabliPayInLabels(
-                fieldLabels: amountLabel.map { [.amount: $0] } ?? PayabliPayInLabels.defaultFieldLabels
-            ),
-            showsBaseAmount: showsBaseAmount
+            cardFieldOrder: [.amount] + PayabliPayInFormConfiguration.defaultCardFieldOrder
         )
     }
 
-    private func captureComponent() -> PayabliPayIn {
-        flowOnSession(
-            operation: .capture,
-            requestConfiguration: PayabliPayInRequestConfiguration(
-                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 15)
-            )
+    private func labels(amountLabel: String? = nil) -> PayabliPayInFormLabels {
+        PayabliPayInFormLabels(
+            fieldLabels: amountLabel.map { [.amount: $0] } ?? PayabliPayInFormLabels.defaultFieldLabels
         )
+    }
+
+    private lazy var inputsComponent = captureComponent()
+
+    private func captureComponent() -> PayabliPayIn {
+        flowOnSession()
+    }
+
+    private static let capture = PayabliPayInOperation.capture(PayabliPayInRequestConfiguration(
+        paymentDetails: PayabliPayInPaymentDetails(totalAmount: 15)
+    ))
+
+    private nonisolated static func captureAttempt(_ attempt: PayabliAttempt) -> PayabliPayInOperation {
+        .capture(PayabliPayInRequestConfiguration(
+            paymentDetails: PayabliPayInPaymentDetails(totalAmount: 15),
+            paymentReference: "order-1",
+            attempt: attempt
+        ))
     }
 
     private func form(
-        component: PayabliPayIn,
+        payIn: PayabliPayIn,
+        operation: PayabliPayInOperation = captureAttempt(.newPayment),
         configuration: PayabliPayInFormConfiguration
-    ) -> PayabliPayInView {
-        PayabliPayInView(
-            component: component,
+    ) -> PayabliPayInForm {
+        PayabliPayInForm(
+            payIn: payIn,
+            operation: operation,
             configuration: configuration,
-            onCompleted: { _ in }
+            labels: PayabliPayInFormLabels(),
+            onCompleted: { _ in },
+            onFailed: { _ in },
+            onMethodChanged: { _ in }
         )
     }
 
     private func hostedForm(
-        component: PayabliPayIn,
+        payIn: PayabliPayIn,
         configuration: PayabliPayInFormConfiguration
-    ) -> UIHostingController<PayabliPayInView> {
-        let host = UIHostingController(rootView: form(component: component, configuration: configuration))
+    ) -> UIHostingController<PayabliPayInForm> {
+        let host = UIHostingController(rootView: form(payIn: payIn, configuration: configuration))
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -169,25 +367,21 @@ final class PaymentMethodConfigurationChangeTests: XCTestCase {
     }
 
     /// One layout pass, with no run-loop turn after it: what the payer sees first after the change.
-    private func render(_ host: UIHostingController<PayabliPayInView>) {
+    private func render(_ host: UIHostingController<PayabliPayInForm>) {
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
     }
 
     private func textField(
         labelled label: String,
-        in host: UIHostingController<PayabliPayInView>
+        in host: UIHostingController<PayabliPayInForm>
     ) -> UITextField? {
         host.view.payabliSubviews(of: UITextField.self).first { $0.accessibilityLabel == label }
     }
 
     private func type(_ text: String, into field: UITextField) {
-        let length = field.text?.utf16.count ?? 0
-        _ = field.delegate?.textField?(
-            field,
-            shouldChangeCharactersIn: NSRange(location: 0, length: length),
-            replacementString: text
-        )
+        UIKitTyping.select(NSRange(location: 0, length: field.text?.utf16.count ?? 0), in: field)
+        UIKitTyping.type(text, into: field)
     }
 }
 

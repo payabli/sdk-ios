@@ -24,17 +24,18 @@ import PayabliSDKCore
 ///   - `PayabliTTP+Initialize.swift` — startup & session refresh
 ///   - `PayabliTTP+Activation.swift` — pending-device activation
 ///   - `PayabliTTP+Charge.swift`     — 3-step sale pipeline
+///   - `PayabliTTP+Close.swift`      — closing a charged payment by its identifier
 ///
 /// ## ObjC interop
 ///
 /// `PayabliTTP` inherits `NSObject` so it can be consumed from Objective-C,
 /// and from any technology that binds the Objective-C surface.
 /// Each Swift `async throws` method has a callback-based `@objc` companion
-/// in the same file — see the `+Initialize`, `+Charge`, and `+Activation`
+/// in the same file — see the `+Initialize`, `+Charge`, `+Close` and `+Activation`
 /// extensions. Swift consumers use the `async throws` API, the published
 /// ``sessionState`` and value-type `struct`s. See `README.md` for the
 /// bilingual contract.
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 @objc(PayabliTTP)
 @MainActor
 public final class PayabliTTP: NSObject, ObservableObject {
@@ -46,7 +47,7 @@ public final class PayabliTTP: NSObject, ObservableObject {
     let provider: TapToPayProvider
     let attestation: DeviceAttestationService
     let retryPolicy: RetryPolicy
-    let logger = PayabliLogger(category: .taptopay)
+    let logger: PayabliLogger
 
     /// Networking
     let session: PayabliSession
@@ -55,6 +56,7 @@ public final class PayabliTTP: NSObject, ObservableObject {
     let reports: TapToPayReports
     let transactionClient: TTPTransactionClient
     let chargeKeys: ChargeKeyStore
+    let heldPayments: HeldPayments
     let configClient: TTPConfigClient
 
     let sessionManager = SessionManager()
@@ -121,17 +123,22 @@ public final class PayabliTTP: NSObject, ObservableObject {
     ///   - session: the session whose entry point, environment and transport the facade runs on.
     ///   - provider: the card reader the charges read through.
     ///   - attestation: the service that holds the device's binding and signs requests.
-    ///   - retryPolicy: the retry policy the charge's update runs under.
+    ///   - retryPolicy: the policy every close of a transaction runs under, the charge's and `closeCapturedCharge`'s.
     ///   - isLive: whether `session` is still the installed one; this terminal stops arming the reader once it is not.
     ///   - chargeKeys: the idempotency keys of unsettled charges, shared by every terminal in the process.
+    ///   - heldPayments: the payments read and not confirmed closed, shared by every terminal in the process.
+    ///   - logger: where the facade's own records go.
     package init(
         session: PayabliSession,
         provider: TapToPayProvider,
         attestation: DeviceAttestationService,
         retryPolicy: RetryPolicy = .default,
         isLive: (@Sendable () -> Bool)? = nil,
-        chargeKeys: ChargeKeyStore = .process
+        chargeKeys: ChargeKeyStore = .process,
+        heldPayments: HeldPayments = .process,
+        logger: PayabliLogger = PayabliLogger(category: .taptopay)
     ) {
+        self.logger = logger
         self.isLive = isLive ?? { session.isLive }
         self.entryPoint = session.config.entryPoint
         self.environment = session.config.environment
@@ -140,14 +147,17 @@ public final class PayabliTTP: NSObject, ObservableObject {
         self.retryPolicy = retryPolicy
 
         self.session = session
-        self.reports = TapToPayReports(telemetry: session.telemetry)
-        self.transactionClient = TTPTransactionClient(transport: session.transport)
+        self.reports = TapToPayReports(session: session.telemetry.context)
+        self.transactionClient = TTPTransactionClient(transport: session.transport, retryPolicy: retryPolicy)
         self.chargeKeys = chargeKeys
+        self.heldPayments = heldPayments
         self.configClient = TTPConfigClient(
             transport: session.transport,
-            attestation: attestation
+            attestation: attestation,
+            telemetrySession: session.telemetry.context
         )
         super.init()
+        sessionManager.onMove = { [reports] from, to in reports.sessionStateChanged(from: from, to: to) }
     }
 
     #if canImport(DeviceCheck)
@@ -165,7 +175,8 @@ public final class PayabliTTP: NSObject, ObservableObject {
                 transport: payabliSession.transport,
                 attestor: RealAppAttestor(),
                 storage: KeychainStorage(migrating: PayabliKeychainKey.all),
-                deviceIdentity: payabliSession.deviceIdentity
+                deviceIdentity: payabliSession.deviceIdentity,
+                telemetrySession: payabliSession.telemetry.context
             )
             return PayabliTTP(
                 session: payabliSession,

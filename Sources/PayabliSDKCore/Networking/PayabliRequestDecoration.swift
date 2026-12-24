@@ -63,11 +63,14 @@ extension PayabliRequest {
         PayabliRequest(
             method: method,
             path: path,
+            route: route,
             query: query,
             headers: headers,
             body: body,
             isCallerRefusal: isCallerRefusal,
-            pinsCredential: pinsCredential
+            isOpenOutcome: isOpenOutcome,
+            isCredentialPinned: isCredentialPinned,
+            sendsOnHeldCredentialOnly: sendsOnHeldCredentialOnly
         )
     }
 }

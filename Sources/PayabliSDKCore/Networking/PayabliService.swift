@@ -26,17 +26,19 @@ package final class PayabliService: PayabliTransport, Sendable {
     ///
     /// - Parameter environment: the environment whose base URL every request resolves against.
     /// - Parameter readToken: reads the bearer for the chain, once per request so a rotation needs no cache invalidated.
+    /// - Parameter readHeldToken: reads the bearer already held, without minting, for a request that requires one.
     /// - Parameter client: the facts the client header carries.
     /// - Parameter session: the `URLSession` to send on, or the SDK's own when nil.
     convenience init(
         environment: PayabliEnvironment,
         readToken: @escaping @Sendable () async throws -> String,
+        readHeldToken: @escaping @Sendable () async -> String?,
         client: ClientFacts,
         session: URLSession? = nil
     ) {
         self.init(
             environment: environment,
-            decorations: RequestDecorationFactory.chain(readToken: readToken, client: client),
+            decorations: RequestDecorationFactory.chain(readToken: readToken, readHeldToken: readHeldToken, client: client),
             session: session,
             logger: PayabliLogger(category: .network)
         )
@@ -59,6 +61,7 @@ package final class PayabliService: PayabliTransport, Sendable {
     ///
     /// - Parameter environment: the environment whose base URL every request resolves against.
     /// - Parameter readToken: reads the bearer for the chain, once per request.
+    /// - Parameter readHeldToken: reads the bearer already held, without minting, for a request that requires one.
     /// - Parameter client: the facts the client header carries.
     /// - Parameter session: the `URLSession` to send on, or the SDK's own when nil.
     /// - Parameter logger: where this transport reports its sends, so a test reads what it logged.
@@ -66,13 +69,14 @@ package final class PayabliService: PayabliTransport, Sendable {
     static func makeWithChain(
         environment: PayabliEnvironment,
         readToken: @escaping @Sendable () async throws -> String,
+        readHeldToken: @escaping @Sendable () async -> String?,
         client: ClientFacts = .none,
         session: URLSession? = nil,
         logger: PayabliLogger
     ) -> PayabliService {
         PayabliService(
             environment: environment,
-            decorations: RequestDecorationFactory.chain(readToken: readToken, client: client),
+            decorations: RequestDecorationFactory.chain(readToken: readToken, readHeldToken: readHeldToken, client: client),
             session: session,
             logger: logger
         )
@@ -121,7 +125,8 @@ package final class PayabliService: PayabliTransport, Sendable {
         // First statement, so no path through this method skips decoration.
         let decorated = try await PayabliSendMark.$current.withValue(nil) { try await decorations.applyTo(request) }
         let urlRequest = try buildURLRequest(decorated)
-        logger.debug("→ \(decorated.method.rawValue) \(decorated.path)")
+        let route = decorated.route ?? "[REDACTED]"
+        logger.debug("→ \(decorated.method) \(safe: route)")
         try Task.checkCancellation()
         PayabliSendMark.current?.set()
 
@@ -135,7 +140,7 @@ package final class PayabliService: PayabliTransport, Sendable {
             }
 
             let headers = (http.allHeaderFields as? [String: String]) ?? [:]
-            logger.debug("← \(decorated.method.rawValue) \(decorated.path) [\(http.statusCode)]")
+            logger.debug("← \(decorated.method) \(safe: route) [\(http.statusCode)]")
 
             return PayabliResponse(
                 statusCode: http.statusCode,
@@ -152,7 +157,9 @@ package final class PayabliService: PayabliTransport, Sendable {
             // network failed. Cancellation is not a failure of the request.
             throw CancellationError()
         } catch {
-            logger.error("Network error on \(decorated.path): \(error.localizedDescription)")
+            // The domain and code only: a description is system wording and can quote the failing URL.
+            let failure = error as NSError
+            logger.error("Network error on \(safe: route): \(identifier: failure.domain) \(failure.code)")
             throw PayabliGenericError(
                 type: .networkError,
                 reason: "Network request failed",
@@ -236,38 +243,50 @@ package func mapPayabliHTTPError(
     }
 
     let decoder = JSONDecoder()
+    let status = response.statusCode
+    // One read of the body's `code` for every arm, so a body the typed shape cannot read costs only that shape.
+    let rawCode = serviceCode(of: response)
 
-    switch response.statusCode {
+    switch status {
     case 400:
         let validation = (try? decoder.decode(PayabliValidationError.self, from: response.body))
-            ?? PayabliValidationError()
-        throw PayabliPaymentError.validation(validation)
+            ?? PayabliValidationError(httpStatus: status)
+        throw PayabliPaymentError.validation(validation.carrying(httpStatus: status, rawCode: rawCode))
 
     case 401:
-        throw PayabliGenericError(type: .tokenExpired, reason: "Unauthorized (401)")
+        throw PayabliGenericError(type: .tokenExpired, reason: "Unauthorized (401)", httpStatus: status, rawCode: rawCode)
 
     case 402:
         let decline = (try? decoder.decode(PayabliDeclineError.self, from: response.body))
             ?? PayabliDeclineError()
-        throw PayabliPaymentError.decline(decline)
+        throw PayabliPaymentError.decline(decline.carrying(httpStatus: status, rawCode: rawCode))
 
     case 403:
-        throw PayabliGenericError(type: .permissionDenied, reason: "Forbidden (403)")
+        throw PayabliGenericError(type: .permissionDenied, reason: "Forbidden (403)", httpStatus: status, rawCode: rawCode)
 
     case 408:
         // RFC 9110 Section 15.5.9: the server did not receive a complete request in time and "the client
         // MAY repeat the request without modifications at any later time". Retryable, and classified as a
         // network failure because that is what it is: the request did not arrive, so nothing ran.
-        throw PayabliGenericError(type: .networkError, reason: "Request timeout (408)")
+        throw PayabliGenericError(
+            type: .networkError,
+            reason: "Request timeout (408)",
+            httpStatus: status,
+            rawCode: rawCode
+        )
 
     case 409:
-        throw PayabliGenericError(type: .conflict, reason: "Conflict (409)")
+        throw PayabliGenericError(type: .conflict, reason: "Conflict (409)", httpStatus: status, rawCode: rawCode)
 
     case 410:
-        throw PayabliGenericError(type: .sessionBurned, reason: "Session burned (410)")
+        throw PayabliGenericError(type: .sessionBurned, reason: "Session burned (410)", httpStatus: status, rawCode: rawCode)
 
     case 429:
-        throw PayabliRateLimitError(retryAfter: RetryAfterHeader.value(from: response))
+        throw PayabliRateLimitError(
+            retryAfter: RetryAfterHeader.value(from: response),
+            httpStatus: status,
+            rawCode: rawCode
+        )
 
     // Everything at or above 500, including the 6xx and up a proxy or a library may invent. RFC 9110
     // Section 15: "A client that receives a response with an invalid status code SHOULD process the
@@ -277,7 +296,8 @@ package func mapPayabliHTTPError(
             ?? PayabliServerError()
         throw PayabliPaymentError.server(
             server.carrying(
-                httpStatus: response.statusCode,
+                httpStatus: status,
+                rawCode: rawCode,
                 retryAfter: RetryAfterHeader.value(from: response)
             )
         )
@@ -285,7 +305,91 @@ package func mapPayabliHTTPError(
     default:
         throw PayabliGenericError(
             type: .unknown,
-            reason: "HTTP \(response.statusCode)"
+            reason: "HTTP \(status)",
+            httpStatus: status,
+            rawCode: rawCode
         )
+    }
+}
+
+/// The code the service named in a response's body, read as ``mapPayabliHTTPError(response:override:)`` reads it.
+///
+/// - Parameter response: the answer whose body is read.
+/// - Returns: the body's `code`, else the older envelope's `responseCode` as text, or nil when it names neither.
+package func serviceCode(of response: PayabliResponse) -> String? {
+    (try? JSONDecoder().decode(ErrorCodeBody.self, from: response.body))?.code
+}
+
+/// Whether a failure read from its status refuses the request's idempotency key rather than the payment: a `409` that
+/// does not name the earlier payment at `responseData.referenceId`, or a `422`.
+///
+/// Ask only of an answer that names no ``PaymentAnswerCode``: this reads no code.
+///
+/// - Parameter response: the answer to a money-moving request.
+/// - Returns: true when the answer refuses the key.
+package func refusesTheKey(_ response: PayabliResponse) -> Bool {
+    switch response.statusCode {
+    case 409:
+        return !namesEarlierPayment(response)
+    case 422:
+        return true
+    default:
+        return false
+    }
+}
+
+/// Whether a refused answer names the earlier payment at `responseData.referenceId`.
+///
+/// - Parameter response: the refused answer.
+/// - Returns: true when that field is a string that is not blank.
+private func namesEarlierPayment(_ response: PayabliResponse) -> Bool {
+    let named = (try? JSONDecoder().decode(EarlierPaymentBody.self, from: response.body))?.responseData?.referenceId
+    return named.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+}
+
+/// The one field that names the earlier payment, each level decoded on its own.
+private struct EarlierPaymentBody: Decodable {
+    let responseData: EarlierPaymentReference?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        responseData = try? container.decodeIfPresent(EarlierPaymentReference.self, forKey: .responseData)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case responseData
+    }
+}
+
+/// The `responseData` level of ``EarlierPaymentBody``.
+private struct EarlierPaymentReference: Decodable {
+    let referenceId: String?
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        referenceId = try? container.decodeIfPresent(String.self, forKey: .referenceId)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case referenceId
+    }
+}
+
+/// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer
+/// `responseCode`, quoted or not, as text. Each is read on its own, so one malformed field doesn't lose the other.
+private struct ErrorCodeBody: Decodable {
+    let code: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case responseCode
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let named = (try? container.decodeIfPresent(String.self, forKey: .code)) ?? nil
+        let legacy = (try? container.decodeIfPresent(Int.self, forKey: .responseCode))
+            ?? (try? container.decodeIfPresent(String.self, forKey: .responseCode)).flatMap { Int($0) }
+        code = named ?? legacy.map(String.init)
     }
 }

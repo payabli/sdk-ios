@@ -57,7 +57,7 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
     /// has not accepted terms. Each has a state of its own.
     func testWhatIsNotAFailureDoesNotLandAsOne() {
         XCTAssertEqual(
-            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation, registration: .held(activationId: "dev")),
+            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation(), registration: .held(activationId: "dev")),
             .pendingActivation(activationId: "dev")
         )
         XCTAssertEqual(
@@ -73,7 +73,9 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
             .paymentNotOpened(reason: "x"),
             .activationCodeMalformed,
             .updateFailed(reason: "x", paymentTransId: "TXN", capture: .unknown),
-            .activationFailed(reason: "x")
+            .activationFailed(reason: "x"),
+            .paymentNotTaken(paymentTransId: "TXN"),
+            .merchantCredentialsRefused(paymentTransId: "TXN")
         ] {
             XCTAssertNil(PayabliTTPSessionState.landing(for: error, registration: .held(activationId: "dev")), "\(error)")
         }
@@ -190,14 +192,14 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
             (.notInitialized, .failed(reason: .sdkInternalError)),
             (.invalidState(current: .ready, attempted: "x"), .failed(reason: .sdkInternalError)),
             (.notReady(current: .idle), .failed(reason: .sdkInternalError)),
-            (.devicePendingActivation, .pendingActivation(activationId: "dev")),
+            (.devicePendingActivation(), .pendingActivation(activationId: "dev")),
             (.attestationRevoked(reason: "x"), .failed(reason: .deviceSetupRequired)),
             (.attestationFailed(reason: "x"), .failed(reason: .deviceSetupRequired)),
             (.deviceSetupRequired(reason: "x"), .failed(reason: .deviceSetupRequired)),
             (.deviceSetupRefused(reason: "x"), .failed(reason: .deviceSetupRequired)),
             (.configFailed(reason: "x"), .failed(reason: .configurationRejected)),
             (.entryPointRefused(reason: "x"), .failed(reason: .configurationRejected)),
-            (.cardPresentNotEnabled, .failed(reason: .configurationRejected)),
+            (.cardPresentNotEnabled(), .failed(reason: .configurationRejected)),
             (.readerSetupFailed(reason: "x"), .failed(reason: .serviceUnavailable)),
             (.readerUnavailable(reason: "x"), .failed(reason: .serviceUnavailable)),
             (.readerCredentialsUnusable, .failed(reason: .configurationRejected)),
@@ -338,7 +340,7 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
             .failed(reason: .configurationRejected)
         )
         XCTAssertEqual(
-            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation, registration: .none),
+            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation(), registration: .none),
             .failed(reason: .configurationRejected)
         )
     }
@@ -353,7 +355,7 @@ final class PayabliTTPFailureReasonTests: XCTestCase {
             .failed(reason: .deviceKeyUnavailable)
         )
         XCTAssertEqual(
-            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation, registration: .unreadable),
+            PayabliTTPSessionState.landing(for: PayabliTTPError.devicePendingActivation(), registration: .unreadable),
             .failed(reason: .deviceKeyUnavailable)
         )
     }

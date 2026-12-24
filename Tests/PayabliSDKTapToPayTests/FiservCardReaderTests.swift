@@ -6,7 +6,7 @@ import XCTest
     import ProximityReader
 #endif
 
-@available(iOS 16.7, *)
+@available(iOS 18.0, *)
 final class FiservCardReaderTests: XCTestCase {
     func testProviderId() {
         XCTAssertEqual(FiservCardReader.providerId, "fiserv")
@@ -45,10 +45,16 @@ final class FiservCardReaderTests: XCTestCase {
         /// What `startReading` returns for a response the reader handed back, declined or neither included.
         func testTheReadResultCarriesTheGatewaysOutcomeAndState() throws {
             let cases: [(String, CardReadOutcome, String?)] = [
-                (#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#, .approved, "CAPTURED"),
-                (#"{"gatewayResponse":{"transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
-                (#"{"gatewayResponse":{"transactionState":"WAITING"}}"#, .indeterminate, "WAITING"),
-                (#"{"source":{"brand":"VISA"}}"#, .indeterminate, nil)
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"CAPTURED"}}"#, .approved, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"charge","transactionState":"DECLINED"}}"#, .declined, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"CHARGE","transactionState":"WAITING"}}"#, .indeterminate, "WAITING"),
+                (#"{"gatewayResponse":{"transactionState":"CAPTURED"}}"#, .indeterminate, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"VOID","transactionState":"DECLINED"}}"#, .indeterminate, "DECLINED"),
+                (#"{"source":{"brand":"VISA"}}"#, .indeterminate, nil),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"DECLINED"}}"#, .indeterminate, "DECLINED"),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"CAPTURED"}}"#, .indeterminate, "CAPTURED"),
+                (#"{"gatewayResponse":{"transactionType":"CANCEL","transactionState":"VOIDED"}}"#, .indeterminate, "VOIDED")
             ]
             for (json, outcome, state) in cases {
                 let response = try JSONDecoder().decode(Models.CommerceHubResponse.self, from: Data(json.utf8))
@@ -60,20 +66,17 @@ final class FiservCardReaderTests: XCTestCase {
         }
     #endif
 
-    /// The test bundle cannot run below 16.7, so the refusal is checked on the version itself.
-    func testEligibilityRefusesAnOSBelow16Point7() {
-        let version = { (minor: Int, patch: Int) in
-            OperatingSystemVersion(majorVersion: 16, minorVersion: minor, patchVersion: patch)
+    /// The test bundle cannot run below 18.0, so the refusal is checked on the version itself.
+    func testEligibilityRefusesAnOSBelow18() {
+        let version = { (major: Int, minor: Int) in
+            OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)
         }
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(0, 0)))
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(6, 9)))
-        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(7, 0)))
-        XCTAssertTrue(FiservCardReader.supportsTapToPay(
-            OperatingSystemVersion(majorVersion: 17, minorVersion: 0, patchVersion: 0)
-        ))
-        XCTAssertFalse(FiservCardReader.supportsTapToPay(
-            OperatingSystemVersion(majorVersion: 15, minorVersion: 8, patchVersion: 0)
-        ))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(15, 8)))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(16, 7)))
+        XCTAssertFalse(FiservCardReader.supportsTapToPay(version(17, 6)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(18, 0)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(18, 1)))
+        XCTAssertTrue(FiservCardReader.supportsTapToPay(version(26, 0)))
     }
 
     /// Eligibility is platform/hardware-only and is called before
@@ -403,7 +406,7 @@ final class FiservCardReaderTests: XCTestCase {
             try await reader.presentTerms()
             XCTFail("expected dismissal to surface")
         } catch let error as PayabliTTPError {
-            guard case let .readerUnavailable(reason, _, _) = error else {
+            guard case let .readerUnavailable(reason, _, _, _) = error else {
                 return XCTFail("expected readerUnavailable, got \(error)")
             }
             XCTAssertTrue(
@@ -455,6 +458,29 @@ final class FiservCardReaderTests: XCTestCase {
         reader.setReaderFactory { _ in stub }
         return reader
     }
+
+    /// Each session token request carries a new id, as the uppercase text of a UUID.
+    func testEachPrepareRequestsTheTokenWithANewUUID() async throws {
+        let stub = StubReaderSetup(linked: true)
+        let reader = preparedReader(stub)
+
+        try await reader.prepareReader { _ in }
+        reader.setCredentials(Self.chargeCredentials)
+        try await reader.prepareReader { _ in }
+
+        let ids = stub.tokenRequestIds
+        XCTAssertEqual(ids.count, 2)
+        for id in ids {
+            XCTAssertEqual(UUID(uuidString: id)?.uuidString, id, "not an uppercase UUID: \(id)")
+        }
+        XCTAssertNotEqual(ids.first, ids.last)
+    }
+
+    private static let chargeCredentials = FiservCardReader.Credentials(
+        secretKey: "s", apiKey: "a", environment: .sandbox, currencyCode: "USD",
+        merchantId: "m", appleTtpMerchantId: "t", merchantName: "n",
+        merchantCategoryCode: "5999", terminalId: "t1", terminalProfileId: "p1"
+    )
 
     /// The terms case: the platform refuses to open a session and the merchant is not linked.
     ///
@@ -598,6 +624,7 @@ private final class StubReaderSetup: ReaderSetup {
 
     private(set) var initializeSessionCalls = 0
     private(set) var linkAccountCalls = 0
+    private(set) var tokenRequestIds: [String] = []
 
     /// Raised while the session is being opened, which is when a real reader
     /// reports its configuration progress.
@@ -613,7 +640,8 @@ private final class StubReaderSetup: ReaderSetup {
         self.sessionResult = sessionResult
     }
 
-    func requestSessionToken() async throws {
+    func requestSessionToken(clientRequestId: String) async throws {
+        lock.withLock { tokenRequestIds.append(clientRequestId) }
         try tokenResult.get()
     }
 

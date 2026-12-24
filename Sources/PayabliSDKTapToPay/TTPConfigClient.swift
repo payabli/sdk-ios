@@ -11,21 +11,28 @@ struct TTPConfig: Sendable {
 /// `X-Assertion-Timestamp` headers inline. Bearer auth and HTTP 401 refresh-and-retry come from the
 /// `PayabliTransport` passed at init, which should be `session.transport`.
 final class TTPConfigClient: Sendable {
-    private let transport: any PayabliTransport
+    private let routes: DeviceServiceClient
     private let attestation: DeviceAttestationService
-    private let logger = PayabliLogger(category: .taptopay)
+    private let logger: PayabliLogger
 
+    /// - Parameter transport: what the request is sent over, the session's.
+    /// - Parameter attestation: what signs the request's assertion.
+    /// - Parameter telemetrySession: the session the route's report belongs to; `nil` for the installed one.
+    /// - Parameter logger: where the route call and its outcome are logged.
     init(
         transport: any PayabliTransport,
-        attestation: DeviceAttestationService
+        attestation: DeviceAttestationService,
+        telemetrySession: TelemetrySessionContext? = nil,
+        logger: PayabliLogger = PayabliLogger(category: .taptopay)
     ) {
-        self.transport = transport
+        routes = DeviceServiceClient(transport: transport, telemetrySession: telemetrySession, logger: logger)
         self.attestation = attestation
+        self.logger = logger
     }
 
-    /// Fetches the TTP config for `entry` on a pinned credential. Only a 401 saying the binding is gone drops it, throwing
-    /// `attestationRevoked`; another HTTP 401 throws ``PinnedTokenRefusal``, and an envelope 401 `.tokenExpired`. A 403
-    /// naming the entry point throws `entryPointRefused`; one naming nothing classified is the device owing its code.
+    /// Fetches the TTP config for `entry` on a pinned credential. An envelope naming 401, or any coded envelope at status 401,
+    /// drops the binding presented and throws `attestationRevoked` (3005 to a host); only a bare 401 is ``PinnedTokenRefusal``.
+    /// A 403 naming the entry point throws `entryPointRefused`; one naming nothing classified is the device owing its code.
     ///
     /// - Parameter entry: the entry point whose configuration is fetched.
     /// - Returns: the route's configuration, carrying the reader credentials.
@@ -35,74 +42,78 @@ final class TTPConfigClient: Sendable {
         // Attestation headers are component-specific; bearer is added by the transport.
         let request = PayabliRequest(
             method: .get,
-            path: "/api/v2/device/taptopay/config/\(PercentEncoding.segment(entry))",
+            path: PercentEncoding.path(from: DeviceRoute.config.template, segment: PercentEncoding.segment(entry)),
+            route: DeviceRoute.config.template,
             headers: headers.asDictionary,
-            pinsCredential: true
+            isCredentialPinned: true
         )
 
-        // The headers carry the App Attest assertion, key id and device id.
-        logger.info("[config] → GET \(request.path)")
+        return try await routes.measured(.config) {
+            let response = try await routes.get(.config, request)
 
-        let response = try await transport.perform(request)
-
-        // This body is `ConfigCredentialsPayload`, whose `credentials` block
-        // carries the card reader's secretKey and apiKey. The log gets its shape.
-        logger.info("[config] ← [\(response.statusCode)] bytes=\(response.body.count)")
-
-        try throwRefusalToldByItsText(response, entry: entry, presented: headers)
-        if response.statusCode == 401 {
-            throw PinnedTokenRefusal()
-        }
-
-        try mapPayabliHTTPError(response: response) { code in
-            if code == 403 {
-                return ConfigPendingActivation(presentedDeviceId: headers.deviceId)
-            }
-            return nil
-        }
-
-        // Shared envelope helpers live in `PayabliSDKCore/Networking/ResponseEnvelope.swift`.
-        if let (rawCode, reason) = PayabliEnvelope.declineOutcome(from: response.body) {
-            let code = rawCode ?? 0
-            // Same as the attestation path: the code, not the service's sentence.
-            logger.error("[config] declined (isSuccess=false code=\(code))")
-            // A binding the service no longer holds is dropped here, where which handle the request presented is
-            // known. Any other 401 in the body keeps it.
-            if BindingRefusal.isBindingGone(code: code, reason: reason) {
-                guard dropRefusedBinding(entry: entry, presented: headers) else {
-                    throw PayabliTTPError.attestationRevoked(reason: "\(reason) — the stored binding could not be dropped")
+            try throwRefusalToldByItsText(response, entry: entry, presented: headers)
+            if response.statusCode == 401 {
+                // An envelope naming a code is the route's refusal, read by its status; only a bare 401 is the token.
+                if let (code, reason) = PayabliEnvelope.declineOutcome(from: response.body), code != nil {
+                    throw refusedBinding(reason: reason, httpStatus: 401, entry: entry, presented: headers)
                 }
-                throw PayabliTTPError.attestationRevoked(reason: reason)
+                throw PinnedTokenRefusal()
             }
-            if code == 401 {
-                throw PayabliGenericError(type: .tokenExpired, reason: reason)
-            }
-            if let refused = ColdRouteRefusals.decline(code: code, reason: reason) {
-                throw refused
-            }
-            if code == 403 {
-                throw ConfigPendingActivation(presentedDeviceId: headers.deviceId)
-            }
-            throw PayabliTTPError.configFailed(reason: reason)
-        }
 
-        let decoder = JSONDecoder()
-        guard let envelope = try? decoder.decode(
-            PayabliEnvelope.Success<ConfigCredentialsPayload>.self,
-            from: response.body
-        ),
-            let credentials = envelope.responseData?.credentials
-        else {
-            logger.error("[config] payload decode failed")
-            throw PayabliTTPError.configFailed(reason: "Invalid config envelope")
-        }
+            // A refusal naming no code is left to the status mapping below; one whose code is not its status is classified
+            // by the status.
+            if [400, 404].contains(response.statusCode),
+               let (code, reason) = PayabliEnvelope.declineOutcome(from: response.body), let code
+            {
+                let read = code == response.statusCode ? ColdRouteRefusals.decline(code: code, reason: reason) : nil
+                let refused = read
+                    ?? DeviceRouteRefusal.of(code: response.statusCode, reason: reason, httpStatus: response.statusCode)
+                throw DeviceRefusalStatus.carrying(response.statusCode, on: refused)
+            }
+            try mapPayabliHTTPError(response: response) { code in
+                if code == 403 {
+                    return ConfigPendingActivation(presentedDeviceId: headers.deviceId, httpStatus: code)
+                }
+                return nil
+            }
 
-        return TTPConfig(providerCredentials: credentials)
+            // Shared envelope helpers live in `PayabliSDKCore/Networking/ResponseEnvelope.swift`.
+            if let (rawCode, reason) = PayabliEnvelope.declineOutcome(from: response.body) {
+                let code = rawCode ?? 0
+                // Same as the attestation path: the code, not the service's sentence.
+                logger.error("[config] declined (isSuccess=false code=\(code))")
+                // A 401 in the body is the service holding no live attestation for the binding, whatever its text. It is
+                // dropped here, where which handle the request presented is known, so the next setup attests again.
+                if code == 401 {
+                    throw refusedBinding(reason: reason, httpStatus: response.statusCode, entry: entry, presented: headers)
+                }
+                if let refused = ColdRouteRefusals.decline(code: code, reason: reason) {
+                    throw DeviceRefusalStatus.carrying(response.statusCode, on: refused)
+                }
+                if code == 403 {
+                    throw ConfigPendingActivation(presentedDeviceId: headers.deviceId, httpStatus: response.statusCode)
+                }
+                throw DeviceRouteRefusal.of(code: rawCode, reason: reason, httpStatus: response.statusCode)
+            }
+
+            let decoder = JSONDecoder()
+            guard let envelope = try? decoder.decode(
+                PayabliEnvelope.Success<ConfigCredentialsPayload>.self,
+                from: response.body
+            ),
+                let credentials = envelope.responseData?.credentials
+            else {
+                logger.error("[config] payload decode failed")
+                throw DeviceRouteRefusal.undecodable(httpStatus: response.statusCode)
+            }
+
+            return TTPConfig(providerCredentials: credentials)
+        }
     }
 
     /// Throws the refusals told apart by their text before the status is mapped: an app the paypoint has not registered,
     /// an entry point the request may not use, and a binding the service no longer holds, which is dropped here while
-    /// the handle the request presented is known.
+    /// the handle the request presented is known. Only an envelope whose code is its status is read here.
     ///
     /// - Parameter response: the answer to the config request.
     /// - Parameter entry: the entry point the request was made for.
@@ -112,21 +123,40 @@ final class TTPConfigClient: Sendable {
         entry: String,
         presented headers: AssertionHeaders
     ) throws {
-        guard let (_, reason) = PayabliEnvelope.declineOutcome(from: response.body) else { return }
+        guard let (code, reason) = PayabliEnvelope.declineOutcome(from: response.body), code == response.statusCode else {
+            return
+        }
         if let unregistered = AppRegistrationRefusals.hostError(status: response.statusCode, reason: reason) {
             logger.error("[config] refused: the app is not registered on the paypoint")
             throw unregistered
         }
         if let refused = ColdRouteRefusals.decline(code: response.statusCode, reason: reason) {
             logger.error("[config] refused: the entry point is not available")
-            throw refused
+            throw DeviceRefusalStatus.carrying(response.statusCode, on: refused)
         }
-        guard BindingRefusal.isBindingGone(code: response.statusCode, reason: reason) else { return }
+        // A 401 naming 401 is the service holding no live attestation for this binding, whatever its words.
+        guard code == 401 else { return }
         logger.error("[config] the service holds no live attestation for this binding")
+        throw refusedBinding(reason: reason, httpStatus: response.statusCode, entry: entry, presented: headers)
+    }
+
+    /// Drops the binding a refused request presented and builds the failure that says so.
+    ///
+    /// - Parameter reason: the service's words, kept as the failure's reason.
+    /// - Parameter httpStatus: the status the refusal came with.
+    /// - Parameter entry: the entry point the refused binding names.
+    /// - Parameter headers: the assertion headers the request presented.
+    /// - Returns: `attestationRevoked`, whose reason says when the stored binding could not be dropped.
+    private func refusedBinding(
+        reason: String,
+        httpStatus: Int,
+        entry: String,
+        presented headers: AssertionHeaders
+    ) -> PayabliTTPError {
         guard dropRefusedBinding(entry: entry, presented: headers) else {
-            throw PayabliTTPError.attestationRevoked(reason: "\(reason) — the stored binding could not be dropped")
+            return .attestationRevoked(reason: "\(reason) — the stored binding could not be dropped", httpStatus: httpStatus)
         }
-        throw PayabliTTPError.attestationRevoked(reason: reason)
+        return .attestationRevoked(reason: reason, httpStatus: httpStatus)
     }
 
     private func assertionHeaders(entry: String) async throws -> AssertionHeaders {
@@ -160,4 +190,5 @@ final class TTPConfigClient: Sendable {
 
 struct ConfigPendingActivation: Error {
     let presentedDeviceId: String
+    let httpStatus: Int
 }

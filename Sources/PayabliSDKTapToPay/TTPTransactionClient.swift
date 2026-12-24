@@ -9,10 +9,22 @@ import PayabliSDKCore
 ///
 package final class TTPTransactionClient: Sendable {
     private let transport: any PayabliTransport
-    private let logger = PayabliLogger(category: .taptopay)
+    private let retryPolicy: RetryPolicy
+    private let logger: PayabliLogger
+    private static let initiateRoute = "/api/v2/MoneyIn/initiate"
+    private static let updateRoute = "/api/v2/MoneyIn/update/{transId}"
 
-    package init(transport: any PayabliTransport) {
+    /// - Parameter transport: the session's authenticated transport.
+    /// - Parameter retryPolicy: the policy every close runs under.
+    /// - Parameter logger: where each request is logged.
+    package init(
+        transport: any PayabliTransport,
+        retryPolicy: RetryPolicy = .default,
+        logger: PayabliLogger = PayabliLogger(category: .taptopay)
+    ) {
         self.transport = transport
+        self.retryPolicy = retryPolicy
+        self.logger = logger
     }
 
     /// `POST /api/v2/MoneyIn/initiate`, returning the authoritative `paymentTransId`.
@@ -49,29 +61,32 @@ package final class TTPTransactionClient: Sendable {
         // Bearer header is injected by the transport (AuthenticatedTransport).
         let request = try PayabliRequest.json(
             method: .post,
-            path: "/api/v2/MoneyIn/initiate",
+            path: Self.initiateRoute,
+            route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
-            jsonBody: body
+            jsonBody: body,
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
 
         // `customerData` is the caller's whole customer record, so the body is
         // reported by size rather than by content. This route carries no assertion
         // headers; the transport's bearer is what authenticates it.
-        logger.info("[initiate] → POST \(request.path) bytes=\(request.body?.count ?? 0)")
+        logger.info("[initiate] → POST \(safe: Self.initiateRoute) bytes=\(request.body?.count ?? 0)")
 
         let envelope: PayabliV2Envelope<InitiateData>
+        let status: Int
         do {
             let response = try await transport.perform(request)
-            if response.statusCode == 409, !Self.isJSONObject(response.body) {
-                throw ChargeKeyRefusal()
+            status = response.statusCode
+            if let failure = Self.codeDecided(response) {
+                throw failure
             }
-            if response.statusCode == 404 {
-                throw PayabliTTPError.cardPresentNotEnabled
+            do {
+                try Self.refuse(response)
+            } catch where refusesTheKey(response) {
+                throw ChargeKeyRefusal(answer: error)
             }
-            if let refusal = CustomerDataRefusal(response: response) {
-                throw refusal
-            }
-            try mapPayabliHTTPError(response: response)
             envelope = try decodePayabliV2Envelope(InitiateData.self, from: response)
         } catch {
             logger.error("[initiate] transport/decode error: \(ErrorSummary.of(error))")
@@ -80,16 +95,22 @@ package final class TTPTransactionClient: Sendable {
 
         logger
             .info(
-                "[initiate] ← isApproved=\(envelope.isApproved) code=\(envelope.code) paymentTransId=\(envelope.data?.paymentTransId ?? "<nil>")"
+                "[initiate] ← isApproved=\(envelope.isApproved) code=\(identifier: envelope.code) " +
+                    "paymentTransId=\(transactionId: envelope.data?.paymentTransId)"
             )
 
         guard envelope.isApproved else {
-            throw PayabliTTPError.paymentNotOpened(reason: envelope.reason ?? envelope.code)
+            throw PayabliTTPError.paymentNotOpened(
+                reason: envelope.reason ?? envelope.code,
+                httpStatus: status,
+                rawCode: envelope.code
+            )
         }
         // A blank or dot-segment identifier counts as none: the close could not address it, and the card would
         // already be taken.
         guard let data = envelope.data, Self.isAddressable(data.paymentTransId) else {
-            throw TapToPayError(type: .decodingError, reason: "The opening was approved with no payment", detail: nil)
+            let reason = "The opening was approved with no payment"
+            throw TapToPayError(type: .decodingError, reason: reason, detail: nil, httpStatus: status, rawCode: envelope.code)
         }
         return data.paymentTransId
     }
@@ -98,14 +119,68 @@ package final class TTPTransactionClient: Sendable {
     /// and would name a route instead.
     ///
     /// - Parameter paymentTransId: the payment an approved opening named.
-    /// - Returns: `false` when it is blank, `.` or `..` once trimmed.
-    private static func isAddressable(_ paymentTransId: String) -> Bool {
-        let trimmed = paymentTransId.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// - Returns: `false` when it is blank, `.` or `..` once ``blank`` is trimmed.
+    static func isAddressable(_ paymentTransId: String) -> Bool {
+        let trimmed = paymentTransId.trimmingCharacters(in: blank)
         return !trimmed.isEmpty && trimmed != "." && trimmed != ".."
     }
 
-    private static func isJSONObject(_ body: Data) -> Bool {
-        (try? JSONSerialization.jsonObject(with: body)) is [String: Any]
+    /// Unicode's spaces, separators and the information separators U+001C to U+001F, without U+0085 or U+200B.
+    private static let blank = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "\u{1C}\u{1D}\u{1E}\u{1F}"))
+        .subtracting(CharacterSet(charactersIn: "\u{85}\u{200B}"))
+
+    /// Throws the failure a refused opening's status maps to.
+    ///
+    /// - Parameter response: the opening's answer, which ``codeDecided(_:)`` did not decide.
+    /// - Throws: the answer's failure; nothing for a successful answer.
+    private static func refuse(_ response: PayabliResponse) throws {
+        if response.statusCode == 404 {
+            throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
+        }
+        if let refusal = CustomerDataRefusal(response: response) {
+            throw refusal
+        }
+        try mapPayabliHTTPError(response: response)
+    }
+
+    /// The words a refusal's body gives, when it gives any.
+    ///
+    /// - Parameter response: the refused answer.
+    /// - Returns: the body's `reason`, or nil when it names none or cannot be read.
+    private static func reason(of response: PayabliResponse) -> String? {
+        (try? JSONDecoder().decode(PayabliV2Envelope<InitiateData>.self, from: response.body))?.reason
+    }
+
+    /// The failure an answer's code decides before its status is read.
+    ///
+    /// - Parameter response: the opening's answer.
+    /// - Returns: `paymentNotOpened` for a payer refusal and `openingOutcomeUnknown` for an open-outcome code, each at
+    ///   any status; otherwise nil.
+    private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
+        switch PaymentAnswerCode(response) {
+        case let .payerRefused(code):
+            return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
+        case let .outcomeOpen(code, type):
+            return .openingOutcomeUnknown(
+                type: type,
+                paymentTransId: namedPayment(of: response),
+                httpStatus: response.statusCode,
+                rawCode: code
+            )
+        case nil:
+            return nil
+        }
+    }
+
+    /// The payment a refused answer names, when it names one.
+    ///
+    /// - Parameter response: the refused answer.
+    /// - Returns: the body's `data.paymentTransId`, or nil when it names none, names one ``isAddressable(_:)`` refuses,
+    ///   or cannot be read. Only that field is decoded, so an answer whose other fields cannot be read still names it.
+    private static func namedPayment(of response: PayabliResponse) -> String? {
+        let named = (try? JSONDecoder().decode(NamedPayment.self, from: response.body))?.data?.paymentTransId
+        return named.flatMap { isAddressable($0) ? $0 : nil }
     }
 
     private static func makeWirePaymentDetails(
@@ -114,7 +189,7 @@ package final class TTPTransactionClient: Sendable {
         InitiatePaymentDetails(
             totalAmount: details.amount,
             serviceFee: details.serviceFee,
-            currency: details.currency,
+            currency: details.currency.asSent.code,
             paymentDescription: details.paymentDescription
         )
     }
@@ -147,28 +222,83 @@ package final class TTPTransactionClient: Sendable {
         )
     }
 
-    /// Encodes a typed update payload for `PATCH /MoneyIn/update/{id}`.
+    /// Closes the transaction with what the reader's processor answered, under the `fiservResponse` key.
     ///
-    /// Atomic providers forward their full response; payload-only providers are wrapped into the same
-    /// shape.
-    ///
-    /// - Parameter payload: what the reader did, as the success or failure to encode.
-    /// - Returns: the wire body for the update: the response under the `fiservResponse` key on a success, an `error` object on a failure.
-    static func updateBody(for payload: TTPUpdatePayload) -> Data {
-        let encoder = JSONEncoder()
-        switch payload {
-        case let .success(result):
-            let body = UpdateSuccessBody(providerResponse: providerResponse(from: result))
-            return (try? encoder.encode(body)) ?? Data()
+    /// - Parameter paymentTransId: the transaction to close, minted at initiate.
+    /// - Parameter result: what the reader read.
+    /// - Throws: the last attempt's mapped error; `permissionDenied` at once for a caller that may not act on it.
+    func update(paymentTransId: String, result: CardReadResult) async throws {
+        let body = UpdateSuccessBody(providerResponse: Self.providerResponse(from: result))
+        try await send(paymentTransId: paymentTransId, body: (try? JSONEncoder().encode(body)) ?? Data())
+    }
 
-        case let .nfcFailure(description):
-            let body = UpdateErrorBody(error: .init(
-                title: "NFC Tap Failed",
-                description: description,
-                failureReason: "nfc_read"
-            ))
-            return (try? encoder.encode(body)) ?? Data()
+    /// Closes the transaction after a tap that never completed, so an opened transaction is not left standing.
+    ///
+    /// - Parameter paymentTransId: the transaction to close, minted at initiate.
+    /// - Parameter description: why the read failed, sent as a record only.
+    /// - Throws: the last attempt's mapped error; `permissionDenied` at once for a caller that may not act on it.
+    func updateAfterFailedRead(paymentTransId: String, description: String) async throws {
+        let body = UpdateErrorBody(error: .init(
+            title: "NFC Tap Failed",
+            description: description,
+            failureReason: "nfc_read"
+        ))
+        try await send(paymentTransId: paymentTransId, body: (try? JSONEncoder().encode(body)) ?? Data())
+    }
+
+    /// Closes a transaction outside its charge, with a body that claims no outcome.
+    ///
+    /// - Parameter paymentTransId: the transaction to close.
+    /// - Throws: the last attempt's mapped error; `permissionDenied` at once for a caller that may not act on it.
+    func close(paymentTransId: String) async throws {
+        try await send(paymentTransId: paymentTransId, body: Data("{}".utf8))
+    }
+
+    /// The closes' shared `PATCH /api/v2/MoneyIn/update/{paymentTransId}`, retried. Any 2xx is success and the
+    /// response is not decoded.
+    ///
+    /// - Parameter paymentTransId: the transaction the close is sent for.
+    /// - Parameter body: the encoded close.
+    /// - Throws: the last attempt's mapped error; `permissionDenied` at once, unretried, for a caller the route says
+    ///   may not act on the payment.
+    private func send(paymentTransId: String, body: Data) async throws {
+        let logger = self.logger
+        let path = PercentEncoding.path(from: Self.updateRoute, segment: PercentEncoding.segment(paymentTransId))
+        let transport = self.transport
+
+        try await Retry.run(policy: retryPolicy, logger: logger) { attempt in
+            let request = PayabliRequest(
+                method: .patch,
+                path: path,
+                route: Self.updateRoute,
+                headers: ["Content-Type": "application/json"],
+                body: body
+            )
+            // The success body carries the provider's whole response, and with
+            // it `paymentTokens.tokenData` and the card's expiry. Size only.
+            logger.info("[update/\(attempt)] → PATCH \(safe: Self.updateRoute) bytes=\(body.count)")
+            let response = try await transport.perform(request)
+            logger.info("[update/\(attempt)] ← [\(response.statusCode)] bytes=\(response.body.count)")
+            if let refusal = Self.notPermitted(response) {
+                throw refusal
+            }
+            try mapPayabliHTTPError(response: response)
         }
+    }
+
+    /// The refusal of a caller that may not act on the payment's paypoint, which the update route answers 400 with
+    /// code `E9001`.
+    ///
+    /// - Parameter response: the update's answer.
+    /// - Returns: `permissionDenied` carrying the status and code, or nil for any other answer.
+    static func notPermitted(_ response: PayabliResponse) -> PayabliGenericError? {
+        guard response.statusCode == 400, serviceCode(of: response) == "E9001" else { return nil }
+        return PayabliGenericError(
+            type: .permissionDenied,
+            reason: PayabliErrorType.permissionDenied.message,
+            httpStatus: response.statusCode,
+            rawCode: "E9001"
+        )
     }
 
     /// Prefer the provider's own response JSON when it's available (atomic
@@ -190,19 +320,30 @@ package final class TTPTransactionClient: Sendable {
     }
 }
 
-/// A 409 whose body is not a JSON object, which only the check refusing a key it has already seen sends. Any other 409,
-/// such as a refused duplicate sale, carries a JSON body.
+/// An answer read as refusing the idempotency key an opening carried. It reads as that answer wherever it is not
+/// translated for a host.
 struct ChargeKeyRefusal: PayabliError {
+    /// What the answer is when the key was new.
+    let answer: any Error
+
     var type: PayabliErrorType {
-        .conflict
+        (answer as? any PayabliError)?.type ?? .conflict
+    }
+
+    var httpStatus: Int? {
+        (answer as? any PayabliError)?.httpStatus
     }
 
     var reason: String {
-        PayabliErrorType.conflict.message
+        (answer as? any PayabliError)?.reason ?? type.message
     }
 
     var detail: String? {
-        nil
+        (answer as? any PayabliError)?.detail
+    }
+
+    var rawCode: String? {
+        (answer as? any PayabliError)?.rawCode
     }
 }
 
@@ -220,9 +361,9 @@ struct CustomerDataRefusal: PayabliError {
         guard response.statusCode == 400,
               let validation = try? JSONDecoder().decode(PayabliValidationError.self, from: response.body),
               validation.rawCode == "E7020",
-              let entries = validation.errors?["customerData"]
+              let entries = validation.errors["customerData"]
         else { return nil }
-        self.validation = validation
+        self.validation = validation.carrying(httpStatus: response.statusCode, rawCode: validation.rawCode)
         requiredFields = entries.lazy.compactMap { Self.fieldsNamed(in: $0.message) }.first ?? []
     }
 
@@ -236,6 +377,14 @@ struct CustomerDataRefusal: PayabliError {
 
     var detail: String? {
         validation.detail
+    }
+
+    var httpStatus: Int? {
+        validation.httpStatus
+    }
+
+    var rawCode: String? {
+        validation.rawCode
     }
 
     var errorDescription: String? {
@@ -275,4 +424,12 @@ struct CustomerDataRefusal: PayabliError {
             .filter { !$0.isEmpty }
             .map { propertyForKey[$0.lowercased()] ?? $0 }
     }
+}
+
+private struct NamedPayment: Decodable {
+    struct Payload: Decodable {
+        let paymentTransId: String?
+    }
+
+    let data: Payload?
 }

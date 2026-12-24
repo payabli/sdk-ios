@@ -77,8 +77,8 @@ extension PayabliTTPSessionState {
             return .failed(reason: .sdkInternalError)
 
         case .nfcFailed, .paymentNotOpened, .updateFailed, .activationFailed, .activationCodeMalformed,
-             .cardDeclined, .outcomeUnknown,
-             .paymentNotTaken:
+             .cardDeclined, .outcomeUnknown, .openingOutcomeUnknown,
+             .paymentNotTaken, .merchantCredentialsRefused:
             // A tap or an activation failed and the session did not. Nothing
             // about the session changed.
             return nil
@@ -95,7 +95,7 @@ extension PayabliTTPSessionState {
             return .failed(reason: .sdkInternalError)
         }
         switch payabliError.type {
-        case .permissionDenied:
+        case .permissionDenied, .devicePendingActivation:
             // The remedy offered is an activation code. A refusal that code does
             // not repair needs a classification this map is not given.
             return pendingActivation(registration)

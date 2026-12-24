@@ -24,8 +24,8 @@
         struct Values: Decodable {
             var cardholderName: String?
             var cardNumber: String?
-            var cardCvv: String?
-            var cardZip: String?
+            var cardSecurityCode: String?
+            var cardPostalCode: String?
             var cardExpiration: String?
             var firstName: String?
             var lastName: String?
@@ -66,8 +66,8 @@
             let mapping: [(PayInPrefillField, String?)] = [
                 (.cardholderName, identity.holderName),
                 (.cardNumber, values.cardNumber),
-                (.cardCvv, values.cardCvv),
-                (.cardZip, values.cardZip),
+                (.cardSecurityCode, values.cardSecurityCode),
+                (.cardPostalCode, values.cardPostalCode),
                 (.firstName, identity.firstName),
                 (.lastName, identity.lastName),
                 (.billingEmail, identity.billingEmail),
@@ -88,14 +88,8 @@
             }
         }
 
-        /// Feeds `value` into `textField` through the SDK's own input path.
-        ///
-        /// A protected field ignores direct `.text` assignment, so the value goes in
-        /// through the delegate, as a paste over the whole field.
-        ///
-        /// The delegate's answer has to be honoured: a protected field applies the
-        /// change itself and says `false`, an unprotected one says `true` and leaves
-        /// the applying to the caller.
+        /// Pastes `value` over the whole field through its delegate, because assigning `.text` tells the form nothing.
+        /// The delegate answers `false` when it has applied the change itself.
         private static func inject(_ value: String, into textField: UITextField) {
             let current = (textField.text ?? "") as NSString
             let fullRange = NSRange(location: 0, length: current.length)

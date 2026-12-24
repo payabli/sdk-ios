@@ -20,6 +20,13 @@ final class TelemetryCatalogTests: XCTestCase {
         }
     }
 
+    func testTheRetiredEventsAreNotInTheCatalog() {
+        for retired in ["ttp.attestation.quotaExhausted", "sdk.initialize.started"] {
+            XCTAssertNil(TelemetryCatalog.events[retired], retired)
+            XCTAssertNil(TelemetryCatalog.scrub(retired, [:]), "\(retired) is dropped whole")
+        }
+    }
+
     func testNoEventDeclaresMoreKeysThanOneEventMayCarry() {
         for (name, keys) in TelemetryCatalog.events {
             XCTAssertLessThanOrEqual(keys.count, TelemetryCatalog.maxProperties, name)
@@ -49,6 +56,13 @@ final class TelemetryCatalogTests: XCTestCase {
         XCTAssertEqual(
             TelemetryCatalog.scrub(TelemetryEventName.sdkTelemetryOverflow, ["dropped": "37"]),
             ["dropped": "37"]
+        )
+    }
+
+    func testASubmittedFormKeepsItsStepAndNothingElse() {
+        XCTAssertEqual(
+            TelemetryCatalog.scrub("form.submitted", ["step": "capture", "field": "card_number"]),
+            ["step": "capture"]
         )
     }
 }

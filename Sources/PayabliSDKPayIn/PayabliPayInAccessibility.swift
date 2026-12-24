@@ -22,13 +22,8 @@ enum PayabliPayInAccessibility {
     /// What the checkmark is called, since a glyph carries no name of its own.
     static let keyboardDoneLabel = "Done"
 
-    static func textFieldValue(
-        text: String,
-        isSecure: Bool
-    ) -> String {
-        let value = text.trimmed
-        guard !value.isEmpty else { return "Empty" }
-        return isSecure ? "Entered" : value
+    static func textFieldValue(text: String) -> String {
+        text.trimmed.nilIfEmpty ?? "Empty"
     }
 
     static func expirationValue(
