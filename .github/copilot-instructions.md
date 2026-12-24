@@ -59,9 +59,10 @@ These are settled decisions. A finding that amounts to reversing one is not a fi
 - **Card numbers, security codes and account numbers are held in `SensitiveDigits`**, a buffer the SDK
   overwrites after use, because a `String` can't be overwritten. A new long-lived `String` copy of one is a
   defect. The app's own `String` is outside the SDK's control.
-- **Nothing logs a PAN, token, CVV, expiry, cardholder name or account number**, at any level. Logging goes
-  through `PayabliLogger`, whose messages accept numbers, flags, `PayabliLoggable` values, and strings only
-  through the `safe:` and `identifier:` labels.
+- **Nothing logs a PAN, token, CVV, expiry, cardholder name or account number**, at any level, in the SDK or
+  the sample app. The SDK's sources log through `PayabliLogger`, whose messages accept numbers, flags,
+  `PayabliLoggable` values, and strings only through the `safe:`, `identifier:` and `transactionId:` labels.
+  The sample app can't reach that logger and uses the platform's `Logger`.
 - **Comments state what is hard to change safely** — a security boundary, a wire contract, a concurrency
   rule, a platform quirk that fails without naming its cause — and the line that says what a declaration is.
   Most code carries none, deliberately. A request for more prose is usually a request for something that
