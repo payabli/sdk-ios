@@ -147,7 +147,7 @@ final class PayabliPayInFormCallbackTests: XCTestCase {
 
     func testATransactionResultRoutesAsAPayment() {
         let result = PayabliPayInResult(
-            apiResponse: PayabliPayInAPIResponse(code: "A0000", reason: "Approved")
+            apiResponse: PayabliV2Envelope(code: "A0000", reason: "Approved")
         )
 
         let outcome = PayabliPayInFormSuccess(result)

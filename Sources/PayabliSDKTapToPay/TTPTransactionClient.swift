@@ -65,8 +65,8 @@ package final class TTPTransactionClient: Sendable {
             route: Self.initiateRoute,
             headers: [payabliIdempotencyKeyHeader: idempotencyKey],
             jsonBody: body,
-            isCallerRefusal: isPayerRefusalAnswered401,
-            isOpenOutcome: isOpenOutcomeAnswered401
+            isCallerRefusal: PaymentAnswerCode.isPayerRefusalAnswered401,
+            isOpenOutcome: PaymentAnswerCode.isOpenOutcomeAnswered401
         )
 
         // `customerData` is the caller's whole customer record, so the body is
@@ -79,6 +79,9 @@ package final class TTPTransactionClient: Sendable {
         do {
             let response = try await transport.perform(request)
             status = response.statusCode
+            if let failure = Self.codeDecided(response) {
+                throw failure
+            }
             do {
                 try Self.refuse(response)
             } catch where refusesTheKey(response) {
@@ -127,14 +130,11 @@ package final class TTPTransactionClient: Sendable {
         .union(CharacterSet(charactersIn: "\u{1C}\u{1D}\u{1E}\u{1F}"))
         .subtracting(CharacterSet(charactersIn: "\u{85}\u{200B}"))
 
-    /// Throws the failure a refused opening's answer is, read from its code before its status.
+    /// Throws the failure a refused opening's status maps to.
     ///
-    /// - Parameter response: the opening's answer.
+    /// - Parameter response: the opening's answer, which ``codeDecided(_:)`` did not decide.
     /// - Throws: the answer's failure; nothing for a successful answer.
     private static func refuse(_ response: PayabliResponse) throws {
-        if let failure = codeDecided(response) {
-            throw failure
-        }
         if response.statusCode == 404 {
             throw PayabliTTPError.cardPresentNotEnabled(httpStatus: response.statusCode, rawCode: serviceCode(of: response))
         }
@@ -158,18 +158,19 @@ package final class TTPTransactionClient: Sendable {
     /// - Returns: `paymentNotOpened` for a payer refusal and `openingOutcomeUnknown` for an open-outcome code, each at
     ///   any status; otherwise nil.
     private static func codeDecided(_ response: PayabliResponse) -> PayabliTTPError? {
-        if let code = payerRefusalCode(of: response) {
+        switch PaymentAnswerCode(response) {
+        case let .payerRefused(code):
             return .paymentNotOpened(reason: reason(of: response) ?? code, httpStatus: response.statusCode, rawCode: code)
-        }
-        if let code = serviceCode(of: response), let type = openOutcomeType(code: code) {
+        case let .outcomeOpen(code, type):
             return .openingOutcomeUnknown(
                 type: type,
                 paymentTransId: namedPayment(of: response),
                 httpStatus: response.statusCode,
                 rawCode: code
             )
+        case nil:
+            return nil
         }
-        return nil
     }
 
     /// The payment a refused answer names, when it names one.

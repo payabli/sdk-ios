@@ -64,6 +64,96 @@ final class PayInErrorStatusTests: XCTestCase {
         }
     }
 
+    func testAnApprovedBodyAt400IsAValidationError() async {
+        let (error, retryKeys) = await Self.answered(400, with: Self.approvedBody)
+
+        XCTAssertEqual(error.type, .validation)
+        XCTAssertEqual(error.httpStatus, 400)
+        XCTAssertEqual(error.rawCode, "A0000")
+        XCTAssertEqual(retryKeys, ["k1", "k2"], "a validation error is an answer, so its key is released")
+    }
+
+    func testAnApprovedBodyAt422LeavesTheOutcomeUnknownAndHoldsTheKey() async throws {
+        let (error, retryKeys) = await Self.answered(422, with: Self.approvedBody)
+
+        let unsettled = try XCTUnwrap(error as? PayabliPayInError.Unsettled, "got \(error)")
+        XCTAssertEqual(unsettled.type, .unknown)
+        XCTAssertEqual(unsettled.httpStatus, 422)
+        XCTAssertEqual(unsettled.paymentTransId, "trans-1")
+        XCTAssertEqual(retryKeys, ["k1", "k1"])
+    }
+
+    func testAnApprovedBodyAt500LeavesTheOutcomeUnknownAndHoldsTheKey() async throws {
+        let (error, retryKeys) = await Self.answered(500, with: Self.approvedBody)
+
+        let unsettled = try XCTUnwrap(error as? PayabliPayInError.Unsettled, "got \(error)")
+        XCTAssertEqual(unsettled.type, .serverError)
+        XCTAssertEqual(unsettled.httpStatus, 500)
+        XCTAssertEqual(unsettled.paymentTransId, "trans-1")
+        XCTAssertEqual(retryKeys, ["k1", "k1"])
+    }
+
+    func testAnApprovalIsReadWhateverTypeItsTokenFieldHas() async throws {
+        for token in ["42", "null", #""text""#, #"{"id":1}"#] {
+            let body = #"{"code":"A0000","reason":"Approved","explanation":"Paid","action":"None","#
+                + #""data":{"paymentTransId":"trans-1"},"token":\#(token)}"#
+            let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 200, responseBody: body))
+
+            let result = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-token")
+
+            XCTAssertEqual(result.code, "A0000", token)
+            XCTAssertEqual(result.reason, "Approved", token)
+            XCTAssertEqual(result.explanation, "Paid", token)
+            XCTAssertEqual(result.action, "None", token)
+            XCTAssertEqual(result.transaction?.paymentTransId, "trans-1", token)
+        }
+    }
+
+    func testA2xxWhoseCodeIsNeitherAnApprovalNorDecidedIsAnError() async throws {
+        for code in ["E7018", "E4001", "a0000", ""] {
+            let body = #"{"code":"\#(code)","reason":"Refused","explanation":"Why","action":"Fix it","data":{"paymentTransId":"trans-1"}}"#
+            let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(statusCode: 200, responseBody: body))
+
+            let error = await failure {
+                _ = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-neither")
+            }
+
+            let open = try XCTUnwrap(error as? PayInOpenOutcome, "\(code): got \(error)")
+            let service = try XCTUnwrap(open.cause as? PayabliPayInError.ServiceError, "\(code): got \(open.cause)")
+            XCTAssertEqual(service.failure.code, code)
+            XCTAssertEqual(service.failure.reason, "Refused", code)
+            XCTAssertEqual(service.failure.explanation, "Why", code)
+            XCTAssertEqual(service.failure.action, "Fix it", code)
+            XCTAssertEqual(service.httpStatus, 200, code)
+        }
+    }
+
+    private static let approvedBody = #"{"code":"A0000","reason":"Approved","data":{"paymentTransId":"trans-1"}}"#
+
+    /// What a capture answered `status` with `body` fails with, and the keys it and a declared retry sent.
+    private static func answered(_ status: Int, with body: String) async -> (any PayabliError, [String]) {
+        let transport = RecordingIdempotencyTransport(body: Data(body.utf8), status: status)
+        let flow = PayabliPayIn(entryPoint: "entry", environment: .sandbox, transport: transport)
+        var minted = 0
+        flow.newIdempotencyKey = {
+            minted += 1
+            return "k\(minted)"
+        }
+        func payment(_ attempt: PayabliAttempt) -> PayabliPayInRequest {
+            PayabliPayInRequest(
+                paymentMethod: .stored(PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: "stored-1")),
+                options: PayabliPayInRequestConfiguration(
+                    paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
+                    paymentReference: "p1",
+                    attempt: attempt
+                )
+            )
+        }
+        let first = await PayInFixture.failure(from: { _ = try await flow.capture(payment(.newPayment)) })
+        _ = try? await flow.capture(payment(.retry))
+        return (first as? any PayabliError ?? PayabliGenericError(type: .sdkInternalError, reason: "\(first)"), transport.sentKeys)
+    }
+
     func testAnOlderEnvelopesDeclineAt402CarriesItsResponseCode() async throws {
         let client = PayInPaymentFlowClient(transport: MockPaymentCaptureTransport(
             statusCode: 402,
@@ -221,6 +311,15 @@ final class PayInErrorStatusTests: XCTestCase {
 
             XCTAssertEqual(PayabliPayInError.ServiceError(failure: failure).type, answer.type, answer.code)
         }
+    }
+
+    func testAServiceErrorBuiltFromACodeIsADeclineOnlyForADCode() {
+        for code in ["E9005", "E9051"] {
+            let failure = PayabliPayInFailure(code: code, httpStatusCode: 400)
+            XCTAssertEqual(PayabliPayInError.ServiceError(failure: failure).type, .validation, code)
+        }
+        let decline = PayabliPayInFailure(code: "D0200", httpStatusCode: 400)
+        XCTAssertEqual(PayabliPayInError.ServiceError(failure: decline).type, .paymentDeclined)
     }
 
     func testACaptureAnswerThatCannotBeReadIsUndecodableAtItsStatus() async throws {

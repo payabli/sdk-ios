@@ -2,8 +2,8 @@
 @testable import PayabliSDKPayIn
 import XCTest
 
-/// A refused payer is a decline on every money route, decided by the code; a payment or an
-/// authorization answered 401 with it is the caller's refusal.
+/// A refused payer is a decline on every money route, decided by the code whatever the status; a 401 carrying it is
+/// the caller's refusal.
 @MainActor
 final class PayInPayerRefusalTests: XCTestCase {
     override func setUp() {
@@ -132,28 +132,70 @@ final class PayInPayerRefusalTests: XCTestCase {
         }
     }
 
-    func testOnlyAPaymentOrAnAuthorizationNamesA401PayerRefusalAsTheCallers() async throws {
+    func testEveryMoneyRouteNamesA401PayerRefusalAsTheCallers() async throws {
         let transport = MockPaymentCaptureTransport(statusCode: 200, responseBody: Self.approved)
         let client = PayInPaymentFlowClient(transport: transport)
-        _ = try await client.capture(entryPoint: "entry", request: Self.request, idempotencyKey: "k-1")
-        _ = try await client.authorize(entryPoint: "entry", request: Self.request, idempotencyKey: "k-2")
-        _ = try await client.void(transId: "101-abc", idempotencyKey: "k-3")
+        for (_, send) in Self.moneyRoutes {
+            _ = try await send(client)
+        }
         let requests = await transport.requests
-        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(requests.count, 4)
 
-        for request in requests.prefix(2) {
-            XCTAssertTrue(request.isCallerRefusal(Self.response(401, Self.block("E9005"))), request.path)
-            XCTAssertTrue(request.isCallerRefusal(Self.response(401, Self.block("E9051"))), request.path)
+        for request in requests {
+            for code in ["D0200", "E9005", "E9051"] {
+                XCTAssertTrue(request.isCallerRefusal(Self.response(401, Self.block(code))), "\(request.path) \(code)")
+                XCTAssertFalse(request.isCallerRefusal(Self.response(400, Self.block(code))), "\(request.path) \(code)")
+            }
             XCTAssertFalse(request.isCallerRefusal(Self.response(401, Self.block("E1001"))), request.path)
             XCTAssertFalse(request.isCallerRefusal(Self.response(401, "")), request.path)
-            XCTAssertFalse(request.isCallerRefusal(Self.response(400, Self.block("E9005"))), request.path)
         }
-        XCTAssertFalse(requests[2].isCallerRefusal(Self.response(401, Self.block("E9005"))), "void")
+    }
+
+    // MARK: - Answered at any status
+
+    func testAPayerRefusalIsTheDeclineAtEveryStatusOnEveryRouteAndIsSentOnce() async throws {
+        for (route, send) in Self.moneyRoutes {
+            for code in ["D0200", "E9005", "E9051"] {
+                for status in [200, 400, 401, 402, 409, 422, 500] {
+                    let http = AnsweringTransport(statusCode: status, body: Self.block(code))
+                    let tokens = CountingTokens()
+                    let client = try Self.client(over: http, tokens: tokens)
+
+                    let error = await failure { _ = try await send(client) }
+
+                    let label = "\(route) \(code) at \(status)"
+                    let refused = error as? PayabliPayInError.Refused
+                    XCTAssertNotNil(refused, "\(label): got \(error)")
+                    XCTAssertEqual(refused?.type, .paymentDeclined, label)
+                    XCTAssertEqual(refused?.httpStatus, status, label)
+                    XCTAssertEqual(refused?.rawCode, code, label)
+                    XCTAssertEqual(refused?.failure.reason, "Blocked", label)
+                    let sends = await http.count
+                    XCTAssertEqual(sends, 1, "\(label): no replay")
+                    let issued = await tokens.issued
+                    XCTAssertEqual(issued, 0, "\(label): no refresh")
+                }
+            }
+        }
     }
 
     // MARK: - Fixtures
 
     private static let request = PayInFixture.request(cardOnly: true)
+
+    private typealias Send = (PayInPaymentFlowClient) async throws -> PayabliPayInResult
+
+    private static let moneyRoutes: [(String, Send)] = [
+        ("capture", { try await $0.capture(entryPoint: "entry", request: request, idempotencyKey: "k-1") }),
+        ("authorize", { try await $0.authorize(entryPoint: "entry", request: request, idempotencyKey: "k-2") }),
+        ("capture of an authorization", {
+            try await $0.captureAuthorized(
+                PayabliPayInAuthorizedRequest(transId: "101-abc", paymentDetails: PayabliPayInPaymentDetails(totalAmount: 10)),
+                idempotencyKey: "k-3"
+            )
+        }),
+        ("void", { try await $0.void(transId: "101-abc", idempotencyKey: "k-4") })
+    ]
 
     private static func payment(_ attempt: PayabliAttempt) -> PayabliPayInRequest {
         PayabliPayInRequest(

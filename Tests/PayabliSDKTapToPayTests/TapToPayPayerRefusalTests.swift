@@ -21,8 +21,8 @@ final class TapToPayPayerRefusalTests: XCTestCase {
     }
 
     func testAnOpeningWithThePayerRefusedIsNotOpenedAtItsStatusAndCode() async throws {
-        for status in [400, 401] {
-            for code in ["E9005", "E9051"] {
+        for status in [200, 400, 401, 402, 409, 422, 500] {
+            for code in ["D0200", "E9005", "E9051"] {
                 let (ttp, provider, tokens) = try await makeReadyTTP()
                 let issued = tokens.value
                 wire.reset(initiate: [(status, Self.block(code)), (200, Self.opened)])
@@ -46,26 +46,30 @@ final class TapToPayPayerRefusalTests: XCTestCase {
     }
 
     func testAPayerRefusalOnAResentKeyKeepsTheKeyHeldAndTheCaptureUnknown() async throws {
-        let (ttp, provider, _) = try await makeReadyTTP()
-        provider.readingResult = Self.read(.indeterminate)
-        wire.reset(initiate: [(200, Self.opened), (400, Self.block("E9005"))])
-        _ = try? await ttp.charge(paymentDetails: Self.details)
-        provider.readingResult = Self.read(.approved)
+        for status in [200, 400, 401, 402, 409, 422, 500] {
+            for code in ["D0200", "E9005", "E9051"] {
+                let (ttp, provider, _) = try await makeReadyTTP()
+                provider.readingResult = Self.read(.indeterminate)
+                wire.reset(initiate: [(200, Self.opened), (status, Self.block(code))])
+                _ = try? await ttp.charge(paymentDetails: Self.details)
+                let reads = provider.startReadingCalls
+                provider.readingResult = Self.read(.approved)
 
-        let blocked: TapToPayError
-        do {
-            _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
-            return XCTFail("expected the retry to be blocked")
-        } catch let failure as TapToPayError {
-            blocked = failure
+                let blocked = try await chargeFailure(ttp, attempt: .retry)
+
+                let label = "\(status) \(code)"
+                XCTAssertEqual(blocked.type, .paymentNotOpened, "\(label): \(blocked)")
+                XCTAssertEqual(blocked.code, 3019, label)
+                XCTAssertEqual(blocked.httpStatus, status, label)
+                XCTAssertEqual(blocked.rawCode, code, label)
+                XCTAssertEqual(blocked.capture, .unknown, label)
+                XCTAssertEqual(provider.startReadingCalls, reads, "\(label): the reader is not asked")
+
+                _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
+                XCTAssertEqual(wire.initiateKeys.count, 3, label)
+                XCTAssertEqual(Set(wire.initiateKeys).count, 1, "\(label): every attempt sent the held key")
+            }
         }
-        _ = try await ttp.charge(paymentDetails: Self.details, attempt: .retry)
-
-        XCTAssertEqual(blocked.type, .paymentNotOpened, "\(blocked)")
-        XCTAssertEqual(blocked.code, 3019)
-        XCTAssertEqual(blocked.capture, .unknown)
-        XCTAssertEqual(wire.initiateKeys.count, 3)
-        XCTAssertEqual(Set(wire.initiateKeys).count, 1, "every attempt sent the held key: \(wire.initiateKeys)")
     }
 
     func testAnOpeningAnswered401WithAnyOtherBodyStillRefreshesAndReplays() async throws {
@@ -120,9 +124,9 @@ final class TapToPayPayerRefusalTests: XCTestCase {
         return (ttp, provider, tokens)
     }
 
-    private func chargeFailure(_ ttp: PayabliTTP) async throws -> TapToPayError {
+    private func chargeFailure(_ ttp: PayabliTTP, attempt: PayabliAttempt = .newPayment) async throws -> TapToPayError {
         do {
-            _ = try await ttp.charge(paymentDetails: Self.details)
+            _ = try await ttp.charge(paymentDetails: Self.details, attempt: attempt)
         } catch let failure as TapToPayError {
             return failure
         }

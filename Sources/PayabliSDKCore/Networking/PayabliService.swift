@@ -320,61 +320,14 @@ package func serviceCode(of response: PayabliResponse) -> String? {
     (try? JSONDecoder().decode(ErrorCodeBody.self, from: response.body))?.code
 }
 
-/// The code of a response that refuses the payer, `E9005` or `E9051`. The service sends either at a status that reads
-/// as a refusal of the request, so the code decides and the status does not.
+/// Whether a failure read from its status refuses the request's idempotency key rather than the payment: a `409` that
+/// does not name the earlier payment at `responseData.referenceId`, or a `422`.
 ///
-/// - Parameter response: the answer whose body is read.
-/// - Returns: the refusal's code, or nil when the body names neither.
-package func payerRefusalCode(of response: PayabliResponse) -> String? {
-    guard let code = serviceCode(of: response), ["E9005", "E9051"].contains(code) else { return nil }
-    return code
-}
-
-/// Whether a 401 refuses the payer rather than the token, which a refresh cannot fix and a replay would send
-/// again. A payment request declares it as its caller's refusal.
-///
-/// - Parameter response: the answered request.
-/// - Returns: true for a 401 whose body names a payer refusal; false otherwise.
-@Sendable
-package func isPayerRefusalAnswered401(_ response: PayabliResponse) -> Bool {
-    response.statusCode == 401 && payerRefusalCode(of: response) != nil
-}
-
-private let openOutcomeCodes: [String: PayabliErrorType] = ["E9060": .unknown, "E9999": .serverError]
-
-/// The open outcome a service code reports: `E9060` is a processor timeout and `E9999` an answer the service could
-/// not read, and either way the payment may have been taken.
-///
-/// - Parameter code: the code exactly as the service wrote it.
-/// - Returns: `.unknown` or `.serverError` when the code leaves the outcome open; otherwise nil.
-package func openOutcomeType(code: String) -> PayabliErrorType? {
-    openOutcomeCodes[code]
-}
-
-/// The open outcome a response's code reports, whatever its status.
-///
-/// - Parameter response: the answer whose body is read.
-/// - Returns: `.unknown` or `.serverError` when its code leaves the outcome open; otherwise nil.
-package func openOutcomeType(of response: PayabliResponse) -> PayabliErrorType? {
-    serviceCode(of: response).flatMap(openOutcomeType(code:))
-}
-
-/// Whether a response's code leaves the payment's outcome open, whatever its status.
-///
-/// - Parameter response: the answered request.
-/// - Returns: true when its code is one that leaves the outcome open.
-@Sendable
-package func carriesOpenOutcomeCode(_ response: PayabliResponse) -> Bool {
-    openOutcomeType(of: response) != nil
-}
-
-/// Whether an answer is read as refusing the request's idempotency key rather than the payment: a `409` that does not
-/// name the earlier payment at `responseData.referenceId`, or a `422`. A payer refusal or an open-outcome code is not.
+/// Ask only of an answer that names no ``PaymentAnswerCode``: this reads no code.
 ///
 /// - Parameter response: the answer to a money-moving request.
 /// - Returns: true when the answer refuses the key.
 package func refusesTheKey(_ response: PayabliResponse) -> Bool {
-    guard payerRefusalCode(of: response) == nil, !carriesOpenOutcomeCode(response) else { return false }
     switch response.statusCode {
     case 409:
         return !namesEarlierPayment(response)
@@ -420,16 +373,6 @@ private struct EarlierPaymentReference: Decodable {
     private enum CodingKeys: String, CodingKey {
         case referenceId
     }
-}
-
-/// Whether a 401 leaves the payment's outcome open, which a refresh cannot settle and a replay would send again. A
-/// payment request declares it as its open outcome.
-///
-/// - Parameter response: the answered request.
-/// - Returns: true for a 401 whose code leaves the outcome open; false otherwise.
-@Sendable
-package func isOpenOutcomeAnswered401(_ response: PayabliResponse) -> Bool {
-    response.statusCode == 401 && carriesOpenOutcomeCode(response)
 }
 
 /// The service's code, read apart from the typed shapes: the body's `code`, else the older envelope's integer

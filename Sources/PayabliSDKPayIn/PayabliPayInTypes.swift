@@ -406,7 +406,7 @@ public struct PayabliPayInResult: Sendable, Equatable {
     public let transaction: PayabliPayInTransaction?
     public let storedPaymentMethod: PayabliPayInStoredMethod?
 
-    init(apiResponse: PayabliPayInAPIResponse) {
+    init(apiResponse: PayabliV2Envelope<PayabliPayInTransaction>) {
         kind = .transaction
         self.code = apiResponse.code
         self.reason = apiResponse.reason
@@ -427,35 +427,12 @@ public struct PayabliPayInResult: Sendable, Equatable {
     }
 }
 
-struct PayabliPayInAPIResponse: Codable, Sendable, Equatable {
-    let code: String
-    let reason: String?
-    let explanation: String?
-    let action: String?
-    let data: PayabliPayInTransaction?
-    let token: String?
-
-    init(
-        code: String,
-        reason: String? = nil,
-        explanation: String? = nil,
-        action: String? = nil,
-        data: PayabliPayInTransaction? = nil,
-        token: String? = nil
-    ) {
-        self.code = code
-        self.reason = reason
-        self.explanation = explanation
-        self.action = action
-        self.data = data
-        self.token = token
-    }
-
-    var isApproved: Bool {
-        code.hasPrefix("A")
-    }
-
-    func failure(httpStatusCode: Int? = nil) -> PayabliPayInFailure {
+extension PayabliV2Envelope {
+    /// The failure this envelope describes.
+    ///
+    /// - Parameter httpStatusCode: the status of the answer it was read from.
+    /// - Returns: the envelope's code and texts beside that status.
+    func failure(httpStatusCode: Int) -> PayabliPayInFailure {
         PayabliPayInFailure(
             code: code,
             reason: reason,
