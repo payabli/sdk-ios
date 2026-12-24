@@ -23,7 +23,7 @@ final class PayInTelemetryTests: XCTestCase {
 
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.capture.completed")
-        XCTAssertEqual(Set(event.properties.keys), ["outcome", "origin", "method", "duration_ms"])
+        XCTAssertEqual(Set(event.properties.keys), ["outcome", "origin", "method", "duration_ms", "attempt"])
         XCTAssertEqual(event.properties["outcome"], "approved")
         XCTAssertEqual(event.properties["origin"], "direct")
         XCTAssertEqual(event.properties["method"], "card")
@@ -39,7 +39,7 @@ final class PayInTelemetryTests: XCTestCase {
         XCTAssertEqual(event.event, "payin.capture.completed")
         XCTAssertEqual(
             Set(event.properties.keys),
-            ["outcome", "origin", "method", "duration_ms", "code", "error_number", "failure_type"]
+            ["outcome", "origin", "method", "duration_ms", "code", "error_number", "failure_type", "attempt"]
         )
         XCTAssertEqual(event.properties["outcome"], "declined")
         XCTAssertEqual(event.properties["code"], "PAYMENT_DECLINED")
@@ -146,7 +146,7 @@ final class PayInTelemetryTests: XCTestCase {
 
         let event = try await onlyEvent(of: flow)
         XCTAssertEqual(event.event, "payin.void.completed")
-        XCTAssertEqual(Set(event.properties.keys), ["outcome", "origin", "duration_ms"])
+        XCTAssertEqual(Set(event.properties.keys), ["outcome", "origin", "duration_ms", "attempt"])
     }
 
     func testAReadReportsNoIdentifierAndNoStatus() async throws {

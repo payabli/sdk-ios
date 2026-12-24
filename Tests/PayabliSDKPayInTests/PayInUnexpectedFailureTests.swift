@@ -172,7 +172,7 @@ final class PayInUnexpectedFailureTests: XCTestCase {
         XCTAssertEqual(event.event, "payin.capture.completed")
         XCTAssertEqual(
             Set(event.properties.keys),
-            ["outcome", "origin", "method", "duration_ms", "code", "error_number", "failure_type"]
+            ["outcome", "origin", "method", "duration_ms", "code", "error_number", "failure_type", "attempt"]
         )
         XCTAssertEqual(event.properties["outcome"], "failed")
         XCTAssertEqual(event.properties["code"], "UNKNOWN")
@@ -190,7 +190,7 @@ final class PayInUnexpectedFailureTests: XCTestCase {
         XCTAssertEqual(event.event, "payin.void.completed")
         XCTAssertEqual(
             Set(event.properties.keys),
-            ["outcome", "origin", "duration_ms", "code", "error_number", "failure_type"]
+            ["outcome", "origin", "duration_ms", "code", "error_number", "failure_type", "attempt"]
         )
         XCTAssertEqual(event.properties["failure_type"], "HostThrew")
     }

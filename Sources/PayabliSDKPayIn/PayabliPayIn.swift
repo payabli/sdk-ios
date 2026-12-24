@@ -379,10 +379,17 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         _ body: () async throws -> Value
     ) async throws -> Value {
         let startedAt = now()
-        let refusal = PayInLocalRefusal()
+        let record = PayInAttemptRecord()
         do {
-            let value = try await PayInLocalRefusal.$current.withValue(refusal) { try await body() }
-            reports.completed(operation, origin: origin, method: method, after: now() - startedAt, error: nil)
+            let value = try await PayInAttemptRecord.$current.withValue(record) { try await body() }
+            reports.completed(
+                operation,
+                origin: origin,
+                method: method,
+                after: now() - startedAt,
+                error: nil,
+                reserved: record.reserved
+            )
             return value
         } catch {
             reports.completed(
@@ -391,7 +398,8 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
                 method: method,
                 after: now() - startedAt,
                 error: error,
-                refusedLocally: refusal.wasRefused
+                refusedLocally: record.wasRefused,
+                reserved: record.reserved
             )
             // Converted after the report: the report names the type that failed, not the wrapper. A direct call keeps its
             // cancellation; the form reports one as its own failure.
@@ -436,6 +444,10 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
         if reservation.foundNoRoom {
             logger.warning("payin_retry_keys_full")
         }
+        PayInAttemptRecord.current?.take(PayInAttemptRecord.Reserved(
+            attempt: reservation.attempt,
+            correlator: TelemetryPaymentCorrelator(idempotencyKey: reservation.key)
+        ))
         let mark = PayabliSendMark()
         // The submission around this one, such as the form's, learns whether the payment left.
         let submission = PayabliSendMark.current
@@ -458,7 +470,7 @@ public final class PayabliPayIn: NSObject, ObservableObject, PayabliComponent {
             if !mark.mayHaveLeft, (error as? any PayabliError)?.type != .paymentDeclined {
                 outcome = .notAnswered
                 if PayInReports.isRefusedBeforeSending(error) {
-                    PayInLocalRefusal.current?.set()
+                    PayInAttemptRecord.current?.refuse()
                 }
             }
             heldKeys.settle(entry: reservedEntry, environment: reservedEnvironment, reservation, outcome: outcome)

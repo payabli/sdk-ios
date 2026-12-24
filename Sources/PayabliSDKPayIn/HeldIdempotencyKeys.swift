@@ -40,6 +40,8 @@ struct HeldIdempotencyKeys {
         let key: String
         /// The key was recorded for an earlier attempt and is being sent again.
         let reused: Bool
+        /// Which reservation of the key this is, from 1. A key past the capacity is not recorded, so is always 1.
+        let attempt: Int
         let reservedAt: ContinuousClock.Instant
         /// The payment the key was made for, which stays the same each time a recorded key is sent.
         let payment: HeldPaymentDescription?
@@ -67,6 +69,7 @@ struct HeldIdempotencyKeys {
         var sending: Bool
         /// Whether the service may know this key, which keeps it when no send of it is under way.
         var carried: Bool
+        var reservations: Int
     }
 
     private let maxAge: Duration
@@ -115,22 +118,28 @@ struct HeldIdempotencyKeys {
                 throw PayabliGenericError(type: .retryNotSamePayment, reason: "Retry describes a different payment")
             }
             held.sending = true
+            held.reservations += 1
             records[scope] = held
             return Reservation(
-                scope: scope, key: held.key, reused: true, reservedAt: now, payment: held.payment ?? payment,
-                foundNoRoom: false
+                scope: scope, key: held.key, reused: true, attempt: held.reservations, reservedAt: now,
+                payment: held.payment ?? payment, foundNoRoom: false
             )
         }
         let key = mint()
         guard records.count < Self.capacity else {
             defer { isSaturated = true }
             return Reservation(
-                scope: scope, key: key, reused: false, reservedAt: now, payment: payment, foundNoRoom: !isSaturated
+                scope: scope, key: key, reused: false, attempt: 1, reservedAt: now, payment: payment,
+                foundNoRoom: !isSaturated
             )
         }
-        records[scope] = Record(key: key, reservedAt: now, payment: payment, sending: true, carried: false)
+        records[scope] = Record(
+            key: key, reservedAt: now, payment: payment, sending: true, carried: false, reservations: 1
+        )
         isSaturated = false
-        return Reservation(scope: scope, key: key, reused: false, reservedAt: now, payment: payment, foundNoRoom: false)
+        return Reservation(
+            scope: scope, key: key, reused: false, attempt: 1, reservedAt: now, payment: payment, foundNoRoom: false
+        )
     }
 
     /// Ends a send: an answer forgets its key, and any other ending keeps it only while a send of it may have reached
