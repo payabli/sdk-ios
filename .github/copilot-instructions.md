@@ -15,7 +15,8 @@ demonstrates it. The package builds for iOS only.
 | `PayabliSDKTestUtils` | Test doubles. A target with no product, so no app can link it. | **no** |
 | `Example/PayabliDemo` | The sample app. Not depended on by anything. | **no** |
 
-`PayabliSDK` is the umbrella product. An app links it, or the Tap to Pay and PayIn products, never both.
+`PayabliSDK` is the umbrella product. An app links either the umbrella alone, or `PayabliSDKTapToPay`,
+`PayabliSDKPayIn` or both of those. Linking the umbrella together with a capability product is the mistake.
 
 ## `Example/` is sample code, and its job is to be read
 
@@ -42,8 +43,10 @@ These are settled decisions. A finding that amounts to reversing one is not a fi
   crypto engine, DI framework, JSON mapper or logging framework are out of scope by policy, not by oversight.
 - **A capability module never depends on a sibling capability.** Tap to Pay and PayIn each depend on Core and
   never on each other.
-- **The package's minimum is iOS 16, and Tap to Pay's is iOS 18.** The card reader needs 18, so Tap to Pay's
-  types carry `@available(iOS 18.0, *)`. Raising the package's minimum to match is not an improvement.
+- **The package's minimum is iOS 16, and Tap to Pay's is iOS 18.** The card reader needs 18, so the
+  `PayabliTTP` facade and the code that reaches the reader carry `@available(iOS 18.0, *)`. Tap to Pay's data
+  and error types don't reach the reader and need no annotation. Raising the package's minimum to match is not
+  an improvement.
 - **`package` access is chosen.** It is for what a capability module needs and an app must not have. A
   suggestion to make such a declaration `public` widens the contract.
 - **The public interface is recorded in `API/`.** A change to a public declaration regenerates it in the same
@@ -53,8 +56,12 @@ These are settled decisions. A finding that amounts to reversing one is not a fi
 - **Large facades are split across `+Extension.swift` files.** Consolidating them is not an improvement.
 - **A test that needs hardware is excluded, not skipped.** `.github/hardware-only-tests.txt` lists them, so a
   skip in an automated run still means something.
+- **Card numbers, security codes and account numbers are held in `SensitiveDigits`**, a buffer the SDK
+  overwrites after use, because a `String` can't be overwritten. A new long-lived `String` copy of one is a
+  defect. The app's own `String` is outside the SDK's control.
 - **Nothing logs a PAN, token, CVV, expiry, cardholder name or account number**, at any level. Logging goes
-  through `PayabliLogger`, whose messages accept only values marked as loggable.
+  through `PayabliLogger`, whose messages accept numbers, flags, `PayabliLoggable` values, and strings only
+  through the `safe:` and `identifier:` labels.
 - **Comments state what is hard to change safely** — a security boundary, a wire contract, a concurrency
   rule, a platform quirk that fails without naming its cause — and the line that says what a declaration is.
   Most code carries none, deliberately. A request for more prose is usually a request for something that
