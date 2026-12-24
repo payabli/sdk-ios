@@ -65,4 +65,56 @@ final class TelemetryCatalogTests: XCTestCase {
             ["step": "capture"]
         )
     }
+
+    func testAPaymentCompletionKeepsItsAttemptAndNoOtherPayInEventDoes() {
+        for name in [
+            TelemetryEventName.payinCaptureCompleted,
+            TelemetryEventName.payinAuthorizeCompleted,
+            TelemetryEventName.payinVoidCompleted
+        ] {
+            XCTAssertEqual(TelemetryCatalog.scrub(name, ["attempt": "2"])?["attempt"], "2", name)
+        }
+        for name in [TelemetryEventName.payinStoreMethodCompleted, TelemetryEventName.payinReadCompleted] {
+            XCTAssertNil(TelemetryCatalog.scrub(name, ["attempt": "2"])?["attempt"], name)
+        }
+    }
+
+    func testOnlyAPaymentCompletionKeepsACorrelator() {
+        let correlated: Set = [
+            TelemetryEventName.payinCaptureCompleted,
+            TelemetryEventName.payinAuthorizeCompleted,
+            TelemetryEventName.payinVoidCompleted
+        ]
+        let value = "sD9wxoBu3KEEGFZArKUC6Q"
+
+        for name in TelemetryCatalog.events.keys {
+            let kept = TelemetryCatalog.paymentCorrelator(name, value)
+            XCTAssertEqual(kept, correlated.contains(name) ? value : nil, name)
+        }
+        XCTAssertNil(TelemetryCatalog.paymentCorrelator("payin.unknown.completed", value), "an unnamed event")
+        XCTAssertNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, nil))
+    }
+
+    func testACorrelatorOfAnyOtherShapeIsDropped() {
+        let refused = [
+            "",
+            "sD9wxoBu3KEEGFZArKUC6",
+            "sD9wxoBu3KEEGFZArKUC6Qx",
+            "sD9wxoBu3KEEGFZArKUC6Q==",
+            "47DEQpj8HBSa+/TImW+5JA",
+            "47DEQpj8HBSa+/TImW+5JA==",
+            "b03f70c6806edca104185640aca502e9",
+            "3f2a1c4e-0b6d-4e8f-9a1b-2c3d4e5f6a7b",
+            "sD9wxoBu3KEEGFZArKUC6 ",
+            "sD9wxoBu3KEEGFZArKUC6\n",
+            "sD9wxoBu3KEEGFZArKUC6.",
+            "sD9wxoBu3KEEGFZArKUC6\u{00E9}",
+            "sD9wxoBu3KEEGFZArKUC6\u{FF21}"
+        ]
+
+        for value in refused {
+            XCTAssertNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, value), value)
+        }
+        XCTAssertNotNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, "47DEQpj8HBSa-_TImW-5JA"))
+    }
 }

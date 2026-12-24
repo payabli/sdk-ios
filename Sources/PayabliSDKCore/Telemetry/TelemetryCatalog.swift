@@ -40,13 +40,15 @@ package enum TelemetryCatalog {
 
     private static let payIn: Set<TelemetryProperty> = failed.union([.origin])
 
+    private static let payment: Set<TelemetryProperty> = payIn.union([.attempt])
+
     private static let deviceRoute: Set<TelemetryProperty> = [.outcome, .code, .durationMs]
 
     private static let allowed: [String: Set<TelemetryProperty>] = [
-        TelemetryEventName.payinCaptureCompleted: payIn.union([.method]),
-        TelemetryEventName.payinAuthorizeCompleted: payIn.union([.method]),
+        TelemetryEventName.payinCaptureCompleted: payment.union([.method]),
+        TelemetryEventName.payinAuthorizeCompleted: payment.union([.method]),
         TelemetryEventName.payinStoreMethodCompleted: payIn.union([.method]),
-        TelemetryEventName.payinVoidCompleted: payIn,
+        TelemetryEventName.payinVoidCompleted: payment,
         TelemetryEventName.payinReadCompleted: payIn,
         TelemetryEventName.formPresented: [.step],
         TelemetryEventName.formSubmitted: [.step],
@@ -84,6 +86,15 @@ package enum TelemetryCatalog {
         TelemetryEventName.authTokenRefreshed: [.durationMs, .attempt]
     ]
 
+    private static let correlated: Set<String> = [
+        TelemetryEventName.payinCaptureCompleted,
+        TelemetryEventName.payinAuthorizeCompleted,
+        TelemetryEventName.payinVoidCompleted
+    ]
+
+    /// Length of a correlator: 16 bytes in unpadded base64.
+    private static let correlatorLength = 22
+
     /// Every event this catalog reports, with the keys each may carry.
     static var events: [String: Set<TelemetryProperty>] {
         allowed
@@ -120,5 +131,31 @@ package enum TelemetryCatalog {
         !value.isEmpty
             && value.count <= maxValueLength
             && value.unicodeScalars.allSatisfy { (0x20 ... 0x7E).contains($0.value) }
+    }
+
+    /// The correlator an event may carry.
+    ///
+    /// - Parameter name: the event's catalog name.
+    /// - Parameter correlator: the correlator recorded with it.
+    /// - Returns: the correlator, or `nil` when the event may not carry one or it is not 22 base64url characters.
+    package static func paymentCorrelator(_ name: String, _ correlator: String?) -> String? {
+        guard let correlator, correlated.contains(name), isPaymentCorrelator(correlator) else { return nil }
+        return correlator
+    }
+
+    /// Whether a value is 22 characters of the base64url alphabet, with no padding.
+    ///
+    /// - Parameter value: the value to check.
+    /// - Returns: whether the value has a correlator's shape.
+    package static func isPaymentCorrelator(_ value: String) -> Bool {
+        value.utf8.count == correlatorLength && value.utf8.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "A") ... UInt8(ascii: "Z"), UInt8(ascii: "a") ... UInt8(ascii: "z"),
+                 UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"):
+                true
+            default:
+                false
+            }
+        }
     }
 }

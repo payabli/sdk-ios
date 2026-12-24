@@ -137,6 +137,38 @@ final class TelemetryWireContractTests: XCTestCase {
         XCTAssertEqual(accepted, .kept)
     }
 
+    func testAPaymentsCorrelatorIsItsOwnMemberAndNotAProperty() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+
+        await makeTransport(facts: facts).send([
+            event(properties: ["outcome": "approved", "attempt": "2"], paymentCorrelator: "sD9wxoBu3KEEGFZArKUC6Q")
+        ])
+
+        let sent = try XCTUnwrap(try firstEvent(stub.requests.first?.httpBody))
+        XCTAssertEqual(sent["paymentCorrelator"] as? String, "sD9wxoBu3KEEGFZArKUC6Q")
+        XCTAssertEqual(sent["properties"] as? [String: String], ["outcome": "approved", "attempt": "2"])
+    }
+
+    func testAnEventWithNoCorrelatorLeavesTheMemberOut() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+
+        await makeTransport(facts: facts).send([event(properties: ["outcome": "approved"])])
+
+        let sent = try XCTUnwrap(try firstEvent(stub.requests.first?.httpBody))
+        XCTAssertFalse(sent.keys.contains("paymentCorrelator"), "\(sent.keys)")
+    }
+
+    func testTheDeviceStampKeepsTheCorrelator() {
+        let stamped = event(paymentCorrelator: "sD9wxoBu3KEEGFZArKUC6Q").carrying(deviceIdHash: "device")
+
+        XCTAssertEqual(stamped.paymentCorrelator, "sD9wxoBu3KEEGFZArKUC6Q")
+        XCTAssertEqual(stamped.deviceIdHash, "device")
+    }
+
     func testALinkageLookupAnswersByClassName() {
         XCTAssertTrue(CardPresentLinkage.resolves("NSObject"))
         XCTAssertFalse(CardPresentLinkage.resolves("PayabliNoSuchClassAnywhere"))
@@ -165,7 +197,8 @@ final class TelemetryWireContractTests: XCTestCase {
     private func event(
         deviceIdHash: String? = nil,
         properties: [String: String] = [:],
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        paymentCorrelator: String? = nil
     ) -> TelemetryEvent {
         TelemetryEvent(
             sdkVersion: "0.1.0",
@@ -175,7 +208,8 @@ final class TelemetryWireContractTests: XCTestCase {
             environment: "sandbox",
             event: "payin.capture.completed",
             properties: properties,
-            timestamp: timestamp
+            timestamp: timestamp,
+            paymentCorrelator: paymentCorrelator
         )
     }
 

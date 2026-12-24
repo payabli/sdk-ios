@@ -15,6 +15,8 @@ package struct TelemetryEvent: Encodable, Sendable {
     package let environment: String
     package let event: String
     package let properties: [String: String]
+    /// The payment the event belongs to, for an event the catalog lets carry one.
+    package let paymentCorrelator: String?
 
     package init(
         sdkVersion: String,
@@ -24,7 +26,8 @@ package struct TelemetryEvent: Encodable, Sendable {
         environment: String,
         event: String,
         properties: [String: String],
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        paymentCorrelator: String? = nil
     ) {
         self.schemaVersion = Self.schemaVersion
         self.sdkVersion = sdkVersion
@@ -35,6 +38,7 @@ package struct TelemetryEvent: Encodable, Sendable {
         self.environment = environment
         self.event = event
         self.properties = properties
+        self.paymentCorrelator = paymentCorrelator
     }
 
     /// The same event with the device's identifier set.
@@ -50,7 +54,8 @@ package struct TelemetryEvent: Encodable, Sendable {
             environment: environment,
             event: event,
             properties: properties,
-            timestamp: timestamp
+            timestamp: timestamp,
+            paymentCorrelator: paymentCorrelator
         )
     }
 }

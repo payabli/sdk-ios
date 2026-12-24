@@ -26,6 +26,7 @@ package struct TelemetryEventBody: Encodable, Sendable {
     package let environment: String
     package let event: String
     package let properties: [String: String]
+    package let paymentCorrelator: String?
     package let deviceIdHash: String?
     package let deviceType: String?
     package let deviceOs: String?
@@ -44,6 +45,7 @@ package struct TelemetryEventBody: Encodable, Sendable {
         environment = event.environment
         self.event = event.event
         properties = event.properties
+        paymentCorrelator = event.paymentCorrelator
         deviceIdHash = event.deviceIdHash.flatMap { $0.isEmpty ? nil : $0 }
         deviceType = facts.deviceType
         deviceOs = facts.deviceOs

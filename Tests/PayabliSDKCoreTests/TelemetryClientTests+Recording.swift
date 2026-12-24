@@ -26,6 +26,38 @@ extension TelemetryClientTests {
         await stalled.release()
         await client.settled()
     }
+
+    func testAPaymentCompletionCarriesItsCorrelatorAndAnyOtherEventDropsIt() async {
+        let client = makeClient(batchSize: 3)
+        let correlator = TelemetryPaymentCorrelator(idempotencyKey: "k1")
+
+        client.record(TelemetryEventName.payinVoidCompleted, paymentCorrelator: correlator)
+        client.record(TelemetryEventName.payinReadCompleted, paymentCorrelator: correlator)
+        client.record(TelemetryEventName.formPresented, paymentCorrelator: correlator)
+        await client.settled()
+
+        let events = await transport.batches.flatMap(\.self)
+        XCTAssertEqual(events.map(\.event), ["payin.void.completed", "payin.read.completed", "form.presented"])
+        XCTAssertEqual(events.map(\.paymentCorrelator), [correlator.value, nil, nil])
+    }
+
+    func testARecordForASessionKeepsItsCorrelator() async {
+        let client = makeClient(batchSize: 1)
+        TelemetryRecorders.install(client)
+        defer { TelemetryRecorders.clear() }
+        let correlator = TelemetryPaymentCorrelator(idempotencyKey: "k1")
+
+        TelemetryRecorders.recordFor(
+            client.context,
+            TelemetryEventName.payinAuthorizeCompleted,
+            properties: ["outcome": "approved"],
+            paymentCorrelator: correlator
+        )
+        await client.settled()
+
+        let events = await transport.batches.flatMap(\.self)
+        XCTAssertEqual(events.map(\.paymentCorrelator), [correlator.value])
+    }
 }
 
 /// A transport whose first send waits until released, so a test can record while a send is stalled.
