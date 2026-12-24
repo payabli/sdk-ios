@@ -54,11 +54,14 @@ These are settled decisions. A finding that amounts to reversing one is not a fi
 - **`ThirdParty/` is vendored source.** Its style and structure stay as upstream has them. The permitted edits
   are listed in `CLAUDE.md`, under "Module Structure".
 - **Large facades are split across `+Extension.swift` files.** Consolidating them is not an improvement.
-- **A test that needs hardware is excluded, not skipped.** `.github/hardware-only-tests.txt` lists them, so a
-  skip in an automated run still means something.
-- **Card numbers, security codes and account numbers are held in `SensitiveDigits`**, a buffer the SDK
-  overwrites after use, because a `String` can't be overwritten. A new long-lived `String` copy of one is a
-  defect. The app's own `String` is outside the SDK's control.
+- **In the package's test targets, a test that needs hardware is excluded, not skipped.** Those cases are listed
+  in `.github/hardware-only-tests.txt`, so a skip in an automated package run still means something. A whole
+  suite that needs hardware belongs in the sample app's `DeviceTests` or `UITests` bundle instead. It is not in
+  that list, and its tests may use `XCTSkip` when a device, token server or setting they need is missing.
+- **A request holds its card number, security code or account number in `SensitiveDigits`**, a buffer the SDK
+  overwrites after use, because a `String` can't be overwritten. The form's fields are `String`s while the payer
+  types, and submitting copies them into those buffers. A new long-lived `String` copy anywhere else is a defect.
+  The app's own `String` is outside the SDK's control.
 - **Nothing logs a PAN, token, CVV, expiry, cardholder name or account number**, at any level, in the SDK or
   the sample app. The SDK's sources log through `PayabliLogger`, whose messages accept numbers, flags,
   `PayabliLoggable` values, and strings only through the `safe:`, `identifier:` and `transactionId:` labels.
