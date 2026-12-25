@@ -1,5 +1,6 @@
 @testable import PayabliSDKCore
 @testable import PayabliSDKPayIn
+import PayabliSDKTestUtils
 import XCTest
 
 /// A money-moving completion reports which send of its key it was, and a correlator its other attempts share, and
@@ -11,7 +12,7 @@ final class PayInAttemptTelemetryTests: XCTestCase {
         PayInKeyStore.process.forgetHeld()
     }
 
-    private let recorder = AttemptRecordingTelemetryTransport()
+    private let recorder = InMemoryTelemetryTransport()
     private var telemetry: TelemetryClient?
     private let transport = ScriptedTransport()
 
@@ -285,7 +286,7 @@ final class PayInAttemptTelemetryTests: XCTestCase {
             configuration: .init(entry: "entry", environment: "sandbox"),
             transport: delivery ?? recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            lifecycle: NeverBackgrounded(),
+            lifecycle: ManualAppLifecycle(),
             deviceId: { nil },
             queued: []
         )
@@ -302,7 +303,7 @@ final class PayInAttemptTelemetryTests: XCTestCase {
     private func payInEvents() async -> [TelemetryEvent] {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        return await recorder.events.filter { $0.event.hasPrefix("payin.") }
+        return await recorder.batches.joined().filter { $0.event.hasPrefix("payin.") }
     }
 
     private func correlator(of key: String?) -> String? {
@@ -340,16 +341,6 @@ final class PayInAttemptTelemetryTests: XCTestCase {
     private static let transactionRecord = Data("""
     {"PaymentTransId": "101-abc", "TransStatus": 5, "Method": "card", "TotalAmount": 1.10}
     """.utf8)
-}
-
-/// Records every event the client sends.
-actor AttemptRecordingTelemetryTransport: TelemetryTransport {
-    private(set) var events: [TelemetryEvent] = []
-
-    func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
-        events += batch
-        return .delivered
-    }
 }
 
 /// Holds the first request on the wire until its caller is cancelled, as a request in flight is; hands every later one
@@ -409,13 +400,6 @@ final class HangingFirstSend: PayabliTransport, @unchecked Sendable {
         let response = try await perform(request)
         try mapPayabliHTTPError(response: response)
         return try decodePayabliV2Envelope(T.self, from: response)
-    }
-}
-
-/// An app that never leaves the foreground.
-struct NeverBackgrounded: AppLifecycle {
-    func backgroundings() -> AsyncStream<BackgroundWindow> {
-        AsyncStream { _ in }
     }
 }
 

@@ -14,7 +14,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         PayInKeyStore.process.forgetHeld()
     }
 
-    private let recorder = AttemptRecordingTelemetryTransport()
+    private let recorder = InMemoryTelemetryTransport()
     private var telemetry: TelemetryClient?
     private let transport = ScriptedTransport()
     private let minted = MintedKeys()
@@ -195,7 +195,7 @@ final class PayInAttemptCountingTests: XCTestCase {
 
         await TelemetryRecorders.settled()
         await session.telemetry.flush()
-        let events = await recorder.events.filter { $0.event == TelemetryEventName.payinCaptureCompleted }
+        let events = await recorder.batches.joined().filter { $0.event == TelemetryEventName.payinCaptureCompleted }
         XCTAssertEqual(wire.keys, ["5b9d3e7a-session-key", "5b9d3e7a-session-key"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2"])
         XCTAssertEqual(events.map(\.paymentCorrelator), wire.keys.map(correlator(of:)))
@@ -208,7 +208,7 @@ final class PayInAttemptCountingTests: XCTestCase {
             configuration: .init(entry: "entry", environment: "sandbox"),
             transport: recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
-            lifecycle: NeverBackgrounded(),
+            lifecycle: ManualAppLifecycle(),
             deviceId: { nil },
             queued: []
         )
@@ -225,7 +225,7 @@ final class PayInAttemptCountingTests: XCTestCase {
     private func payInEvents() async -> [TelemetryEvent] {
         await TelemetryRecorders.settled()
         await telemetry?.flush()
-        return await recorder.events.filter { $0.event.hasPrefix("payin.") }
+        return await recorder.batches.joined().filter { $0.event.hasPrefix("payin.") }
     }
 
     private func correlator(of key: String?) -> String? {
