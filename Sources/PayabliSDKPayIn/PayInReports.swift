@@ -47,7 +47,8 @@ final class PayInReports {
     /// - Parameter error: what it threw, or nil when it succeeded.
     /// - Parameter refusedLocally: whether the operation refused its request before anything was sent, which the
     ///   error alone does not show when it reports the payment as still open.
-    /// - Parameter reserved: the key the operation took, or nil when it took none.
+    /// - Parameter reserved: the attempt number and correlator of the key the operation took, or nil when it took
+    ///   none.
     func completed(
         _ operation: Operation,
         origin: Origin,
@@ -207,12 +208,17 @@ final class PayInReports {
 /// Bound as a task-local by the report around each operation. The error a retry under a held key throws reports
 /// the payment as still open, so it cannot carry whether the attempt was refused before anything was sent.
 final class PayInAttemptRecord: @unchecked Sendable {
-    /// The key an attempt took: which reservation of it this was, and the payment's correlator.
+    /// What the report keeps of the key an attempt took: never the key, only which time it was taken and its
+    /// correlator.
     struct Reserved: Equatable {
+        /// The n-th time the key was taken, from 1. A send refused on the device after it took the key counts, and
+        /// so does a retry that never left the device, so the next send that leaves counts on from it.
         let attempt: Int
+        /// The digest every event of the key's attempts carries.
         let correlator: TelemetryPaymentCorrelator
     }
 
+    /// The record of the operation running in this task, or nil outside a reported operation.
     @TaskLocal static var current: PayInAttemptRecord?
 
     private let lock = NSLock()
@@ -224,16 +230,17 @@ final class PayInAttemptRecord: @unchecked Sendable {
         lock.withLock { isRefused }
     }
 
-    /// The key the last attempt under this record took, or nil when none took one.
+    /// The attempt number and correlator of the last key taken under this record, or nil when none was taken.
     var reserved: Reserved? {
         lock.withLock { taken }
     }
 
+    /// Marks the attempt as refused on the device before anything was sent, so it reports `refused_locally`.
     func refuse() {
         lock.withLock { isRefused = true }
     }
 
-    /// Records the key an attempt took.
+    /// Records the attempt number and correlator of the key an attempt took.
     ///
     /// - Parameter reserved: the reservation's attempt and correlator.
     func take(_ reserved: Reserved) {

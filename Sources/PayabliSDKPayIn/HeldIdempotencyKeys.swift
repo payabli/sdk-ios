@@ -40,7 +40,9 @@ struct HeldIdempotencyKeys {
         let key: String
         /// The key was recorded for an earlier attempt and is being sent again.
         let reused: Bool
-        /// Which reservation of the key this is, from 1. A key past the capacity is not recorded, so is always 1.
+        /// Which reservation of the key this is, from 1: the n-th time the key was taken, not the n-th request that
+        /// reached the network. A send refused on the device after it took the key still counts, and so does a retry
+        /// that never left. A key past the capacity is not recorded, so is always 1.
         let attempt: Int
         let reservedAt: ContinuousClock.Instant
         /// The payment the key was made for, which stays the same each time a recorded key is sent.
@@ -61,6 +63,7 @@ struct HeldIdempotencyKeys {
         case notAnswered
     }
 
+    /// The key recorded for one scope, and what is known about its sends.
     struct Record {
         let key: String
         var reservedAt: ContinuousClock.Instant
@@ -69,6 +72,8 @@ struct HeldIdempotencyKeys {
         var sending: Bool
         /// Whether the service may know this key, which keeps it when no send of it is under way.
         var carried: Bool
+        /// How many times the key has been taken, the first time included. A retry counts whether or not its request
+        /// left the device, so this is the attempt number the latest reservation reports.
         var reservations: Int
     }
 
