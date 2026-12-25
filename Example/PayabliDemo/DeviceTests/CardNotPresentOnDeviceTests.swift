@@ -498,7 +498,6 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
 private actor RecordingTransport: PayabliTransport {
     private let base: any PayabliTransport
     private(set) var sent = 0
-    /// The body of each request sent, in order; a request with none adds nothing.
     private(set) var bodies: [Data] = []
 
     init(sendingThrough base: any PayabliTransport) {
