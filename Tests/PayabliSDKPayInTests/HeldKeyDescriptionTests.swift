@@ -65,6 +65,12 @@ final class HeldKeyDescriptionTests: XCTestCase {
         record.take(PayInAttemptRecord.Reserved(attempt: 3, correlator: Self.correlator))
 
         XCTAssertEqual(String(describing: record), "PayInAttemptRecord(refused: false, attempt: 3)")
+        // The reserved attempt's own type hides its correlator, so the record's mirror is checked by its members too.
+        XCTAssertEqual(Mirror(reflecting: record).children.map(\.label), ["refused", "attempt"])
+        var dumped = ""
+        dump(record, to: &dumped)
+        XCTAssertFalse(dumped.contains("taken"), dumped)
+        XCTAssertFalse(dumped.contains("lock"), dumped)
         for rendering in Self.renderings(of: record) {
             XCTAssertFalse(rendering.contains("correlator"), rendering)
             assertHidesTheKey(rendering)
