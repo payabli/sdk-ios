@@ -46,7 +46,10 @@ final class HeldKeyDescriptionTests: XCTestCase {
         for rendering in Self.renderings(of: keys) {
             XCTAssertTrue(rendering.contains("records"), rendering)
             assertHidesTheKey(rendering)
+            // Nor which route holds a payment: the scope's own description names it.
+            XCTAssertFalse(rendering.contains("HeldKeyScope"), rendering)
         }
+        XCTAssertEqual(String(describing: keys), "HeldIdempotencyKeys(records: 1)")
     }
 
     func testAReservedAttemptPrintsItsNumberAndNotItsCorrelator() {
