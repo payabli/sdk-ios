@@ -60,6 +60,17 @@ final class ChargeKeyDescriptionTests: XCTestCase {
         }
     }
 
+    /// The description is pinned on its own: with only the mirror kept, a class prints its qualified type name, which
+    /// the test above also accepts.
+    @MainActor
+    func testAChargesProgressDescribesItselfAsRedacted() {
+        let progress = ChargeProgress()
+        progress.paymentTransId = Self.transId
+
+        XCTAssertEqual(String(describing: progress), "ChargeProgress(redacted)")
+        XCTAssertEqual("\(progress)", "ChargeProgress(redacted)")
+    }
+
     private func assertHidesEverySentinel(_ rendering: String, line: UInt = #line) {
         for sentinel in [Self.key, Self.transId, Self.invoice, Self.entry, "8765"] {
             XCTAssertFalse(rendering.contains(sentinel), rendering, line: line)
