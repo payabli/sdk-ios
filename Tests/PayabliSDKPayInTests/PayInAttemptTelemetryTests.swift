@@ -105,7 +105,9 @@ final class PayInAttemptTelemetryTests: XCTestCase {
 
         let events = await payInEvents()
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2", "1"])
-        XCTAssertNotEqual(events[1].paymentCorrelator, events[2].paymentCorrelator)
+        let correlators = events.map(\.paymentCorrelator)
+        XCTAssertEqual(correlators.count, 3)
+        XCTAssertNotEqual(correlators.dropFirst().first, correlators.last)
     }
 
     func testTwoPaymentsNeverShareACorrelator() async throws {
@@ -237,38 +239,51 @@ final class PayInAttemptTelemetryTests: XCTestCase {
     // MARK: - Privacy
 
     func testNoEventOnTheWireCarriesTheKeyOrATransactionIdentifier() async throws {
+        let wire = TelemetryWireRecorder()
         transport.script = [.lost, .approved, .approved, .approved, .approved]
-        let flow = makeFlow()
-
-        _ = await PayInFixture.failure { _ = try await flow.capture(Self.request(.newPayment)) }
-        _ = try await flow.capture(Self.request(.retry))
-        _ = try await flow.authorize(Self.request(.newPayment, reference: "p2"))
-        _ = try await flow.captureAuthorizedTransaction(
-            PayabliPayInAuthorizedRequest(transId: "trans-1", paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1))
-        )
-        _ = try await flow.voidTransaction("trans-1")
-
-        let events = await payInEvents()
-        XCTAssertEqual(events.count, 5)
-        XCTAssertTrue(events.allSatisfy { $0.paymentCorrelator != nil })
-        let facts = TelemetryDeviceFacts(
-            deviceType: nil, deviceOs: "Ios", osVersion: nil, modelName: nil, packageName: nil
-        )
-        let wire = try JSONEncoder().encode(TelemetryBatchBody(
-            entry: "entry",
-            events: events.map { TelemetryEventBody($0, facts: facts) }
+        let flow = makeFlow(telemetryOver: TelemetryEndpointTransport(
+            transport: wire,
+            deviceFacts: TelemetryDeviceFacts(deviceType: nil, deviceOs: "Ios", osVersion: nil, modelName: nil, packageName: nil)
         ))
-        for forbidden in Array(Set(transport.sentKeys)) + ["trans-1"] {
-            XCTAssertNil(wire.range(of: Data(forbidden.utf8)), forbidden)
+        let transId = "trans-sentinel-9"
+
+        _ = await PayInFixture.failure { _ = try await flow.capture(Self.request(.newPayment, reference: "ref-sentinel-one")) }
+        _ = try await flow.capture(Self.request(.retry, reference: "ref-sentinel-one"))
+        _ = try await flow.authorize(Self.request(.newPayment, reference: "ref-sentinel-two"))
+        _ = try await flow.captureAuthorizedTransaction(
+            PayabliPayInAuthorizedRequest(transId: transId, paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1))
+        )
+        _ = try await flow.voidTransaction(transId)
+        await TelemetryRecorders.settled()
+        await telemetry?.flush()
+
+        let bodies = wire.bodies
+        let sent = try bodies.flatMap { body in
+            try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])["events"] as? [[String: Any]] ?? []
+        }.filter { ($0["event"] as? String)?.hasPrefix("payin.") == true }
+        XCTAssertEqual(sent.count, 5, "every payment's event reached the wire")
+        XCTAssertTrue(sent.allSatisfy { $0["paymentCorrelator"] is String }, "\(sent)")
+        let keys = Array(Set(transport.sentKeys))
+        XCTAssertEqual(transport.sentKeys.count, 5, "\(transport.sentKeys)")
+        XCTAssertEqual(keys.count, 4, "the retry resent its key and every other payment took its own")
+        let forbidden = keys + keys.map { String($0.prefix(22)) }
+            + [transId, "trans-1", "ref-sentinel-one", "ref-sentinel-two", Self.storedMethodId]
+        for body in bodies {
+            for value in forbidden {
+                XCTAssertNil(body.range(of: Data(value.utf8)), value)
+            }
         }
     }
 
     // MARK: - Helpers
 
-    private func makeFlow(over base: (any PayabliTransport)? = nil) -> PayabliPayIn {
+    private func makeFlow(
+        over base: (any PayabliTransport)? = nil,
+        telemetryOver delivery: (any TelemetryTransport)? = nil
+    ) -> PayabliPayIn {
         let telemetry = TelemetryClient(
             configuration: .init(entry: "entry", environment: "sandbox"),
-            transport: recorder,
+            transport: delivery ?? recorder,
             sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
             lifecycle: NeverBackgrounded(),
             deviceId: { nil },
@@ -297,7 +312,7 @@ final class PayInAttemptTelemetryTests: XCTestCase {
     /// A stored-card capture under `reference`, so a lost first attempt holds a key a retry takes.
     private static func request(_ attempt: PayabliAttempt, reference: String = "p1") -> PayabliPayInRequest {
         PayabliPayInRequest(
-            paymentMethod: .stored(PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: "stored-1")),
+            paymentMethod: .stored(PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: storedMethodId)),
             options: PayabliPayInRequestConfiguration(
                 paymentDetails: PayabliPayInPaymentDetails(totalAmount: 12.34),
                 paymentReference: reference,
@@ -305,6 +320,8 @@ final class PayInAttemptTelemetryTests: XCTestCase {
             )
         )
     }
+
+    private static let storedMethodId = "stored-sentinel-1"
 
     private static let card = PayabliPayInCardData(
         cardNumber: "4111111111111111",
@@ -326,7 +343,7 @@ final class PayInAttemptTelemetryTests: XCTestCase {
 }
 
 /// Records every event the client sends.
-private actor AttemptRecordingTelemetryTransport: TelemetryTransport {
+actor AttemptRecordingTelemetryTransport: TelemetryTransport {
     private(set) var events: [TelemetryEvent] = []
 
     func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
@@ -337,7 +354,7 @@ private actor AttemptRecordingTelemetryTransport: TelemetryTransport {
 
 /// Holds the first request on the wire until its caller is cancelled, as a request in flight is; hands every later one
 /// to `next`.
-private final class HangingFirstSend: PayabliTransport, @unchecked Sendable {
+final class HangingFirstSend: PayabliTransport, @unchecked Sendable {
     private let next: any PayabliTransport
     private let lock = NSLock()
     private var key: String?
@@ -396,8 +413,31 @@ private final class HangingFirstSend: PayabliTransport, @unchecked Sendable {
 }
 
 /// An app that never leaves the foreground.
-private struct NeverBackgrounded: AppLifecycle {
+struct NeverBackgrounded: AppLifecycle {
     func backgroundings() -> AsyncStream<BackgroundWindow> {
         AsyncStream { _ in }
+    }
+}
+
+/// Keeps the bytes of every request the telemetry route is sent, and answers each as delivered.
+final class TelemetryWireRecorder: PayabliTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var sent: [Data] = []
+
+    var bodies: [Data] {
+        lock.withLock { sent }
+    }
+
+    func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
+        lock.withLock { sent.append(request.body ?? Data()) }
+        return PayabliResponse(statusCode: 202, headers: [:], body: Data())
+    }
+
+    func performV2<T: Decodable & Sendable>(
+        _ request: PayabliRequest,
+        decoding: T.Type
+    ) async throws -> PayabliV2Envelope<T> {
+        let response = try await perform(request)
+        return try decodePayabliV2Envelope(T.self, from: response)
     }
 }

@@ -109,7 +109,11 @@ final class TelemetryCatalogTests: XCTestCase {
             "sD9wxoBu3KEEGFZArKUC6\n",
             "sD9wxoBu3KEEGFZArKUC6.",
             "sD9wxoBu3KEEGFZArKUC6\u{00E9}",
-            "sD9wxoBu3KEEGFZArKUC6\u{FF21}"
+            "sD9wxoBu3KEEGFZArKUC6\u{FF21}",
+            // Twenty-two characters with one from the padded or the standard alphabet.
+            "sD9wxoBu3KEEGFZArKUC6=",
+            "sD9wxoBu3KEEGFZArKUC6+",
+            "sD9wxoBu3KEEGFZArKUC6/"
         ]
 
         for value in refused {
