@@ -359,9 +359,8 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         XCTAssertEqual(sent, 0, "a request was sent")
     }
 
-    /// A live capture's event carries its attempt and correlator, and the route takes its batch. A delivered batch
-    /// shows the route took it, not that the event was recorded, so the correlator, a digest of the key and never the
-    /// key, is reported for a search of the recorded events.
+    /// A live capture's event carries its attempt and correlator, and the route accepts the batch that holds it. The
+    /// correlator, a digest of the key and never the key, is printed so the event can be found.
     func testKACaptureReportsItsAttemptAndCorrelatorAndTheRouteTakesThem() async throws {
         let carrier = try makeSession()
         let delivered = DeliveredTelemetry(through: TelemetryEndpointTransport(transport: carrier.transport))
@@ -374,11 +373,22 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         defer { TelemetryRecorders.clear() }
         let flow = PayabliPayIn(session: session)
 
-        let captured = try await flow.capture(request(with: try card()))
-        // Reversed before any assertion that can throw, so a failed run leaves nothing standing.
-        if let transId = captured.transaction?.paymentTransId {
-            await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
+        let captured: PayabliPayInResult
+        do {
+            captured = try await flow.capture(request(with: try card()))
+        } catch let unsettled as PayabliPayInError.Unsettled {
+            // The service may hold the capture, so it is reversed when the error names its transaction.
+            if let transId = unsettled.paymentTransId {
+                await reverse(transId, on: flow, whenLeftStanding: "the unsettled capture was left standing")
+            }
+            throw unsettled
         }
+        let transId = try XCTUnwrap(
+            captured.transaction?.paymentTransId,
+            "capture returned no paymentTransId: code=\(captured.code) reason=\(captured.reason ?? "<nil>")"
+        )
+        // Reversed before any assertion on the telemetry.
+        await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
         await TelemetryRecorders.settled()
         await session.telemetry.flush()
 
