@@ -45,7 +45,8 @@ package struct TelemetryEventBody: Encodable, Sendable {
         environment = event.environment
         self.event = event.event
         properties = event.properties
-        paymentCorrelator = event.paymentCorrelator
+        // Checked again here, so an event built without the client's check still carries only an allowed correlator.
+        paymentCorrelator = TelemetryCatalog.paymentCorrelator(event.event, event.paymentCorrelator)
         deviceIdHash = event.deviceIdHash.flatMap { $0.isEmpty ? nil : $0 }
         deviceType = facts.deviceType
         deviceOs = facts.deviceOs
@@ -63,5 +64,22 @@ package struct TelemetryEventBody: Encodable, Sendable {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter.string(from: date)
+    }
+}
+
+extension TelemetryEventBody: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// The event's name and whether it carries a correlator, never the correlator itself.
+    package var description: String {
+        "TelemetryEventBody(event: \(event), paymentCorrelator: \(paymentCorrelator == nil ? "nil" : "<redacted>"))"
+    }
+
+    /// What `String(reflecting:)` prints: the same as ``description``.
+    package var debugDescription: String {
+        description
+    }
+
+    /// What `dump` and `po` show: the event's name and whether it carries a correlator.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["event": event, "hasPaymentCorrelator": paymentCorrelator != nil], displayStyle: .struct)
     }
 }

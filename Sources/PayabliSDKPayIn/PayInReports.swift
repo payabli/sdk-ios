@@ -240,3 +240,27 @@ final class PayInAttemptRecord: @unchecked Sendable {
         lock.withLock { taken = reserved }
     }
 }
+
+extension PayInAttemptRecord: CustomStringConvertible, CustomReflectable {
+    /// Whether the attempt was refused and which attempt it took, never the correlator.
+    var description: String {
+        "PayInAttemptRecord(refused: \(wasRefused), attempt: \(reserved.map { String($0.attempt) } ?? "nil"))"
+    }
+
+    /// What `dump` and `po` show: the same two values.
+    var customMirror: Mirror {
+        Mirror(self, children: ["refused": wasRefused, "attempt": reserved?.attempt as Any], displayStyle: .class)
+    }
+}
+
+extension PayInAttemptRecord.Reserved: CustomStringConvertible, CustomReflectable {
+    /// The attempt number alone: the correlator is left out.
+    var description: String {
+        "Reserved(attempt: \(attempt))"
+    }
+
+    /// What `dump` and `po` show: the attempt number.
+    var customMirror: Mirror {
+        Mirror(self, children: ["attempt": attempt], displayStyle: .struct)
+    }
+}

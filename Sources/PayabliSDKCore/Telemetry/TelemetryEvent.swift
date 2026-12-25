@@ -60,6 +60,23 @@ package struct TelemetryEvent: Encodable, Sendable {
     }
 }
 
+extension TelemetryEvent: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// The event's name and whether it carries a correlator, never the correlator itself.
+    package var description: String {
+        "TelemetryEvent(event: \(event), paymentCorrelator: \(paymentCorrelator == nil ? "nil" : "<redacted>"))"
+    }
+
+    /// What `String(reflecting:)` prints: the same as ``description``.
+    package var debugDescription: String {
+        description
+    }
+
+    /// What `dump` and `po` show: the event's name and whether it carries a correlator.
+    package var customMirror: Mirror {
+        Mirror(self, children: ["event": event, "hasPaymentCorrelator": paymentCorrelator != nil], displayStyle: .struct)
+    }
+}
+
 /// Catalog of event names emitted by the SDK.
 package enum TelemetryEventName {
     // Card-not-present operations

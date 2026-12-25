@@ -61,7 +61,7 @@ struct HeldIdempotencyKeys {
         case notAnswered
     }
 
-    private struct Record {
+    struct Record {
         let key: String
         var reservedAt: ContinuousClock.Instant
         let payment: HeldPaymentDescription?
@@ -177,5 +177,45 @@ struct HeldIdempotencyKeys {
         records = records.filter { _, record in
             record.sending || record.reservedAt.duration(to: now) < maxAge
         }
+    }
+}
+
+extension HeldIdempotencyKeys: CustomStringConvertible, CustomReflectable {
+    /// How many keys are recorded, never a key or the scope it belongs to.
+    var description: String {
+        "HeldIdempotencyKeys(records: \(records.count))"
+    }
+
+    /// What `dump` and `po` show: the same count.
+    var customMirror: Mirror {
+        Mirror(self, children: ["records": records.count], displayStyle: .struct)
+    }
+}
+
+extension HeldIdempotencyKeys.Reservation: CustomStringConvertible, CustomReflectable {
+    /// The attempt and whether the key was reused, never the key or the scope's identifier.
+    var description: String {
+        "Reservation(attempt: \(attempt), reused: \(reused))"
+    }
+
+    /// What `dump` and `po` show: the same two values.
+    var customMirror: Mirror {
+        Mirror(self, children: ["attempt": attempt, "reused": reused], displayStyle: .struct)
+    }
+}
+
+extension HeldIdempotencyKeys.Record: CustomStringConvertible, CustomReflectable {
+    /// What is known about the key's sends, never the key.
+    var description: String {
+        "Record(reservations: \(reservations), sending: \(sending), carried: \(carried))"
+    }
+
+    /// What `dump` and `po` show: the same three values.
+    var customMirror: Mirror {
+        Mirror(
+            self,
+            children: ["reservations": reservations, "sending": sending, "carried": carried],
+            displayStyle: .struct
+        )
     }
 }
