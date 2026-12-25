@@ -359,8 +359,9 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         XCTAssertEqual(sent, 0, "a request was sent")
     }
 
-    /// A live capture's event carries its attempt and correlator, and the route accepts its batch. The route
-    /// answers 202 whatever it records, so the correlator is reported for a search of what was recorded.
+    /// A live capture's event carries its attempt and correlator, and the route takes its batch. A delivered batch
+    /// shows the route took it, not that the event was recorded, so the correlator, a digest of the key and never the
+    /// key, is reported for a search of the recorded events.
     func testKACaptureReportsItsAttemptAndCorrelatorAndTheRouteTakesThem() async throws {
         let carrier = try makeSession()
         let delivered = DeliveredTelemetry(through: TelemetryEndpointTransport(transport: carrier.transport))
@@ -374,19 +375,20 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         let flow = PayabliPayIn(session: session)
 
         let captured = try await flow.capture(request(with: try card()))
+        // Reversed before any assertion that can throw, so a failed run leaves nothing standing.
+        if let transId = captured.transaction?.paymentTransId {
+            await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
+        }
         await TelemetryRecorders.settled()
         await session.telemetry.flush()
 
         let accepted = await delivered.accepted.filter { $0.event == TelemetryEventName.payinCaptureCompleted }
-        XCTAssertEqual(accepted.count, 1, "the capture's event was not accepted by the route")
+        XCTAssertEqual(accepted.count, 1, "the capture's event was not delivered")
         let event = try XCTUnwrap(accepted.first)
         XCTAssertEqual(event.properties["attempt"], "1")
         let correlator = try XCTUnwrap(event.paymentCorrelator, "the capture's event carried no correlator")
         XCTAssertTrue(TelemetryCatalog.isPaymentCorrelator(correlator), correlator)
         LiveEnvironment.report("PAYABLI_CORRELATOR env=\(named.name) paymentCorrelator=\(correlator)")
-        if let transId = captured.transaction?.paymentTransId {
-            await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
-        }
     }
 
     // MARK: - Void
