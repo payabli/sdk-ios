@@ -360,10 +360,12 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     }
 
     /// A live capture's event carries its attempt and correlator, and the route accepts the batch that holds it. The
-    /// correlator, a digest of the key and never the key, is printed so the event can be found.
+    /// correlator, a digest of the key and never the key, is printed when a run asks for identifiers, so the event
+    /// can be found.
     func testKACaptureReportsItsAttemptAndCorrelatorAndTheRouteTakesThem() async throws {
         let carrier = try makeSession()
-        let delivered = DeliveredTelemetry(through: TelemetryEndpointTransport(transport: carrier.transport))
+        let wire = RecordingTransport(sendingThrough: carrier.transport)
+        let delivered = DeliveredTelemetry(through: TelemetryEndpointTransport(transport: wire))
         let session = PayabliSession(config: try PayabliConfig(
             entryPoint: named.entry,
             environment: named.environment,
@@ -377,9 +379,20 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         do {
             captured = try await flow.capture(request(with: try card()))
         } catch let unsettled as PayabliPayInError.Unsettled {
-            // The service may hold the capture, so it is reversed when the error names its transaction.
+            // The service may hold the capture, so it is reversed when the error names its transaction. When it
+            // names none, the payment's reference is what reads it back.
             if let transId = unsettled.paymentTransId {
                 await reverse(transId, on: flow, whenLeftStanding: "the unsettled capture was left standing")
+            } else {
+                LiveEnvironment.reportIdentifier(
+                    "UNSETTLED_REFERENCE",
+                    unsettled.paymentReference ?? "<none>",
+                    env: named.name
+                )
+                XCTFail(
+                    "the capture's outcome is unknown and it may be standing: read it back by the reference "
+                        + "reported as PAYABLI_UNSETTLED_REFERENCE"
+                )
             }
             throw unsettled
         }
@@ -397,8 +410,22 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         let event = try XCTUnwrap(accepted.first)
         XCTAssertEqual(event.properties["attempt"], "1")
         let correlator = try XCTUnwrap(event.paymentCorrelator, "the capture's event carried no correlator")
-        XCTAssertTrue(TelemetryCatalog.isPaymentCorrelator(correlator), correlator)
-        LiveEnvironment.report("PAYABLI_CORRELATOR env=\(named.name) paymentCorrelator=\(correlator)")
+        let sentCorrelators = await wire.bodies.flatMap(Self.paymentCorrelators(ofCaptureEventsIn:))
+        XCTAssertEqual(sentCorrelators, [correlator], "the batch the route took did not carry the capture's correlator")
+        LiveEnvironment.reportIdentifier("CORRELATOR", correlator, env: named.name)
+    }
+
+    /// The correlator of each capture event in a telemetry batch as it was sent.
+    ///
+    /// - Parameter body: a request body the telemetry route was sent.
+    /// - Returns: each capture event's `paymentCorrelator`, in order; empty for a body that is not a batch.
+    private static func paymentCorrelators(ofCaptureEventsIn body: Data) -> [String] {
+        guard let batch = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let events = batch["events"] as? [[String: Any]]
+        else { return [] }
+        return events
+            .filter { $0["event"] as? String == TelemetryEventName.payinCaptureCompleted }
+            .compactMap { $0["paymentCorrelator"] as? String }
     }
 
     // MARK: - Void
@@ -466,10 +493,13 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     }
 }
 
-/// Sends every request through the session's own transport and counts them, so a test can say none went out.
+/// Sends every request through the session's own transport and counts them and keeps their bodies, so a test can say
+/// none went out or read what did.
 private actor RecordingTransport: PayabliTransport {
     private let base: any PayabliTransport
     private(set) var sent = 0
+    /// The body of each request sent, in order; a request with none adds nothing.
+    private(set) var bodies: [Data] = []
 
     init(sendingThrough base: any PayabliTransport) {
         self.base = base
@@ -477,6 +507,7 @@ private actor RecordingTransport: PayabliTransport {
 
     func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
         sent += 1
+        bodies += request.body.map { [$0] } ?? []
         return try await base.perform(request)
     }
 
@@ -485,6 +516,7 @@ private actor RecordingTransport: PayabliTransport {
         decoding: T.Type
     ) async throws -> PayabliV2Envelope<T> {
         sent += 1
+        bodies += request.body.map { [$0] } ?? []
         return try await base.performV2(request, decoding: decoding)
     }
 }
