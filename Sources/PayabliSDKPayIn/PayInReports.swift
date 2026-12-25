@@ -254,7 +254,6 @@ extension PayInAttemptRecord: CustomStringConvertible, CustomReflectable {
         "PayInAttemptRecord(refused: \(wasRefused), attempt: \(reserved.map { String($0.attempt) } ?? "nil"))"
     }
 
-    /// What `dump` and `po` show: the same two values.
     var customMirror: Mirror {
         Mirror(self, children: ["refused": wasRefused, "attempt": reserved?.attempt as Any], displayStyle: .class)
     }
@@ -266,7 +265,6 @@ extension PayInAttemptRecord.Reserved: CustomStringConvertible, CustomReflectabl
         "Reserved(attempt: \(attempt))"
     }
 
-    /// What `dump` and `po` show: the attempt number.
     var customMirror: Mirror {
         Mirror(self, children: ["attempt": attempt], displayStyle: .struct)
     }

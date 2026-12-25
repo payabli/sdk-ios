@@ -67,19 +67,4 @@ package struct TelemetryEventBody: Encodable, Sendable {
     }
 }
 
-extension TelemetryEventBody: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    /// The event's name and whether it carries a correlator, never the correlator itself.
-    package var description: String {
-        "TelemetryEventBody(event: \(event), paymentCorrelator: \(paymentCorrelator == nil ? "nil" : "<redacted>"))"
-    }
-
-    /// What `String(reflecting:)` prints: the same as ``description``.
-    package var debugDescription: String {
-        description
-    }
-
-    /// What `dump` and `po` show: the event's name and whether it carries a correlator.
-    package var customMirror: Mirror {
-        Mirror(self, children: ["event": event, "hasPaymentCorrelator": paymentCorrelator != nil], displayStyle: .struct)
-    }
-}
+extension TelemetryEventBody: TelemetryEventRedacting {}

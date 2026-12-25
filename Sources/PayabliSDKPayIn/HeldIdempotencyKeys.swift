@@ -207,7 +207,6 @@ extension HeldIdempotencyKeys: CustomStringConvertible, CustomReflectable {
         "HeldIdempotencyKeys(records: \(records.count))"
     }
 
-    /// What `dump` and `po` show: the same count.
     var customMirror: Mirror {
         Mirror(self, children: ["records": records.count], displayStyle: .struct)
     }
@@ -219,7 +218,6 @@ extension HeldIdempotencyKeys.Reservation: CustomStringConvertible, CustomReflec
         "Reservation(attempt: \(attempt), reused: \(reused))"
     }
 
-    /// What `dump` and `po` show: the same two values.
     var customMirror: Mirror {
         Mirror(self, children: ["attempt": attempt, "reused": reused], displayStyle: .struct)
     }
@@ -231,7 +229,6 @@ extension HeldIdempotencyKeys.Record: CustomStringConvertible, CustomReflectable
         "Record(reservations: \(reservations), sending: \(sending), carried: \(carried))"
     }
 
-    /// What `dump` and `po` show: the same three values.
     var customMirror: Mirror {
         Mirror(
             self,
