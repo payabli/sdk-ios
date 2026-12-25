@@ -185,6 +185,22 @@ struct HeldIdempotencyKeys {
     }
 }
 
+extension HeldKeyScope: CustomStringConvertible, CustomReflectable {
+    /// The route alone, never the reference or the transaction it names.
+    var description: String {
+        switch self {
+        case .capture: "HeldKeyScope.capture"
+        case .authorize: "HeldKeyScope.authorize"
+        case .captureAuthorized: "HeldKeyScope.captureAuthorized"
+        case .void: "HeldKeyScope.void"
+        }
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: [:], displayStyle: .enum)
+    }
+}
+
 extension HeldIdempotencyKeys: CustomStringConvertible, CustomReflectable {
     /// How many keys are recorded, never a key or the scope it belongs to.
     var description: String {

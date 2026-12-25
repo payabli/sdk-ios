@@ -2,12 +2,14 @@
 @testable import PayabliSDKPayIn
 import XCTest
 
-/// No type that holds a payment's idempotency key, its correlator or the identifier its key is held under prints any
-/// of them where a description reaches: an assertion failure, a crash report, `dump` or `po`.
+/// The types that hold a payment's idempotency key, its correlator, the identifier its key is held under or what the
+/// payment describes print none of them where a description reaches: an assertion failure, a crash report, `dump`.
 final class HeldKeyDescriptionTests: XCTestCase {
     private static let key = "3f2a1c4e-0b6d-4e8f-9a1b-2c3d4e5f6a7b"
     private static let correlator = TelemetryPaymentCorrelator(idempotencyKey: key)
     private static let transId = "trans-sentinel-77"
+    private static let reference = "reference-sentinel-55"
+    private static let orderId = "order-sentinel-33"
 
     func testAReservationPrintsItsAttemptAndNotItsKeyOrTransaction() throws {
         var keys = HeldIdempotencyKeys()
@@ -66,6 +68,39 @@ final class HeldKeyDescriptionTests: XCTestCase {
         for rendering in Self.renderings(of: record) {
             XCTAssertFalse(rendering.contains("correlator"), rendering)
             assertHidesTheKey(rendering)
+        }
+    }
+
+    func testAScopePrintsItsRouteAndNotTheReferenceOrTransactionItNames() {
+        let scopes: [HeldKeyScope] = [
+            .capture(reference: Self.reference),
+            .authorize(reference: Self.reference),
+            .captureAuthorized(transId: Self.transId),
+            .void(transId: Self.transId)
+        ]
+
+        for scope in scopes {
+            XCTAssertTrue(String(describing: scope).hasPrefix("HeldKeyScope."), String(describing: scope))
+            for rendering in Self.renderings(of: scope) {
+                XCTAssertFalse(rendering.contains(Self.reference), rendering)
+                assertHidesTheKey(rendering)
+            }
+        }
+    }
+
+    func testAHeldPaymentDescriptionPrintsNoneOfThePaymentsFields() {
+        let payment = HeldPaymentDescription(PayabliPayInRequest(
+            paymentMethod: .cash,
+            options: PayabliPayInRequestConfiguration(
+                paymentDetails: PayabliPayInPaymentDetails(totalAmount: 4321.98),
+                orderId: Self.orderId
+            )
+        ))
+
+        for rendering in Self.renderings(of: payment) {
+            XCTAssertTrue(rendering.contains("HeldPaymentDescription"), rendering)
+            XCTAssertFalse(rendering.contains(Self.orderId), rendering)
+            XCTAssertFalse(rendering.contains("4321"), rendering)
         }
     }
 

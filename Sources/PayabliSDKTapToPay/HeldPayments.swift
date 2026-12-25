@@ -68,7 +68,7 @@ package final class HeldPayments: @unchecked Sendable {
 
 /// A payment whose card was read and whose close was not confirmed: what a failed close reports, and the key a
 /// confirmed close settles. Its description names neither the payment nor the key.
-struct HeldPayment: CustomStringConvertible {
+struct HeldPayment: CustomStringConvertible, CustomReflectable {
     let paymentTransId: String
     let outcome: CardReadOutcome
     let key: String
@@ -92,5 +92,9 @@ struct HeldPayment: CustomStringConvertible {
 
     var description: String {
         "HeldPayment(outcome: \(outcome), resentKey: \(resentKey))"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["outcome": outcome, "resentKey": resentKey], displayStyle: .struct)
     }
 }

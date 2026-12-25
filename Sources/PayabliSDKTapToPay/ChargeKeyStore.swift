@@ -155,13 +155,17 @@ package final class ChargeKeyStore: @unchecked Sendable {
 
 extension ChargeKeyStore {
     /// A reserved key, whether it was already held, and when this send reserved it. Its description names neither.
-    struct Reservation: CustomStringConvertible {
+    struct Reservation: CustomStringConvertible, CustomReflectable {
         let key: String
         let reused: Bool
         let reservedAt: ContinuousClock.Instant
 
         var description: String {
             "Reservation(reused: \(reused))"
+        }
+
+        var customMirror: Mirror {
+            Mirror(self, children: ["reused": reused], displayStyle: .struct)
         }
     }
 
@@ -177,7 +181,7 @@ extension ChargeKeyStore {
 
 /// One entry point's charge under one environment, and the key its repeat carries. Its description names neither the
 /// entry point nor the key.
-private final class ChargeAttempt: CustomStringConvertible {
+private final class ChargeAttempt: CustomStringConvertible, CustomReflectable {
     let entry: String
     let environment: String
     let key: String
@@ -195,6 +199,10 @@ private final class ChargeAttempt: CustomStringConvertible {
 
     var description: String {
         "ChargeAttempt(underWay: \(underWay))"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: ["underWay": underWay], displayStyle: .class)
     }
 
     var slot: String {
