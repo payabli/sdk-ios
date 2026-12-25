@@ -60,20 +60,32 @@ package struct TelemetryEvent: Encodable, Sendable {
     }
 }
 
-/// An event, as the client records it or as it goes on the wire, that prints its name and whether it carries a
-/// correlator, never the correlator itself.
+/// An event, as the client records it or as it goes on the wire, that prints its name, its properties' keys and
+/// whether it carries a correlator. A property's value may be an error's reason or a service's code, so it is left out,
+/// and so is the correlator.
 package protocol TelemetryEventRedacting: CustomStringConvertible, CustomReflectable {
     var event: String { get }
+    var properties: [String: String] { get }
     var paymentCorrelator: String? { get }
 }
 
 package extension TelemetryEventRedacting {
     var description: String {
-        "\(Self.self)(event: \(event), paymentCorrelator: \(paymentCorrelator == nil ? "nil" : "<redacted>"))"
+        let keys = properties.keys.sorted().joined(separator: ", ")
+        let correlator = paymentCorrelator == nil ? "nil" : "<redacted>"
+        return "\(Self.self)(event: \(event), properties: [\(keys)], paymentCorrelator: \(correlator))"
     }
 
     var customMirror: Mirror {
-        Mirror(self, children: ["event": event, "hasPaymentCorrelator": paymentCorrelator != nil], displayStyle: .struct)
+        Mirror(
+            self,
+            children: [
+                "event": event,
+                "propertyKeys": properties.keys.sorted(),
+                "hasPaymentCorrelator": paymentCorrelator != nil
+            ],
+            displayStyle: .struct
+        )
     }
 }
 

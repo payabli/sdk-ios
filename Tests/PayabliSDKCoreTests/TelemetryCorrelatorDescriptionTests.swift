@@ -6,6 +6,7 @@ import XCTest
 final class TelemetryCorrelatorDescriptionTests: XCTestCase {
     private static let key = "3f2a1c4e-0b6d-4e8f-9a1b-2c3d4e5f6a7b"
     private static let correlator = TelemetryPaymentCorrelator(idempotencyKey: key)
+    private static let reason = "Declined at sentinel-6612"
 
     func testACorrelatorPrintsNeitherItsValueNorItsKey() {
         for rendering in Self.renderings(of: Self.correlator) {
@@ -24,6 +25,28 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
         }
     }
 
+    func testAnEventAndItsWireBodyPrintTheirPropertiesKeysAndNotTheirValues() {
+        let event = Self.event(paymentCorrelator: Self.correlator.value, properties: ["attempt": "1", "reason": Self.reason])
+        let body = TelemetryEventBody(
+            event,
+            facts: TelemetryDeviceFacts(deviceType: nil, deviceOs: "Ios", osVersion: nil, modelName: nil, packageName: nil)
+        )
+
+        XCTAssertEqual(
+            String(describing: event),
+            "TelemetryEvent(event: payin.capture.completed, properties: [attempt, reason], paymentCorrelator: <redacted>)"
+        )
+        XCTAssertEqual(
+            String(describing: body),
+            "TelemetryEventBody(event: payin.capture.completed, properties: [attempt, reason], paymentCorrelator: <redacted>)"
+        )
+        for rendering in Self.renderings(of: event) + Self.renderings(of: body) {
+            XCTAssertTrue(rendering.contains("reason"), rendering)
+            XCTAssertFalse(rendering.contains(Self.reason), rendering)
+            XCTAssertFalse(rendering.contains(Self.correlator.value), rendering)
+        }
+    }
+
     func testAWireBodyAndItsBatchPrintTheEventsNameAndNotItsCorrelator() {
         let body = TelemetryEventBody(
             Self.event(paymentCorrelator: Self.correlator.value),
@@ -37,7 +60,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
         }
     }
 
-    private static func event(paymentCorrelator: String?) -> TelemetryEvent {
+    private static func event(paymentCorrelator: String?, properties: [String: String] = ["attempt": "1"]) -> TelemetryEvent {
         TelemetryEvent(
             sdkVersion: "0.1.0",
             sessionId: "session",
@@ -45,7 +68,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
             entry: "entry",
             environment: "sandbox",
             event: TelemetryEventName.payinCaptureCompleted,
-            properties: ["attempt": "1"],
+            properties: properties,
             paymentCorrelator: paymentCorrelator
         )
     }
