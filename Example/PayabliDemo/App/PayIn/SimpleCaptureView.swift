@@ -12,7 +12,7 @@ struct SimpleCaptureView: View {
     @ObservedObject var saveFlow: PayInFlowHandle
 
     @EnvironmentObject private var demoCustomer: DemoCustomerSetting
-    @State private var customization = PayInFormCustomization()
+    @State private var customization = PayInFormCustomization.atLaunch
     @State private var operation: PayInOperation = .capture
     /// Off by default, and not kept between launches.
     @State private var offersAuthorize = false
@@ -229,6 +229,7 @@ struct SimpleCaptureView: View {
                 Toggle("Customer section first", isOn: $customization.customerSectionFirst)
                     .disabled(!customization.showsCustomerSection)
                 Toggle("Require a customer number", isOn: $customization.requiresCustomerNumber)
+                Toggle("Billing postal code", isOn: $customization.showsBillingPostalCode)
             }
 
             Section("Formatting") {
