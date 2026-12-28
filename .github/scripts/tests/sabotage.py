@@ -59,6 +59,7 @@ REPORT_YML = ".github/workflows/nightly-report.yml"
 INTERFACE_YML = ".github/workflows/public-interface.yml"
 SOURCE_YML = ".github/workflows/source-branch.yml"
 REPORTS_YML = ".github/workflows/pr-reports.yml"
+LOG_GUARD_YML = ".github/workflows/log-guard.yml"
 HARDWARE_LIST = ".github/hardware-only-tests.txt"
 HELPER = ".github/scripts/hardware-only-skips.sh"
 REPORT = ".github/scripts/nightly_report.py"
@@ -692,6 +693,18 @@ MUTATIONS = [
     Mutation(
         "Dependabot raises one pull request per action",
         ".github/dependabot.yml", '    groups:\n', '    ungrouped:\n', "W23", "workflows",
+    ),
+    Mutation(
+        "the log guard's rules are split into more parts than there are jobs",
+        LOG_GUARD_YML, "/${{ strategy.job-total }}", "/5", "W27", "workflows",
+    ),
+    Mutation(
+        "a log guard job runs the cases and breaks no rule",
+        LOG_GUARD_YML, ' --mutate "$PART"', "", "W27", "workflows",
+    ),
+    Mutation(
+        "one log guard job's failure cancels the others",
+        LOG_GUARD_YML, "fail-fast: false", "fail-fast: true", "W27b", "workflows",
     ),
     Mutation(
         "a dispatch off main runs the check job",
