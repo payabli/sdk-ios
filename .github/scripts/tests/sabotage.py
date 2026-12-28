@@ -46,6 +46,7 @@ COPIED = (
     ".github/workflows/public-interface.yml",
     ".github/workflows/source-branch.yml",
     ".github/workflows/pr-reports.yml",
+    ".github/workflows/log-guard.yml",
     ".github/dependabot.yml",
     ".github/hardware-only-tests.txt",
     ".github/scripts/release-version.sh",
