@@ -90,11 +90,11 @@ final class PayInPaymentFlowTokenStorageClient: Sendable {
         do {
             let decoded = try decoder.decode(PayabliPayInTokenStorageAPIResponse.self, from: response.body)
             let approved = decoded.isSuccess == true || decoded.responseData?.resultCode == 1
-            guard approved else {
+            guard approved || decoded.isOutcomeUnreadable else {
                 throw PayabliPayInError.Refused(failure: decoded.failure(httpStatusCode: response.statusCode))
             }
-            // The method may still have been stored, so a success that names none is not a refusal.
-            guard let storedMethodId = decoded.responseData?.referenceId?.trimmed, !storedMethodId.isEmpty else {
+            // The method may still have been stored, so an unread outcome or a success that names none is not a refusal.
+            guard approved, let storedMethodId = decoded.responseData?.referenceId?.trimmed, !storedMethodId.isEmpty else {
                 throw PayabliPayInError.Undecodable(
                     reason: "The response could not be read.",
                     httpStatus: response.statusCode

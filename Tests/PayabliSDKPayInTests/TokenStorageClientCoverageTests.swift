@@ -344,6 +344,31 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         }
     }
 
+    /// With no `isSuccess`, an outcome that cannot be read says neither stored nor refused.
+    func testAnOutcomeThatCannotBeReadIsUndecodableNotARefusal() async {
+        let unreadable = [
+            #"{"referenceId":7,"resultCode":1}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"methodReferenceId":7}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"resultText":7}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"explanation":{}}"#,
+            #"{"referenceId":"stored-1","resultCode":1,"todoAction":[]}"#,
+            #"{"resultCode":2,"resultText":7}"#,
+            #"{"resultCode":2,"referenceId":7}"#,
+            #""stored-1""#, "[]", "7", "true",
+            #"{"referenceId":"stored-1","resultCode":"x"}"#,
+            #"{"referenceId":"stored-1","resultCode":""}"#,
+            #"{"referenceId":"stored-1","resultCode":true}"#,
+            #"{"referenceId":"stored-1","resultCode":{}}"#
+        ]
+        for responseData in unreadable {
+            let error = await storeFailure(#"{"responseText":"Success","responseData":\#(responseData)}"#)
+            let undecodable = error as? PayabliPayInError.Undecodable
+            XCTAssertNotNil(undecodable, "\(responseData): \(error.map { "\(type(of: $0))" } ?? "stored")")
+            XCTAssertEqual(undecodable?.reason, "The response could not be read.", responseData)
+            XCTAssertEqual(undecodable?.httpStatus, 201, responseData)
+        }
+    }
+
     /// An answer that can be read and claims no success is a refusal, and so is one that says it refused.
     func testAReadableAnswerThatClaimsNoSuccessIsStillARefusal() async {
         let bodies = [
