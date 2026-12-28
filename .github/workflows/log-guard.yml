@@ -3,7 +3,8 @@ name: Log guard rule breaks
 # `Scripts/check-log-symbols.py` decides whether any SDK code can write to the log or the console. CI's SDK job
 # runs it on every pull request, with its tests. This workflow adds the slow half of those tests: each rule of the
 # check is broken in turn, and a case must go red for every break. It compiles its own fixtures, so it needs no
-# SDK build, and on a hosted runner it takes longer than the SDK job's step allows.
+# SDK build, and on a hosted runner it takes longer than the SDK job's step allows. The rules are shared between
+# parallel jobs: every job runs the cases on the unbroken check, then breaks its own part of the rules.
 #
 # Path-filtered, so a pull request that does not touch the check pays nothing for it. That also means it must not
 # be made a required check: a required check that never runs blocks a merge rather than passing it.
@@ -37,9 +38,15 @@ defaults:
 
 jobs:
   rule-breaks:
-    name: Log guard rule breaks
+    name: Log guard rule breaks (${{ matrix.part }})
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 60
+    strategy:
+      # One part's failure does not hide another's.
+      fail-fast: false
+      matrix:
+        # The step reads the job's index and the number of jobs, so adding the next number is the whole change.
+        part: [0, 1, 2, 3]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,4 +57,6 @@ jobs:
       - uses: ./.github/actions/ios-toolchain
 
       - name: Break each rule
-        run: python3 Scripts/tests/check-log-symbols-test.py --mutate
+        env:
+          PART: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: python3 Scripts/tests/check-log-symbols-test.py --mutate "$PART"
