@@ -474,6 +474,26 @@ final class TokenStorageClientCoverageTests: XCTestCase {
         }
     }
 
+    /// A success flag that is not a boolean says neither stored nor refused, whatever else the answer carries.
+    func testASuccessFlagOfTheWrongTypeIsUndecodable() async {
+        for flag in [#""true""#, "1"] {
+            let error = await storeFailure(
+                #"{"responseText":"Success","isSuccess":\#(flag),"responseData":{"referenceId":"stored-1","resultCode":1}}"#
+            )
+            let undecodable = error as? PayabliPayInError.Undecodable
+            XCTAssertEqual(undecodable?.reason, "Failed to decode payment method response", flag)
+            XCTAssertEqual(undecodable?.httpStatus, 201, flag)
+        }
+    }
+
+    /// A message that is not text makes the whole answer unreadable, a stated refusal included.
+    func testAMessageOfTheWrongTypeIsUndecodable() async {
+        let error = await storeFailure(#"{"responseText":7,"isSuccess":false}"#)
+        let undecodable = error as? PayabliPayInError.Undecodable
+        XCTAssertEqual(undecodable?.reason, "Failed to decode payment method response")
+        XCTAssertEqual(undecodable?.httpStatus, 201)
+    }
+
     func testAResultCodeSentAsTextIsRead() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: CoverageMockTransport(responseBody: """
         {"responseText":"Success","responseData":{"referenceId":"stored-1","resultCode":"1"}}
