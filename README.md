@@ -259,13 +259,21 @@ PayabliSession.setLogLevel(.debug)
 #endif
 ```
 
+From Objective-C:
+
+```objc
+#if DEBUG
+[PayabliSessionObjC setLogLevel:PayabliLogLevelCodeDebug];
+#endif
+```
+
 Turn logging on only in your app's own debug build. Records go to the system log, and warnings, errors and faults
-are kept on the device. With Swift Package Manager, a debug build shows each record's text, and a release build
-shows it as `<private>`. The XCFrameworks attached to a release show it as `<private>` in every build of your app.
+are kept on the device. With Swift Package Manager, a debug build writes each record's text as public, and a
+release build writes it as private. The XCFrameworks attached to a release always write it as private. The system
+log on a device shows private text as `<private>`; the simulator can show it in full.
 
 `.none` turns the SDK's logs off. It doesn't turn off telemetry, the events described under
-[Privacy and data collection](#privacy-and-data-collection). From Objective-C, call
-`[PayabliSessionObjC setLogLevel:PayabliLogLevelCodeDebug]`.
+[Privacy and data collection](#privacy-and-data-collection).
 
 ## Take a payment
 
