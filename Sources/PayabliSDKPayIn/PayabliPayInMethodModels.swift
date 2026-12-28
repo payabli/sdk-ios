@@ -342,8 +342,6 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
     let todoAction: String?
     let customerId: Int64?
     let methodReferenceId: String?
-    /// Whether the answer carried a result code that could not be read as a whole number.
-    private(set) var isResultCodeUnreadable = false
 
     init(
         referenceId: String? = nil,
@@ -377,7 +375,6 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         referenceId = try c.decodeIfPresent(String.self, forKey: .referenceId)
         resultCode = c.decodeLossyIntIfPresent(forKey: .resultCode)
-        isResultCodeUnreadable = try resultCode == nil && c.contains(.resultCode) && !c.decodeNil(forKey: .resultCode)
         resultText = try c.decodeIfPresent(String.self, forKey: .resultText)
         explanation = try c.decodeIfPresent(String.self, forKey: .explanation)
         todoAction = try c.decodeIfPresent(String.self, forKey: .todoAction)
@@ -386,34 +383,15 @@ struct PayabliPayInTokenStorageAPIResponseData: Codable, Sendable, Equatable {
     }
 }
 
-/// Any key an answer carries, whatever its name.
-private struct AnyKey: CodingKey {
-    let stringValue: String
-    var intValue: Int? {
-        nil
-    }
-
-    init(stringValue: String) {
-        self.stringValue = stringValue
-    }
-
-    init?(intValue _: Int) {
-        nil
-    }
-}
-
 struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     let isSuccess: Bool?
-    let responseText: String?
+    let responseText: String
     let responseCode: Int?
     let responseData: PayabliPayInTokenStorageAPIResponseData?
-    /// Whether the answer carried a `responseData`, or a result code in it, that could not be read, or carried fields
-    /// but no message and no outcome.
-    private(set) var isOutcomeUnreadable = false
 
     init(
         isSuccess: Bool? = nil,
-        responseText: String? = nil,
+        responseText: String,
         responseCode: Int? = nil,
         responseData: PayabliPayInTokenStorageAPIResponseData? = nil
     ) {
@@ -433,19 +411,9 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         isSuccess = try c.decodeIfPresent(Bool.self, forKey: .isSuccess)
-        responseText = try c.decodeIfPresent(String.self, forKey: .responseText)
+        responseText = try c.decode(String.self, forKey: .responseText)
         responseCode = c.decodeLossyIntIfPresent(forKey: .responseCode)
-        do {
-            responseData = try c.decodeIfPresent(PayabliPayInTokenStorageAPIResponseData.self, forKey: .responseData)
-            isOutcomeUnreadable = responseData?.isResultCodeUnreadable == true
-        } catch {
-            responseData = nil
-            isOutcomeUnreadable = true
-        }
-        let saysNothing = isSuccess == nil && responseText == nil && responseData?.resultCode == nil
-        if saysNothing, try !decoder.container(keyedBy: AnyKey.self).allKeys.isEmpty {
-            isOutcomeUnreadable = true
-        }
+        responseData = try? c.decodeIfPresent(PayabliPayInTokenStorageAPIResponseData.self, forKey: .responseData)
     }
 
     /// The refusal this answer describes.
@@ -457,7 +425,7 @@ struct PayabliPayInTokenStorageAPIResponse: Codable, Sendable, Equatable {
     func failure(httpStatusCode: Int?, code: String? = nil) -> PayabliPayInFailure {
         PayabliPayInFailure(
             code: code,
-            reason: responseData?.resultText?.trimmed.nilIfEmpty ?? responseText?.trimmed.nilIfEmpty
+            reason: responseData?.resultText?.trimmed.nilIfEmpty ?? responseText.trimmed.nilIfEmpty
                 ?? "Unable to save payment method.",
             explanation: responseData?.explanation,
             action: responseData?.todoAction,
