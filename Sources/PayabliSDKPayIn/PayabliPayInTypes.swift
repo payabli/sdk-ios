@@ -617,6 +617,11 @@ extension String {
         trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Whether this is a US ZIP: exactly five ASCII digits and nothing else, so a caller trims first.
+    var payabliIsUSZip: Bool {
+        count == PayabliPayInInputLimits.postalCodeDigits && allSatisfy { $0.isASCII && ("0" ... "9").contains($0) }
+    }
+
     var payabliCaptureDigitsOnly: String {
         filter { $0.isASCII && ("0" ... "9").contains($0) }
     }

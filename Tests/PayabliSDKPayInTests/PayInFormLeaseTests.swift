@@ -102,8 +102,9 @@ final class PayInFormLeaseTests: XCTestCase {
         firstHost.rootView = Shown(isShown: false, form: form(first, callbacks))
         renderUntil(in: firstHost) { !payIn.formLease.isHeld(by: first) }
         host.rootView = Shown(isShown: true, form: publicForm(on: payIn))
-        renderUntil(in: host) { drawnHeight(in: host) > 0 }
+        renderUntil(in: host) { !payIn.formLease.isFree }
 
+        XCTAssertFalse(payIn.formLease.isFree, "removed and shown again, it takes the free flow")
         XCTAssertGreaterThan(drawnHeight(in: host), 0, "removed and shown again, it draws the free flow")
         XCTAssertEqual(found.times, 1)
     }

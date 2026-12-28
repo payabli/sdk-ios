@@ -19,6 +19,17 @@ enum PayInUIKitHostingSupport {
         return host
     }
 
+    /// Hides the window holding a host this test made and lets it go. Every other window stays held.
+    ///
+    /// - Parameter host: the hosting controller `host(_:)` returned.
+    static func release(_ host: UIViewController) {
+        guard let index = CoverageWindowStore.windows.firstIndex(where: { $0.rootViewController === host }) else {
+            return
+        }
+        CoverageWindowStore.windows[index].isHidden = true
+        CoverageWindowStore.windows.remove(at: index)
+    }
+
     static func waitForRenderedSubviews(
         in view: UIView,
         timeout: TimeInterval = 1
