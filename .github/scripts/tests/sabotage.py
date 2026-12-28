@@ -708,6 +708,30 @@ MUTATIONS = [
         LOG_GUARD_YML, "fail-fast: false", "fail-fast: true", "W27b", "workflows",
     ),
     Mutation(
+        "one log guard job skips its rules",
+        LOG_GUARD_YML, "      - name: Break each rule\n", "      - name: Break each rule\n        if: matrix.part != 2\n",
+        "W27d", "workflows",
+    ),
+    Mutation(
+        "a log guard job passes when a break goes unnoticed",
+        LOG_GUARD_YML, "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n",
+        "W27d", "workflows",
+    ),
+    Mutation(
+        "one job breaks every log guard rule",
+        LOG_GUARD_YML, "part: [0, 1, 2, 3]", "part: [0]", "W27c", "workflows",
+    ),
+    Mutation(
+        "the harness does not run on a pull request changing the log guard's workflow",
+        SCRIPTS_YML,
+        "      - '.github/workflows/log-guard.yml'\n      - '.github/workflows/public-interface.yml'\n"
+        "      - '.github/workflows/source-branch.yml'\n      - '.github/workflows/pr-reports.yml'\n"
+        "      - '.github/hardware-only-tests.txt'\n      # The",
+        "      - '.github/workflows/public-interface.yml'\n"
+        "      - '.github/workflows/source-branch.yml'\n      - '.github/workflows/pr-reports.yml'\n"
+        "      - '.github/hardware-only-tests.txt'\n      # The", "W11", "workflows",
+    ),
+    Mutation(
         "a dispatch off main runs the check job",
         RELEASE_YML, '            echo "::error::a release is dispatched from refs/heads/main, not $GITHUB_REF"\n            exit 1\n',
         '            echo "::error::a release is dispatched from refs/heads/main, not $GITHUB_REF"\n', "R14c", "workflows",

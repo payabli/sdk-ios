@@ -2136,7 +2136,7 @@ def part_of_mutations(text: str) -> tuple[int, int]:
 
 
 def part_to_break(arguments: list[str]) -> tuple[int, int] | None:
-    """Read the command line. An argument it does not know stops the run: ignored, it would skip the mutations and pass.
+    """Read the command line. An argument it does not know stops the run.
 
     - Parameter arguments: the command line, without the script's name.
     - Returns: the part of MUTATIONS to break, or None to break nothing.
@@ -2148,6 +2148,11 @@ def part_to_break(arguments: list[str]) -> tuple[int, int] | None:
 
 
 def mutations_in(part: tuple[int, int]) -> list[tuple[str, str, str]]:
+    """List one part of MUTATIONS.
+
+    - Parameter part: the part's index and the number of parts.
+    - Returns: every mutation whose place in the list belongs to that part.
+    """
     index, total = part
     return MUTATIONS[index::total]
 
