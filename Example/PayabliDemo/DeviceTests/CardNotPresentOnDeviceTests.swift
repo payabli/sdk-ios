@@ -374,7 +374,14 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         let wire = RecordingTransport(sendingThrough: session.transport)
         await delivered.route(through: TelemetryEndpointTransport(transport: wire))
         TelemetryRecorders.install(session.telemetry)
-        defer { TelemetryRecorders.clear() }
+        // The host app's session reports through the process's one channel, so it gets that channel back.
+        defer {
+            if let host = PayabliSession.current {
+                TelemetryRecorders.install(host.telemetry)
+            } else {
+                TelemetryRecorders.clear()
+            }
+        }
         let flow = PayabliPayIn(session: session)
 
         let captured: PayabliPayInResult
@@ -398,9 +405,10 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
             }
             throw unsettled
         }
+        // The code and none of the reason, which is the service's own text.
         let transId = try XCTUnwrap(
             captured.transaction?.paymentTransId,
-            "capture returned no paymentTransId: code=\(captured.code) reason=\(captured.reason ?? "<nil>")"
+            "capture returned no paymentTransId: code=\(captured.code)"
         )
         // Reversed before any assertion on the telemetry.
         await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
@@ -413,7 +421,12 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         XCTAssertEqual(event.properties["attempt"], "1")
         let correlator = try XCTUnwrap(event.paymentCorrelator, "the capture's event carried no correlator")
         let sentCorrelators = await wire.bodies.flatMap(Self.paymentCorrelators(ofCaptureEventsIn:))
-        XCTAssertEqual(sentCorrelators, [correlator], "the batch the route took did not carry the capture's correlator")
+        // A batch the route refused is sent again, so a correlator may appear more than once. A failure names no
+        // correlator, which is printed only when a run asks for identifiers.
+        XCTAssertTrue(
+            Set(sentCorrelators) == [correlator],
+            "a batch sent did not carry the capture's correlator (\(Set(sentCorrelators).count) distinct sent)"
+        )
         LiveEnvironment.reportIdentifier("CORRELATOR", correlator, env: named.name)
     }
 
