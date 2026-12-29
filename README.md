@@ -248,6 +248,33 @@ reinstalls; a device wipe, or moving to another phone even from a backup, gives 
 after a restart. From Objective-C, read `PayabliSessionObjC.deviceId`, which is also `nil` before the
 session is initialized.
 
+### Diagnostic logs
+
+The SDK writes no logs until your app calls `PayabliSession.setLogLevel(_:)`, which you can call before
+`PayabliSession.initialize`.
+
+```swift
+#if DEBUG
+PayabliSession.setLogLevel(.debug)
+#endif
+```
+
+From Objective-C:
+
+```objc
+#if DEBUG
+[PayabliSessionObjC setLogLevel:PayabliLogLevelCodeDebug];
+#endif
+```
+
+Turn logging on only in your app's own debug build. Records go to the system log, and warnings, errors and faults
+are kept on the device. With Swift Package Manager, a debug build writes each record's text as public, and a
+release build writes it as private. The XCFrameworks attached to a release always write it as private. The system
+log on a device shows private text as `<private>`; the simulator can show it in full.
+
+`.none` turns the SDK's logs off. It doesn't turn off telemetry, the events described under
+[Privacy and data collection](#privacy-and-data-collection).
+
 ## Take a payment
 
 ### Card-not-present
