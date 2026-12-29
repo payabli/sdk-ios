@@ -114,7 +114,7 @@ final class StoredMethodRoundTripTests: XCTestCase {
         _ = try await component.capture(PayabliPayInRequest(
             paymentMethod: .stored(PayabliPayInPaymentMethod.Stored(
                 method: stored.method,
-                storedMethodId: try XCTUnwrap(stored.storedMethodId)
+                storedMethodId: stored.storedMethodId
             )),
             options: PayabliPayInRequestConfiguration(
                 paymentDetails: PayabliPayInPaymentDetails(totalAmount: 1)

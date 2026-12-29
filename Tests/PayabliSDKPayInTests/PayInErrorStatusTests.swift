@@ -376,6 +376,21 @@ final class PayInErrorStatusTests: XCTestCase {
         XCTAssertEqual(refused.rawCode, "9005")
     }
 
+    /// A field of the wrong type does not hide the code that names a refused payer.
+    func testAStoreWithThePayerRefusedBesideAnUnreadableFieldIsStillADecline() async throws {
+        let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
+            statusCode: 400,
+            responseBody: #"{"code":"E1001","responseCode":9005,"responseText":7}"#
+        ))
+
+        let error = await failure { _ = try await client.addMethod(entryPoint: "entry", paymentMethod: .card(Self.card)) }
+
+        let refused = try XCTUnwrap(error as? PayabliPayInError.Refused, "got \(error)")
+        XCTAssertEqual(refused.failure.reason, "Unable to save payment method.")
+        XCTAssertEqual(refused.httpStatus, 400)
+        XCTAssertEqual(refused.rawCode, "9005")
+    }
+
     func testAStoreBadRequestWithNoTextKeepsItsCode() async throws {
         let client = PayInPaymentFlowTokenStorageClient(transport: MockPaymentCaptureTransport(
             statusCode: 400,
