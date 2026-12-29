@@ -16,13 +16,16 @@ public enum LogLevel: Comparable, Sendable {
 }
 
 public extension PayabliSession {
-    /// Names the cutoff for the SDK's diagnostic records. No record is held back by it yet.
+    /// Sets the cutoff for the SDK's diagnostic records.
     ///
-    /// Callable before ``initialize(config:)``.
+    /// Callable before ``initialize(config:)``. Until it is called the SDK writes no records, and the level set
+    /// stays in force across a new session.
     ///
-    /// - Parameter level: the lowest severity asked for.
+    /// An SDK built for release, as its XCFrameworks are, writes each record's text as private, which the log shows
+    /// as `<private>`.
+    ///
+    /// - Parameter level: the lowest severity to write; ``LogLevel/none`` writes nothing.
     static func setLogLevel(_ level: LogLevel) {
-        // Nothing reads the level yet, so it is dropped here.
-        _ = level
+        LogLevelSetting.shared.setExplicit(level)
     }
 }

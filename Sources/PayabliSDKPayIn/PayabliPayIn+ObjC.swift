@@ -8,7 +8,7 @@ private let payInObjCErrorDomain = "com.payabli.payIn"
 /// ``PayabliPayInStoredMethod``'s.
 @objc(PayabliPayInStoredMethodObjC)
 public final class PayabliPayInStoredMethodObjC: NSObject {
-    @objc public let storedMethodId: String?
+    @objc public let storedMethodId: String
     @objc public let method: String
     @objc public let methodReferenceId: String?
     @objc public let customerId: NSNumber?

@@ -127,7 +127,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         // The token itself is never printed. `PayabliLogger`'s rules put tokens
         // outside every privacy level, and a stored method is reusable, so a run's
         // output would carry a way to charge the card again.
-        let token = try XCTUnwrap(stored.storedMethodId ?? stored.methodReferenceId, "no stored token came back")
+        let token = stored.storedMethodId
         XCTAssertFalse(token.isEmpty)
         XCTAssertEqual(stored.method, .card)
         LiveEnvironment.report("PAYABLI_STORED_METHOD env=\(named.name) returned=yes")
@@ -259,7 +259,7 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
                 customerData: PayInDemoCustomer.customerData
             )
         ))
-        let storedMethodId = try XCTUnwrap(stored.storedMethodId, "no stored method came back")
+        let storedMethodId = stored.storedMethodId
         return .stored(PayabliPayInPaymentMethod.Stored(method: stored.method, storedMethodId: storedMethodId))
     }
 

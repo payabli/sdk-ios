@@ -3,7 +3,7 @@ import XCTest
 
 /// A request meets `String(describing:)` in assertion failures and diagnostic output, so the request
 /// family's descriptions print kinds and flags: every value a payer entered stays out, on the two
-/// requests a host builds and on each type they carry.
+/// requests a host builds and on each type they carry. A stored method's identifiers stay out of every route.
 final class PayabliPayInRequestDescriptionTests: XCTestCase {
     func testDescribingACardStoreRequestExposesNoneOfItsValues() {
         let request = PayabliPayInStoreRequest(
@@ -148,6 +148,61 @@ final class PayabliPayInRequestDescriptionTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testNoPrintingRouteShowsAStoredMethodsIdentifiers() throws {
+        let stored = PayabliPayInStoredMethod(
+            storedMethodId: Self.storedMethodId,
+            method: .card,
+            methodReferenceId: "ref_8822",
+            customerId: 987_654_321
+        )
+        let charged = PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: Self.storedMethodId)
+        let holders: [Any] = [
+            stored,
+            PayabliPayInResult(storedPaymentMethod: stored),
+            PayabliPayInFormSuccess.method(stored),
+            PayabliPayInStoredMethodObjC(stored),
+            charged,
+            PayabliPayInPaymentMethod.stored(charged),
+            PayabliPayInRequest(
+                paymentMethod: .stored(charged),
+                options: PayabliPayInRequestConfiguration(paymentDetails: Self.details)
+            ),
+            try XCTUnwrap(PayabliPayInRequestObjC.stored(storedMethodId: Self.storedMethodId, method: "card", totalAmount: 1))
+        ]
+
+        for holder in holders {
+            var dumped = ""
+            dump(holder, to: &dumped)
+            for (route, rendered) in [
+                ("describing", String(describing: holder)),
+                ("reflecting", String(reflecting: holder)),
+                ("dump", dumped)
+            ] {
+                for value in [Self.storedMethodId, "ref_8822", "987654321"] {
+                    XCTAssertFalse(rendered.contains(value), "\(route) shows an identifier of \(type(of: holder))")
+                }
+            }
+        }
+    }
+
+    func testAStoredMethodPrintsItsTypeAloneAndMirrorsNoField() {
+        let stored = PayabliPayInStoredMethod(
+            storedMethodId: Self.storedMethodId,
+            method: .card,
+            methodReferenceId: nil,
+            customerId: nil
+        )
+        let charged = PayabliPayInPaymentMethod.Stored(method: .card, storedMethodId: Self.storedMethodId)
+
+        XCTAssertEqual(String(describing: stored), "PayabliPayInStoredMethod")
+        XCTAssertEqual(String(describing: charged), "PayabliPayInPaymentMethod.Stored")
+        XCTAssertEqual(Mirror(reflecting: stored).children.count, 0)
+        XCTAssertEqual(Mirror(reflecting: charged).children.count, 0)
+        let bridged = PayabliPayInStoredMethodObjC(stored)
+        XCTAssertEqual(Mirror(reflecting: bridged).children.count, 0)
+        XCTAssertTrue(String(describing: bridged).hasPrefix("<PayabliPayInStoredMethodObjC: 0x"), "keeps its address")
     }
 
     func testDescribingTheOptionsExposesNoPayerValues() {

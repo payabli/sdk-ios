@@ -242,6 +242,29 @@ final class PayabliPayInFormCallbackTests: XCTestCase {
         XCTAssertEqual(stored.storedMethodId, "stored-123")
     }
 
+    func testAStoreReportedWithoutAnIdentifierReachesTheFormAsAFailure() async {
+        let recorder = CallbackRecorder()
+        let form = filledBankForm(
+            on: storeFlow(
+                on: MockPaymentCaptureTransport(statusCode: 200, responseBody: Self.storedWithoutIdentifierBody)
+            ),
+            operation: .storePaymentMethod(),
+            recorder: recorder
+        )
+
+        form.submitForOutcome()
+        await waitUntil { !recorder.successes.isEmpty || !recorder.failures.isEmpty }
+
+        XCTAssertEqual(recorder.successes.count, 0, "a store with no identifier reports no completion")
+        guard recorder.failures.count == 1 else {
+            return XCTFail("one failure, not \(recorder.failures.count)")
+        }
+        guard recorder.failures[0] is PayabliPayInError.Undecodable else {
+            return XCTFail("Wrong error: \(type(of: recorder.failures[0]))")
+        }
+        XCTAssertEqual(recorder.failures[0].type, .decodingError)
+    }
+
     func testAStoresRefusalReportsTheStoresOwnFailureItThrew() async {
         let recorder = CallbackRecorder()
         let form = filledBankForm(
@@ -508,6 +531,10 @@ final class PayabliPayInFormCallbackTests: XCTestCase {
         "methodReferenceId": "stored-123"
       }
     }
+    """
+
+    private static let storedWithoutIdentifierBody = """
+    {"responseText": "Success", "isSuccess": true, "responseData": {"resultCode": 1}}
     """
 
     private static let declineBody = """
