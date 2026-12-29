@@ -451,8 +451,9 @@ successful run of an opted-out tier looks like, so read the skip count rather th
   about to publish, and refuses to publish on a mismatch; that is repaired by regenerating `API/` in a
   reviewed pull request, never bypassed.
 - **`log-guard.yml`** breaks each rule of `Scripts/check-log-symbols.py` in turn, on a pull request or push that
-  changes the check, its allowed list or its tests. `ci.yml` runs the check and its cases on every pull request;
-  this half is too slow for that job. It is path-filtered, so it must not be a required check.
+  changes the check, its allowed list or its tests. Its parallel jobs each break a part of the rules. `ci.yml` runs
+  the check and its cases on every pull request; this half is too slow for that job. It is path-filtered, so it must
+  not be a required check.
 - **`nightly.yml`** runs on a schedule and reports to Slack. It adds what the gate cannot reach: the sample
   app itself, which no pull request can build because `Secrets.swift` is gitignored and is a member of the
   app target; a device-slice compile; both live test bundles compiled, with only

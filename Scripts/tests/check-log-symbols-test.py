@@ -8,15 +8,20 @@ cases written out, one case per name the check refuses calls that name: a C name
 one through C naming a symbol the iOS SDK exports for it, which is checked to demangle to that name. A few cases
 need a tree of their own, such as one with no sink, and run separately. `--mutate` then breaks each guarantee
 listed in MUTATIONS, one at a time and in a copy of the check, and fails unless some case changes its verdict.
+`--mutate INDEX/TOTAL` breaks one part of them, counting from 0, so that several jobs can share the list.
 
-    python3 Scripts/tests/check-log-symbols-test.py [--mutate]
+    python3 Scripts/tests/check-log-symbols-test.py [--mutate [INDEX/TOTAL]]
 """
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -2116,7 +2121,73 @@ CRASHED = re.compile(r"^Traceback \(most recent call last\):|^the check ran past
                      r"|^the check exited with status", re.MULTILINE)
 
 
-def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> list[str]:
+def part_of_mutations(text: str) -> tuple[int, int]:
+    """Read `INDEX/TOTAL`, the part of MUTATIONS to break.
+
+    - Parameter text: the argument, such as `0/4` for the first of four parts.
+    - Returns: the index and the total.
+    """
+    match = re.fullmatch(r"([0-9]+)/([0-9]+)", text)
+    index, total = (int(match[1]), int(match[2])) if match else (0, 0)
+    if index >= total or total > len(MUTATIONS):
+        raise argparse.ArgumentTypeError(f"{text!r} is not INDEX/TOTAL, with INDEX from 0 to TOTAL - 1 "
+                                         f"and TOTAL at most {len(MUTATIONS)}")
+    return index, total
+
+
+def part_to_break(arguments: list[str]) -> tuple[int, int] | None:
+    """Read the command line. An argument it does not know stops the run.
+
+    - Parameter arguments: the command line, without the script's name.
+    - Returns: the part of MUTATIONS to break, or None to break nothing.
+    """
+    parser = argparse.ArgumentParser(description="Test Scripts/check-log-symbols.py.", allow_abbrev=False)
+    parser.add_argument("--mutate", nargs="?", type=part_of_mutations, const=(0, 1), metavar="INDEX/TOTAL",
+                        help="break each guarantee of the check too, or one part of them")
+    return parser.parse_args(arguments).mutate
+
+
+def mutations_in(part: tuple[int, int]) -> list[tuple[str, str, str]]:
+    """List one part of MUTATIONS.
+
+    - Parameter part: the part's index and the number of parts.
+    - Returns: every mutation whose place in the list belongs to that part.
+    """
+    index, total = part
+    return MUTATIONS[index::total]
+
+
+def argument_cases() -> list[tuple[str, bool, str]]:
+    """Check what each command line breaks, and that the parts of the list together are the list.
+
+    - Returns: a label, whether the case passed and its detail, for each case.
+    """
+    def broken_by(arguments: list[str]) -> list[tuple[str, str, str]] | None:
+        part = part_to_break(arguments)
+        return mutations_in(part) if part else None
+
+    def refused(arguments: list[str]) -> bool:
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                part_to_break(arguments)
+        except SystemExit as stop:
+            return stop.code == 2
+        return False
+
+    results = [("no argument breaks nothing", broken_by([]) is None, ""),
+               ("--mutate breaks every rule", broken_by(["--mutate"]) == MUTATIONS, "")]
+    for total in (1, 4, 5, len(MUTATIONS)):
+        parts = [broken_by(["--mutate", f"{index}/{total}"]) or [] for index in range(total)]
+        results.append((f"{total} parts break every rule once",
+                        all(parts) and sorted(sum(parts, [])) == sorted(MUTATIONS), str([len(part) for part in parts])))
+    results += [(f"{shlex.join(arguments)} is refused", refused(arguments), "") for arguments in (
+        ["--mutate", "4/4"], ["--mutate", "0/0"], ["--mutate", "1"], ["--mutate", "0/4/4"], ["--mutate", ""],
+        ["--mutate=-1/4"], ["--mutate", f"0/{len(MUTATIONS) + 1}"], ["--mutat"], ["mutate"])]
+    return results
+
+
+def mutate(mutations: list[tuple[str, str, str]], objects: dict[str, Path], work: Path,
+           baseline: dict[str, bool]) -> list[str]:
     source = CHECK.read_text(encoding="utf-8")
 
     def one(mutation: tuple[str, str, str]) -> str | None:
@@ -2140,10 +2211,11 @@ def mutate(objects: dict[str, Path], work: Path, baseline: dict[str, bool]) -> l
         return None
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        return [problem for problem in pool.map(one, MUTATIONS) if problem]
+        return [problem for problem in pool.map(one, mutations) if problem]
 
 
 def main() -> int:
+    part = part_to_break(sys.argv[1:])
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         CASES.extend(generated_cases())
@@ -2152,6 +2224,7 @@ def main() -> int:
         results += [(f"{symbol} demangles to {name}", names_its_symbol(name, symbol), symbol)
                     for name, symbol in SWIFT_SYMBOLS.items()]
         results.append(("LOGGABLE_TYPES is the list the storage test builds", *listed_types()))
+        results += argument_cases()
         # A check that crashed can still print a refusal's text in its traceback, so a crash fails the case.
         results = [(label, ok and not CRASHED.search(output), output) for label, ok, output in results]
         failed = [(label, output) for label, ok, output in results if not ok]
@@ -2163,11 +2236,13 @@ def main() -> int:
             print(f"\n{len(failed)} of {len(results)} cases failed")
             return 1
         print(f"\n{len(results)} cases passed")
-        if "--mutate" in sys.argv:
-            problems = mutate(objects, work, {label: ok for label, ok, _ in results})
+        if part:
+            mutations = mutations_in(part)
+            problems = mutate(mutations, objects, work, {label: ok for label, ok, _ in results})
             for problem in problems:
                 print(f"SURVIVED {problem}")
-            print(f"{len(MUTATIONS) - len(problems)} of {len(MUTATIONS)} mutations caught")
+            print(f"{len(mutations) - len(problems)} of {len(mutations)} mutations caught"
+                  f" (part {part[0]}/{part[1]} of {len(MUTATIONS)})")
             return 1 if problems else 0
     return 0
 

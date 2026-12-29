@@ -50,6 +50,7 @@ REPORT_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "nightly-report.yml"
 INTERFACE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "public-interface.yml"
 SOURCE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "source-branch.yml"
 REPORTS_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pr-reports.yml"
+LOG_GUARD_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "log-guard.yml"
 HARDWARE_LIST = REPO_ROOT / ".github" / "hardware-only-tests.txt"
 VERSION_SOURCE = "Sources/PayabliSDKCore/PayabliSDKCore.swift"
 GATE_SCRIPT = REPO_ROOT / ".github" / "scripts" / "release-version.sh"
@@ -1283,6 +1284,7 @@ def test_workflows() -> None:
         ".github/workflows/source-branch.yml",
         ".github/workflows/public-interface.yml",
         ".github/workflows/pr-reports.yml",
+        ".github/workflows/log-guard.yml",
         ".github/dependabot.yml",
         VERSION_SOURCE,
         *(f".github/workflows/{name}" for name, _ in tiers),
@@ -2334,6 +2336,19 @@ def test_branch_triggers() -> None:
               and updates[0].get("directory") == "/" and "target-branch" not in updates[0]
               and (updates[0].get("schedule") or {}).get("interval") == "weekly"
               and (updates[0].get("groups") or {}).get("actions", {}).get("patterns") == ["*"], updates)
+
+        # Each job breaks the part its place among the jobs names, so the jobs together break every rule.
+        rule_breaks = yaml.safe_load(LOG_GUARD_WORKFLOW.read_text())["jobs"]["rule-breaks"]
+        strategy = rule_breaks.get("strategy") or {}
+        breaks = next((step for step in rule_breaks["steps"] if step.get("name") == "Break each rule"), {})
+        check("W27 the log guard's jobs share its rules by job index and job count",
+              (breaks.get("env") or {}).get("PART") == "${{ strategy.job-index }}/${{ strategy.job-total }}"
+              and breaks.get("run") == 'python3 Scripts/tests/check-log-symbols-test.py --mutate "$PART"', breaks)
+        check("W27b one log guard job's failure does not stop the others", strategy.get("fail-fast") is False, strategy)
+        check("W27c the log guard's rules are shared between several jobs",
+              len((strategy.get("matrix") or {}).get("part") or []) > 1, strategy)
+        loose = [key for item in (rule_breaks, *rule_breaks["steps"]) for key in ("if", "continue-on-error") if key in item]
+        check("W27d no log guard job or step runs on a condition or passes after a failure", not loose, loose)
 
         # The notes step's own text, run: what it refuses is what the publish job would have nothing to publish.
         notes = workflow_step(RELEASE_WORKFLOW, "check", "Check the release notes are written")

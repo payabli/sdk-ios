@@ -46,6 +46,7 @@ COPIED = (
     ".github/workflows/public-interface.yml",
     ".github/workflows/source-branch.yml",
     ".github/workflows/pr-reports.yml",
+    ".github/workflows/log-guard.yml",
     ".github/dependabot.yml",
     ".github/hardware-only-tests.txt",
     ".github/scripts/release-version.sh",
@@ -59,6 +60,7 @@ REPORT_YML = ".github/workflows/nightly-report.yml"
 INTERFACE_YML = ".github/workflows/public-interface.yml"
 SOURCE_YML = ".github/workflows/source-branch.yml"
 REPORTS_YML = ".github/workflows/pr-reports.yml"
+LOG_GUARD_YML = ".github/workflows/log-guard.yml"
 HARDWARE_LIST = ".github/hardware-only-tests.txt"
 HELPER = ".github/scripts/hardware-only-skips.sh"
 REPORT = ".github/scripts/nightly_report.py"
@@ -692,6 +694,42 @@ MUTATIONS = [
     Mutation(
         "Dependabot raises one pull request per action",
         ".github/dependabot.yml", '    groups:\n', '    ungrouped:\n', "W23", "workflows",
+    ),
+    Mutation(
+        "the log guard's rules are split into more parts than there are jobs",
+        LOG_GUARD_YML, "/${{ strategy.job-total }}", "/5", "W27", "workflows",
+    ),
+    Mutation(
+        "a log guard job runs the cases and breaks no rule",
+        LOG_GUARD_YML, ' --mutate "$PART"', "", "W27", "workflows",
+    ),
+    Mutation(
+        "one log guard job's failure cancels the others",
+        LOG_GUARD_YML, "fail-fast: false", "fail-fast: true", "W27b", "workflows",
+    ),
+    Mutation(
+        "one log guard job skips its rules",
+        LOG_GUARD_YML, "      - name: Break each rule\n", "      - name: Break each rule\n        if: matrix.part != 2\n",
+        "W27d", "workflows",
+    ),
+    Mutation(
+        "a log guard job passes when a break goes unnoticed",
+        LOG_GUARD_YML, "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    continue-on-error: true\n",
+        "W27d", "workflows",
+    ),
+    Mutation(
+        "one job breaks every log guard rule",
+        LOG_GUARD_YML, "part: [0, 1, 2, 3]", "part: [0]", "W27c", "workflows",
+    ),
+    Mutation(
+        "the harness does not run on a pull request changing the log guard's workflow",
+        SCRIPTS_YML,
+        "      - '.github/workflows/log-guard.yml'\n      - '.github/workflows/public-interface.yml'\n"
+        "      - '.github/workflows/source-branch.yml'\n      - '.github/workflows/pr-reports.yml'\n"
+        "      - '.github/hardware-only-tests.txt'\n      # The",
+        "      - '.github/workflows/public-interface.yml'\n"
+        "      - '.github/workflows/source-branch.yml'\n      - '.github/workflows/pr-reports.yml'\n"
+        "      - '.github/hardware-only-tests.txt'\n      # The", "W11", "workflows",
     ),
     Mutation(
         "a dispatch off main runs the check job",
