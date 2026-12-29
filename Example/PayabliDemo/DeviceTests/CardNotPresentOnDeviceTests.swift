@@ -363,14 +363,16 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     /// correlator, a digest of the key and never the key, is printed when a run asks for identifiers, so the event
     /// can be found.
     func testKACaptureReportsItsAttemptAndCorrelatorAndTheRouteTakesThem() async throws {
-        let carrier = try makeSession()
-        let wire = RecordingTransport(sendingThrough: carrier.transport)
-        let delivered = DeliveredTelemetry(through: TelemetryEndpointTransport(transport: wire))
+        let delivered = DeliveredTelemetry()
         let session = PayabliSession(config: try PayabliConfig(
             entryPoint: named.entry,
             environment: named.environment,
             tokenProvider: { try await Secrets.fetchPaymentMethodAccessToken() }
         ), wiring: SessionWiring(telemetryTransport: delivered), sink: SdkStateSink(), predecessor: nil)
+        // The session's own transport, as a production session's telemetry uses: a batch goes out only on a held
+        // credential, and only the session that captures holds one.
+        let wire = RecordingTransport(sendingThrough: session.transport)
+        await delivered.route(through: TelemetryEndpointTransport(transport: wire))
         TelemetryRecorders.install(session.telemetry)
         defer { TelemetryRecorders.clear() }
         let flow = PayabliPayIn(session: session)
@@ -520,16 +522,21 @@ private actor RecordingTransport: PayabliTransport {
     }
 }
 
-/// Sends each batch through the route's own transport and keeps the events of every batch it accepted.
+/// Sends each batch through the route's own transport and keeps the events of every batch it accepted. A batch sent
+/// before the route is set is kept for a later flush.
 private actor DeliveredTelemetry: TelemetryTransport {
-    private let route: TelemetryEndpointTransport
+    private var route: TelemetryEndpointTransport?
     private(set) var accepted: [TelemetryEvent] = []
 
-    init(through route: TelemetryEndpointTransport) {
+    /// Sets the route every later batch is sent through.
+    ///
+    /// - Parameter route: the telemetry route's transport.
+    func route(through route: TelemetryEndpointTransport) {
         self.route = route
     }
 
     func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
+        guard let route else { return .kept }
         let outcome = await route.send(batch)
         if outcome == .delivered {
             accepted += batch
