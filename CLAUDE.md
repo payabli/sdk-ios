@@ -160,6 +160,15 @@ have none; they build as dependencies of the products and the test targets.
   case's payload, in the logging files `log_literal_not_static` a `String` literal type, and in the reader adapter
   `reader_credential_read_by_text` a credential read by its text rather than its key. The same script tests each of
   these.
+- **The SDK writes nothing until the host sets a level.** `PayabliSession.setLogLevel(_:)` (and
+  `PayabliSessionObjC.setLogLevel(_:)`, where a number no case names is `none`) writes `LogLevelSetting.shared`,
+  which keeps the host's explicit level apart from the automatic one, so an explicit `none` is silence. The
+  SDK derives no automatic level from the host's build; it is `none`. Every `PayabliLogger` reads that setting on
+  each record, writes only a record at or above it that the sink's `isLoggable` keeps, and builds the message only
+  then. A shipping logger is built with `PayabliLogger(category:)`; the initializer that takes a sink also takes a
+  cutoff, and only a test target opens it: `log_cutoff_outside_logger` names a `cutoff:` anywhere else in
+  `Sources/`. Spell `LogLevel.none` in full, because a bare `.none` beside an optional is `Optional.none`:
+  `log_level_bare_none` names one in the log-level files and their tests. `log-lint-rules-test.py` tests both.
 - **`.private` is not the fix for a field that must not be logged at all.** It redacts a normal view of
   the log and is the right tool for something loggable-but-sensitive. A cardholder name is not in that
   set: leave it out of the diagnostic payload rather than marking it private. The same goes for a

@@ -437,6 +437,7 @@ extension PayabliSDKCore::PayabliTheme {
   }
 }
 public typealias PayabliTokenRefresh = @Sendable () async throws -> Swift::String
+extension PayabliSDKCore::LogLevel : Swift::Hashable {}
 extension PayabliSDKCore::PayabliAttempt : Swift::Equatable {}
 extension PayabliSDKCore::PayabliAttempt : Swift::Hashable {}
 extension PayabliSDKCore::PayabliAttempt : Swift::RawRepresentable {}
@@ -452,7 +453,6 @@ extension PayabliSDKCore::PayabliErrorCategory : Swift::RawRepresentable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::Equatable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::Hashable {}
 extension PayabliSDKCore::PayabliErrorTypeCode : Swift::RawRepresentable {}
-extension PayabliSDKCore::LogLevel : Swift::Hashable {}
 extension PayabliSDKCore::PayabliLogLevelCode : Swift::Equatable {}
 extension PayabliSDKCore::PayabliLogLevelCode : Swift::Hashable {}
 extension PayabliSDKCore::PayabliLogLevelCode : Swift::RawRepresentable {}
