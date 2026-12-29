@@ -138,7 +138,7 @@ package enum TelemetryCatalog {
     /// - Parameter name: the event's catalog name.
     /// - Parameter correlator: the correlator recorded with it.
     /// - Returns: the correlator, or `nil` when the event may not carry one or it is not 22 base64url characters.
-    package static func paymentCorrelator(_ name: String, _ correlator: String?) -> String? {
+    package static func idempotencyKeyHash(_ name: String, _ correlator: String?) -> String? {
         guard let correlator, correlated.contains(name), isPaymentCorrelator(correlator) else { return nil }
         return correlator
     }

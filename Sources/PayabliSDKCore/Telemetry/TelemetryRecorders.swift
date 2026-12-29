@@ -69,13 +69,13 @@ package enum TelemetryRecorders {
     /// - Parameter properties: the declared properties, built only when a channel is installed.
     /// - Parameter occurredAt: when the reported thing happened.
     /// - Parameter waitsForBatch: holds even a failure for its batch, for a report the send-at-once rule must not move.
-    /// - Parameter paymentCorrelator: the payment the event belongs to, for an event the catalog lets carry one.
+    /// - Parameter idempotencyKeyHash: the payment the event belongs to, for an event the catalog lets carry one.
     package static func record(
         _ name: String,
         properties: @autoclosure () -> [String: String] = [:],
         occurredAt: Date = Date(),
         waitsForBatch: Bool = false,
-        paymentCorrelator: TelemetryPaymentCorrelator? = nil
+        idempotencyKeyHash: TelemetryPaymentCorrelator? = nil
     ) {
         guard let client = reading() else { return }
         defer { appended(client) }
@@ -84,7 +84,7 @@ package enum TelemetryRecorders {
             properties: properties(),
             occurredAt: occurredAt,
             waitsForBatch: waitsForBatch,
-            paymentCorrelator: paymentCorrelator
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 
@@ -96,14 +96,14 @@ package enum TelemetryRecorders {
     /// - Parameter properties: the declared properties, built only when a channel is installed.
     /// - Parameter occurredAt: when the reported thing happened.
     /// - Parameter waitsForBatch: holds even a failure for its batch, for a report the send-at-once rule must not move.
-    /// - Parameter paymentCorrelator: the payment the event belongs to, for an event the catalog lets carry one.
+    /// - Parameter idempotencyKeyHash: the payment the event belongs to, for an event the catalog lets carry one.
     package static func recordFor(
         _ session: TelemetrySessionContext,
         _ name: String,
         properties: @autoclosure () -> [String: String] = [:],
         occurredAt: Date = Date(),
         waitsForBatch: Bool = false,
-        paymentCorrelator: TelemetryPaymentCorrelator? = nil
+        idempotencyKeyHash: TelemetryPaymentCorrelator? = nil
     ) {
         guard let client = reading() else { return }
         defer { appended(client) }
@@ -113,7 +113,7 @@ package enum TelemetryRecorders {
             occurredAt: occurredAt,
             waitsForBatch: waitsForBatch,
             session: session,
-            paymentCorrelator: paymentCorrelator
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 

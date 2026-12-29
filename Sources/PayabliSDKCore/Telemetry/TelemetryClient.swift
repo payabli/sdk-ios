@@ -216,14 +216,14 @@ package actor TelemetryClient {
     /// - Parameter waitsForBatch: holds even a failure for its batch, for a report the send-at-once rule must not move.
     /// - Parameter session: the session the reported work began under, which the event carries; `nil` for this client's
     ///   own. One for another entry point or environment is dropped, since this channel cannot deliver it.
-    /// - Parameter paymentCorrelator: the payment the event belongs to, kept where the catalog allows one.
+    /// - Parameter idempotencyKeyHash: the payment the event belongs to, kept where the catalog allows one.
     package nonisolated func record(
         _ name: String,
         properties: [String: String] = [:],
         occurredAt: Date = Date(),
         waitsForBatch: Bool = false,
         session: TelemetrySessionContext? = nil,
-        paymentCorrelator: TelemetryPaymentCorrelator? = nil
+        idempotencyKeyHash: TelemetryPaymentCorrelator? = nil
     ) {
         if let session, session.entry != configuration.entry || session.environment != configuration.environment {
             logger.debug("telemetry_event_foreign_session: the session this event belongs to is not this channel's; dropped")
@@ -234,7 +234,7 @@ package actor TelemetryClient {
             properties,
             occurredAt,
             sessionId: session?.sessionId ?? sessionId,
-            paymentCorrelator: paymentCorrelator
+            idempotencyKeyHash: idempotencyKeyHash
         ) else { return }
         offer([event], sendsAtOnce: !waitsForBatch && Self.sendsAtOnce(name, event.properties))
     }
@@ -254,14 +254,14 @@ package actor TelemetryClient {
     /// - Parameter properties: the values recorded, held to the catalog.
     /// - Parameter occurredAt: when the reported thing happened.
     /// - Parameter sessionId: the session the event belongs to.
-    /// - Parameter paymentCorrelator: the payment the event belongs to, kept only where the catalog allows it.
+    /// - Parameter idempotencyKeyHash: the payment the event belongs to, kept only where the catalog allows it.
     /// - Returns: the event, or `nil` when it is dropped.
     private nonisolated func event(
         _ name: String,
         _ properties: [String: String],
         _ occurredAt: Date,
         sessionId: String,
-        paymentCorrelator: TelemetryPaymentCorrelator? = nil
+        idempotencyKeyHash: TelemetryPaymentCorrelator? = nil
     ) -> TelemetryEvent? {
         guard let properties = TelemetryCatalog.scrub(name, properties) else {
             logger.warning("telemetry_event_unknown: event not in the catalog; dropped")
@@ -276,7 +276,7 @@ package actor TelemetryClient {
             event: name,
             properties: properties,
             timestamp: occurredAt,
-            paymentCorrelator: TelemetryCatalog.paymentCorrelator(name, paymentCorrelator?.value)
+            idempotencyKeyHash: TelemetryCatalog.idempotencyKeyHash(name, idempotencyKeyHash?.value)
         )
     }
 

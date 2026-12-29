@@ -32,7 +32,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let events = await payInEvents()
         XCTAssertEqual(events.map { $0.properties["outcome"] }, ["refused_locally", "approved"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "1"], "a refused key is forgotten")
-        XCTAssertEqual(events.map(\.paymentCorrelator), transport.sentKeys.map(correlator(of:)))
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), transport.sentKeys.map(correlator(of:)))
         XCTAssertNotEqual(transport.sentKeys.first, transport.sentKeys.last)
     }
 
@@ -45,7 +45,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         XCTAssertEqual(events.map { $0.properties["outcome"] }, ["refused_locally"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1"])
         XCTAssertEqual(minted.keys.count, 1)
-        XCTAssertEqual(events.map(\.paymentCorrelator), minted.keys.map(correlator(of:)))
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), minted.keys.map(correlator(of:)))
         XCTAssertTrue(transport.sentKeys.isEmpty, "\(transport.sentKeys)")
     }
 
@@ -60,7 +60,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let last = await payInEvents().last
         XCTAssertEqual(last?.properties["outcome"], "refused_locally")
         XCTAssertNil(last?.properties["attempt"])
-        XCTAssertNil(last?.paymentCorrelator)
+        XCTAssertNil(last?.idempotencyKeyHash)
     }
 
     func testANewPaymentOnAReferenceWhoseKeyIsHeldCarriesNeitherAnAttemptNorACorrelator() async {
@@ -74,7 +74,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let last = await payInEvents().last
         XCTAssertEqual(last?.properties["outcome"], "refused_locally")
         XCTAssertNil(last?.properties["attempt"])
-        XCTAssertNil(last?.paymentCorrelator)
+        XCTAssertNil(last?.idempotencyKeyHash)
     }
 
     // MARK: - Sends that never left
@@ -91,7 +91,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let events = await payInEvents()
         XCTAssertEqual(Set(transport.sentKeys).count, 1, "\(transport.sentKeys)")
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2", "3", "4"])
-        XCTAssertEqual(Set(events.map(\.paymentCorrelator)), [correlator(of: transport.sentKeys.first)])
+        XCTAssertEqual(Set(events.map(\.idempotencyKeyHash)), [correlator(of: transport.sentKeys.first)])
     }
 
     // MARK: - Each route's retry
@@ -106,7 +106,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let events = await payInEvents()
         XCTAssertEqual(events.map(\.event), ["payin.authorize.completed", "payin.authorize.completed"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2"])
-        XCTAssertEqual(Set(events.map(\.paymentCorrelator)), [correlator(of: transport.sentKeys.first)])
+        XCTAssertEqual(Set(events.map(\.idempotencyKeyHash)), [correlator(of: transport.sentKeys.first)])
     }
 
     func testARepeatCaptureOfAnAuthorizationIsTheSecondAttempt() async throws {
@@ -121,7 +121,7 @@ final class PayInAttemptCountingTests: XCTestCase {
 
         let events = await payInEvents()
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2"])
-        XCTAssertEqual(Set(events.map(\.paymentCorrelator)), [correlator(of: transport.sentKeys.first)])
+        XCTAssertEqual(Set(events.map(\.idempotencyKeyHash)), [correlator(of: transport.sentKeys.first)])
     }
 
     func testACaptureTheFormSubmitsReportsItsAttemptAndItsKeysCorrelator() async throws {
@@ -134,7 +134,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let events = await payInEvents()
         XCTAssertEqual(events.map { $0.properties["origin"] }, ["form"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1"])
-        XCTAssertEqual(events.map(\.paymentCorrelator), transport.sentKeys.map(correlator(of:)))
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), transport.sentKeys.map(correlator(of:)))
     }
 
     // MARK: - Two operations at once
@@ -167,7 +167,7 @@ final class PayInAttemptCountingTests: XCTestCase {
             "payin.capture.completed"
         ])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, [nil, nil, nil, "1", "1"])
-        XCTAssertEqual(events.map(\.paymentCorrelator), [
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), [
             nil, nil, nil, correlator(of: other.sentKeys.first), correlator(of: hanging.firstKey)
         ])
         XCTAssertEqual(events.last?.properties["outcome"], "interrupted")
@@ -198,7 +198,7 @@ final class PayInAttemptCountingTests: XCTestCase {
         let events = await recorder.batches.joined().filter { $0.event == TelemetryEventName.payinCaptureCompleted }
         XCTAssertEqual(wire.keys, ["5b9d3e7a-session-key", "5b9d3e7a-session-key"])
         XCTAssertEqual(events.map { $0.properties["attempt"] }, ["1", "2"])
-        XCTAssertEqual(events.map(\.paymentCorrelator), wire.keys.map(correlator(of:)))
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), wire.keys.map(correlator(of:)))
     }
 
     // MARK: - Helpers

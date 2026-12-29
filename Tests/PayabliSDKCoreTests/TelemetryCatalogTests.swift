@@ -88,11 +88,11 @@ final class TelemetryCatalogTests: XCTestCase {
         let value = "sD9wxoBu3KEEGFZArKUC6Q"
 
         for name in TelemetryCatalog.events.keys {
-            let kept = TelemetryCatalog.paymentCorrelator(name, value)
+            let kept = TelemetryCatalog.idempotencyKeyHash(name, value)
             XCTAssertEqual(kept, correlated.contains(name) ? value : nil, name)
         }
-        XCTAssertNil(TelemetryCatalog.paymentCorrelator("payin.unknown.completed", value), "an unnamed event")
-        XCTAssertNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, nil))
+        XCTAssertNil(TelemetryCatalog.idempotencyKeyHash("payin.unknown.completed", value), "an unnamed event")
+        XCTAssertNil(TelemetryCatalog.idempotencyKeyHash(TelemetryEventName.payinCaptureCompleted, nil))
     }
 
     func testACorrelatorOfAnyOtherShapeIsDropped() {
@@ -117,8 +117,8 @@ final class TelemetryCatalogTests: XCTestCase {
         ]
 
         for value in refused {
-            XCTAssertNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, value), value)
+            XCTAssertNil(TelemetryCatalog.idempotencyKeyHash(TelemetryEventName.payinCaptureCompleted, value), value)
         }
-        XCTAssertNotNil(TelemetryCatalog.paymentCorrelator(TelemetryEventName.payinCaptureCompleted, "47DEQpj8HBSa-_TImW-5JA"))
+        XCTAssertNotNil(TelemetryCatalog.idempotencyKeyHash(TelemetryEventName.payinCaptureCompleted, "47DEQpj8HBSa-_TImW-5JA"))
     }
 }

@@ -26,7 +26,7 @@ package struct TelemetryEventBody: Encodable, Sendable {
     package let environment: String
     package let event: String
     package let properties: [String: String]
-    package let paymentCorrelator: String?
+    package let idempotencyKeyHash: String?
     package let deviceIdHash: String?
     package let deviceType: String?
     package let deviceOs: String?
@@ -46,7 +46,7 @@ package struct TelemetryEventBody: Encodable, Sendable {
         self.event = event.event
         properties = event.properties
         // Checked again here, so an event built without the client's check still carries only an allowed correlator.
-        paymentCorrelator = TelemetryCatalog.paymentCorrelator(event.event, event.paymentCorrelator)
+        idempotencyKeyHash = TelemetryCatalog.idempotencyKeyHash(event.event, event.idempotencyKeyHash)
         deviceIdHash = event.deviceIdHash.flatMap { $0.isEmpty ? nil : $0 }
         deviceType = facts.deviceType
         deviceOs = facts.deviceOs

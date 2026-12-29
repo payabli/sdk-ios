@@ -419,8 +419,8 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         XCTAssertEqual(accepted.count, 1, "the capture's event was not delivered")
         let event = try XCTUnwrap(accepted.first)
         XCTAssertEqual(event.properties["attempt"], "1")
-        let correlator = try XCTUnwrap(event.paymentCorrelator, "the capture's event carried no correlator")
-        let sentCorrelators = await wire.bodies.flatMap(Self.paymentCorrelators(ofCaptureEventsIn:))
+        let correlator = try XCTUnwrap(event.idempotencyKeyHash, "the capture's event carried no correlator")
+        let sentCorrelators = await wire.bodies.flatMap(Self.idempotencyKeyHashes(ofCaptureEventsIn:))
         // A batch the route refused is sent again, so a correlator may appear more than once. A failure names no
         // correlator, which is printed only when a run asks for identifiers.
         XCTAssertTrue(
@@ -433,14 +433,14 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     /// The correlator of each capture event in a telemetry batch as it was sent.
     ///
     /// - Parameter body: a request body the telemetry route was sent.
-    /// - Returns: each capture event's `paymentCorrelator`, in order; empty for a body that is not a batch.
-    private static func paymentCorrelators(ofCaptureEventsIn body: Data) -> [String] {
+    /// - Returns: each capture event's `idempotencyKeyHash`, in order; empty for a body that is not a batch.
+    private static func idempotencyKeyHashes(ofCaptureEventsIn body: Data) -> [String] {
         guard let batch = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let events = batch["events"] as? [[String: Any]]
         else { return [] }
         return events
             .filter { $0["event"] as? String == TelemetryEventName.payinCaptureCompleted }
-            .compactMap { $0["paymentCorrelator"] as? String }
+            .compactMap { $0["idempotencyKeyHash"] as? String }
     }
 
     // MARK: - Void

@@ -17,7 +17,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
     }
 
     func testAnEventPrintsItsNameAndNotItsCorrelator() {
-        let event = Self.event(paymentCorrelator: Self.correlator.value)
+        let event = Self.event(idempotencyKeyHash: Self.correlator.value)
 
         for rendering in Self.renderings(of: event) {
             XCTAssertTrue(rendering.contains(TelemetryEventName.payinCaptureCompleted), rendering)
@@ -26,7 +26,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
     }
 
     func testAnEventAndItsWireBodyPrintTheirPropertiesKeysAndNotTheirValues() {
-        let event = Self.event(paymentCorrelator: Self.correlator.value, properties: ["attempt": "1", "reason": Self.reason])
+        let event = Self.event(idempotencyKeyHash: Self.correlator.value, properties: ["attempt": "1", "reason": Self.reason])
         let body = TelemetryEventBody(
             event,
             facts: TelemetryDeviceFacts(deviceType: nil, deviceOs: "Ios", osVersion: nil, modelName: nil, packageName: nil)
@@ -34,11 +34,11 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
 
         XCTAssertEqual(
             String(describing: event),
-            "TelemetryEvent(event: payin.capture.completed, properties: [attempt, reason], paymentCorrelator: <redacted>)"
+            "TelemetryEvent(event: payin.capture.completed, properties: [attempt, reason], idempotencyKeyHash: <redacted>)"
         )
         XCTAssertEqual(
             String(describing: body),
-            "TelemetryEventBody(event: payin.capture.completed, properties: [attempt, reason], paymentCorrelator: <redacted>)"
+            "TelemetryEventBody(event: payin.capture.completed, properties: [attempt, reason], idempotencyKeyHash: <redacted>)"
         )
         for rendering in Self.renderings(of: event) + Self.renderings(of: body) {
             XCTAssertTrue(rendering.contains("reason"), rendering)
@@ -49,10 +49,10 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
 
     func testAWireBodyAndItsBatchPrintTheEventsNameAndNotItsCorrelator() {
         let body = TelemetryEventBody(
-            Self.event(paymentCorrelator: Self.correlator.value),
+            Self.event(idempotencyKeyHash: Self.correlator.value),
             facts: TelemetryDeviceFacts(deviceType: nil, deviceOs: "Ios", osVersion: nil, modelName: nil, packageName: nil)
         )
-        XCTAssertEqual(body.paymentCorrelator, Self.correlator.value, "the body carries the correlator it must hide")
+        XCTAssertEqual(body.idempotencyKeyHash, Self.correlator.value, "the body carries the correlator it must hide")
 
         for rendering in Self.renderings(of: body) + Self.renderings(of: TelemetryBatchBody(entry: "entry", events: [body])) {
             XCTAssertTrue(rendering.contains(TelemetryEventName.payinCaptureCompleted), rendering)
@@ -60,7 +60,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
         }
     }
 
-    private static func event(paymentCorrelator: String?, properties: [String: String] = ["attempt": "1"]) -> TelemetryEvent {
+    private static func event(idempotencyKeyHash: String?, properties: [String: String] = ["attempt": "1"]) -> TelemetryEvent {
         TelemetryEvent(
             sdkVersion: "0.1.0",
             sessionId: "session",
@@ -69,7 +69,7 @@ final class TelemetryCorrelatorDescriptionTests: XCTestCase {
             environment: "sandbox",
             event: TelemetryEventName.payinCaptureCompleted,
             properties: properties,
-            paymentCorrelator: paymentCorrelator
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 

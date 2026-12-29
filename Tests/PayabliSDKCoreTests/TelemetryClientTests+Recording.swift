@@ -31,14 +31,14 @@ extension TelemetryClientTests {
         let client = makeClient(batchSize: 3)
         let correlator = TelemetryPaymentCorrelator(idempotencyKey: "k1")
 
-        client.record(TelemetryEventName.payinVoidCompleted, paymentCorrelator: correlator)
-        client.record(TelemetryEventName.payinReadCompleted, paymentCorrelator: correlator)
-        client.record(TelemetryEventName.formPresented, paymentCorrelator: correlator)
+        client.record(TelemetryEventName.payinVoidCompleted, idempotencyKeyHash: correlator)
+        client.record(TelemetryEventName.payinReadCompleted, idempotencyKeyHash: correlator)
+        client.record(TelemetryEventName.formPresented, idempotencyKeyHash: correlator)
         await client.settled()
 
         let events = await transport.batches.flatMap(\.self)
         XCTAssertEqual(events.map(\.event), ["payin.void.completed", "payin.read.completed", "form.presented"])
-        XCTAssertEqual(events.map(\.paymentCorrelator), [correlator.value, nil, nil])
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), [correlator.value, nil, nil])
     }
 
     func testARecordForASessionKeepsItsCorrelator() async {
@@ -51,12 +51,12 @@ extension TelemetryClientTests {
             client.context,
             TelemetryEventName.payinAuthorizeCompleted,
             properties: ["outcome": "approved"],
-            paymentCorrelator: correlator
+            idempotencyKeyHash: correlator
         )
         await client.settled()
 
         let events = await transport.batches.flatMap(\.self)
-        XCTAssertEqual(events.map(\.paymentCorrelator), [correlator.value])
+        XCTAssertEqual(events.map(\.idempotencyKeyHash), [correlator.value])
     }
 }
 

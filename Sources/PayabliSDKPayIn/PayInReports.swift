@@ -81,10 +81,10 @@ final class PayInReports {
         let correlator = reserved?.correlator
         if let session {
             TelemetryRecorders.recordFor(
-                session, operation.event, properties: properties, occurredAt: now, paymentCorrelator: correlator
+                session, operation.event, properties: properties, occurredAt: now, idempotencyKeyHash: correlator
             )
         } else {
-            TelemetryRecorders.record(operation.event, properties: properties, occurredAt: now, paymentCorrelator: correlator)
+            TelemetryRecorders.record(operation.event, properties: properties, occurredAt: now, idempotencyKeyHash: correlator)
         }
     }
 

@@ -16,7 +16,7 @@ package struct TelemetryEvent: Encodable, Sendable {
     package let event: String
     package let properties: [String: String]
     /// The payment the event belongs to, for an event the catalog lets carry one.
-    package let paymentCorrelator: String?
+    package let idempotencyKeyHash: String?
 
     package init(
         sdkVersion: String,
@@ -27,7 +27,7 @@ package struct TelemetryEvent: Encodable, Sendable {
         event: String,
         properties: [String: String],
         timestamp: Date = Date(),
-        paymentCorrelator: String? = nil
+        idempotencyKeyHash: String? = nil
     ) {
         self.schemaVersion = Self.schemaVersion
         self.sdkVersion = sdkVersion
@@ -38,7 +38,7 @@ package struct TelemetryEvent: Encodable, Sendable {
         self.environment = environment
         self.event = event
         self.properties = properties
-        self.paymentCorrelator = paymentCorrelator
+        self.idempotencyKeyHash = idempotencyKeyHash
     }
 
     /// The same event with the device's identifier set.
@@ -55,7 +55,7 @@ package struct TelemetryEvent: Encodable, Sendable {
             event: event,
             properties: properties,
             timestamp: timestamp,
-            paymentCorrelator: paymentCorrelator
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 }
@@ -66,14 +66,14 @@ package struct TelemetryEvent: Encodable, Sendable {
 package protocol TelemetryEventRedacting: CustomStringConvertible, CustomReflectable {
     var event: String { get }
     var properties: [String: String] { get }
-    var paymentCorrelator: String? { get }
+    var idempotencyKeyHash: String? { get }
 }
 
 package extension TelemetryEventRedacting {
     var description: String {
         let keys = properties.keys.sorted().joined(separator: ", ")
-        let correlator = paymentCorrelator == nil ? "nil" : "<redacted>"
-        return "\(Self.self)(event: \(event), properties: [\(keys)], paymentCorrelator: \(correlator))"
+        let correlator = idempotencyKeyHash == nil ? "nil" : "<redacted>"
+        return "\(Self.self)(event: \(event), properties: [\(keys)], idempotencyKeyHash: \(correlator))"
     }
 
     var customMirror: Mirror {
@@ -82,7 +82,7 @@ package extension TelemetryEventRedacting {
             children: [
                 "event": event,
                 "propertyKeys": properties.keys.sorted(),
-                "hasPaymentCorrelator": paymentCorrelator != nil
+                "hasIdempotencyKeyHash": idempotencyKeyHash != nil
             ],
             displayStyle: .struct
         )
