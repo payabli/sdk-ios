@@ -9,6 +9,13 @@ final class TelemetryPaymentCorrelatorTests: XCTestCase {
         XCTAssertEqual(correlator.value, "sD9wxoBu3KEEGFZArKUC6Q")
     }
 
+    func testAnUpperCaseKeyIsHashedInTheCaseItIsSent() {
+        // A minted key is a `uuidString`, which is upper case. Lower-cased first it would give `JOIrWuJZ5V3sbIoy8lYCQA`.
+        let correlator = TelemetryPaymentCorrelator(idempotencyKey: "ABCDEFAB-0000-4000-8000-000000000001")
+
+        XCTAssertEqual(correlator.value, "vX_skCADic-QnADpau-7VQ")
+    }
+
     func testTheDigestIsWrittenInTheURLAlphabetWithoutPadding() {
         // Standard base64 writes this digest `47DEQpj8HBSa+/TImW+5JA==`.
         XCTAssertEqual(TelemetryPaymentCorrelator(idempotencyKey: "").value, "47DEQpj8HBSa-_TImW-5JA")
