@@ -3,7 +3,7 @@ import PayabliSDKCore
 
 /// The payment a held key was sent for, so a declared retry goes out under that key only for the same payment. Kept in
 /// memory beside the key and dropped with it; it names an amount, so it never prints its fields.
-struct ChargeDescription: CustomStringConvertible {
+struct ChargeDescription: CustomStringConvertible, CustomReflectable {
     private let amount: Decimal
     private let serviceFee: Decimal
     private let currency: PayabliCurrency
@@ -20,6 +20,10 @@ struct ChargeDescription: CustomStringConvertible {
 
     var description: String {
         "ChargeDescription(redacted)"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: [:], displayStyle: .struct)
     }
 
     /// Whether a retry describing `retry` repeats this payment.

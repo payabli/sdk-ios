@@ -4,7 +4,7 @@ import PayabliSDKCore
 /// The payment a held key was made for, so a retry sends that key only for the same payment.
 ///
 /// Kept in memory beside the key and dropped with it. It names an amount, so it never prints its fields.
-struct HeldPaymentDescription: Equatable, CustomStringConvertible {
+struct HeldPaymentDescription: Equatable, CustomStringConvertible, CustomReflectable {
     /// What kind of method the payment is taken from, without the method's details.
     enum MethodKind: Equatable {
         case card
@@ -32,6 +32,10 @@ struct HeldPaymentDescription: Equatable, CustomStringConvertible {
 
     var description: String {
         "HeldPaymentDescription(redacted)"
+    }
+
+    var customMirror: Mirror {
+        Mirror(self, children: [:], displayStyle: .struct)
     }
 
     /// Whether a retry describing `retry` repeats this payment.

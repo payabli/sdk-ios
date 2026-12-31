@@ -265,9 +265,10 @@ enum TapToPayErrorTranslation {
     }
 }
 
-/// How far a charge got, which decides what its failure tells a host.
+/// How far a charge got, which decides what its failure tells a host. Its description and mirror name none of its
+/// fields, so the transaction it holds reaches no assertion failure or crash report.
 @MainActor
-final class ChargeProgress {
+final class ChargeProgress: CustomStringConvertible, CustomReflectable {
     var paymentTransId: String?
     var askedForCard = false
     var reserved = false
@@ -276,6 +277,14 @@ final class ChargeProgress {
     /// Whether the caller cancelled the read or the payer dismissed it, which the failure that reaches the host may
     /// no longer show.
     var readCancelled = false
+
+    nonisolated var description: String {
+        "ChargeProgress(redacted)"
+    }
+
+    nonisolated var customMirror: Mirror {
+        Mirror(self, children: [:], displayStyle: .class)
+    }
 }
 
 @available(iOS 18.0, *)

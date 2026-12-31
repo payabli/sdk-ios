@@ -15,6 +15,8 @@ package struct TelemetryEvent: Encodable, Sendable {
     package let environment: String
     package let event: String
     package let properties: [String: String]
+    /// The payment the event belongs to, for an event the catalog lets carry one.
+    package let idempotencyKeyHash: String?
 
     package init(
         sdkVersion: String,
@@ -24,7 +26,8 @@ package struct TelemetryEvent: Encodable, Sendable {
         environment: String,
         event: String,
         properties: [String: String],
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        idempotencyKeyHash: String? = nil
     ) {
         self.schemaVersion = Self.schemaVersion
         self.sdkVersion = sdkVersion
@@ -35,6 +38,7 @@ package struct TelemetryEvent: Encodable, Sendable {
         self.environment = environment
         self.event = event
         self.properties = properties
+        self.idempotencyKeyHash = idempotencyKeyHash
     }
 
     /// The same event with the device's identifier set.
@@ -50,10 +54,42 @@ package struct TelemetryEvent: Encodable, Sendable {
             environment: environment,
             event: event,
             properties: properties,
-            timestamp: timestamp
+            timestamp: timestamp,
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 }
+
+/// An event, as the client records it or as it goes on the wire, that prints its name, its properties' keys and
+/// whether it carries a correlator. A property's value may be an error's reason or a service's code, so it is left out,
+/// and so is the correlator.
+package protocol TelemetryEventRedacting: CustomStringConvertible, CustomReflectable {
+    var event: String { get }
+    var properties: [String: String] { get }
+    var idempotencyKeyHash: String? { get }
+}
+
+package extension TelemetryEventRedacting {
+    var description: String {
+        let keys = properties.keys.sorted().joined(separator: ", ")
+        let correlator = idempotencyKeyHash == nil ? "nil" : "<redacted>"
+        return "\(Self.self)(event: \(event), properties: [\(keys)], idempotencyKeyHash: \(correlator))"
+    }
+
+    var customMirror: Mirror {
+        Mirror(
+            self,
+            children: [
+                "event": event,
+                "propertyKeys": properties.keys.sorted(),
+                "hasIdempotencyKeyHash": idempotencyKeyHash != nil
+            ],
+            displayStyle: .struct
+        )
+    }
+}
+
+extension TelemetryEvent: TelemetryEventRedacting {}
 
 /// Catalog of event names emitted by the SDK.
 package enum TelemetryEventName {

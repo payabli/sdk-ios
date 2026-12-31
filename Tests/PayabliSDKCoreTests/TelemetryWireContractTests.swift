@@ -5,6 +5,9 @@ import XCTest
 /// What the telemetry route reads: the `{ entry, events }` envelope, a string schema version, UTC
 /// milliseconds, and the device facts beneath every event.
 final class TelemetryWireContractTests: XCTestCase {
+    /// The member that carries a payment's correlator, read by the test that finds it and by those that find it absent.
+    private static let correlatorMember = "idempotencyKeyHash"
+
     private let facts = TelemetryDeviceFacts(
         deviceType: "Softpos",
         deviceOs: "Ios",
@@ -137,6 +140,69 @@ final class TelemetryWireContractTests: XCTestCase {
         XCTAssertEqual(accepted, .kept)
     }
 
+    func testAPaymentsCorrelatorIsItsOwnMemberAndNotAProperty() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+
+        await makeTransport(facts: facts).send([
+            event(properties: ["outcome": "approved", "attempt": "2"], idempotencyKeyHash: "sD9wxoBu3KEEGFZArKUC6Q")
+        ])
+
+        let sent = try XCTUnwrap(try firstEvent(stub.requests.first?.httpBody))
+        XCTAssertEqual(sent[Self.correlatorMember] as? String, "sD9wxoBu3KEEGFZArKUC6Q")
+        XCTAssertEqual(sent["properties"] as? [String: String], ["outcome": "approved", "attempt": "2"])
+    }
+
+    func testAnEventWithNoCorrelatorLeavesTheMemberOut() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+
+        await makeTransport(facts: facts).send([event(properties: ["outcome": "approved"])])
+
+        let sent = try XCTUnwrap(try firstEvent(stub.requests.first?.httpBody))
+        XCTAssertFalse(sent.keys.contains(Self.correlatorMember), "\(sent.keys)")
+    }
+
+    func testABodyLeavesOutACorrelatorOnAnEventThatMayNotCarryOne() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+
+        await makeTransport(facts: facts).send([
+            event(name: TelemetryEventName.sdkInitialized, idempotencyKeyHash: "sD9wxoBu3KEEGFZArKUC6Q")
+        ])
+
+        let body = try XCTUnwrap(stub.requests.first?.httpBody)
+        let sent = try XCTUnwrap(try firstEvent(body))
+        XCTAssertEqual(sent["event"] as? String, TelemetryEventName.sdkInitialized)
+        XCTAssertFalse(sent.keys.contains(Self.correlatorMember), "\(sent.keys)")
+        XCTAssertNil(body.range(of: Data("sD9wxoBu3KEEGFZArKUC6Q".utf8)))
+    }
+
+    func testABodyLeavesOutACorrelatorOfAnotherShape() async throws {
+        let stub = RecordingStub(status: 202)
+        stub.install()
+        defer { stub.uninstall() }
+        let key = "3f2a1c4e-0b6d-4e8f-9a1b-2c3d4e5f6a7b"
+
+        await makeTransport(facts: facts).send([event(idempotencyKeyHash: key)])
+
+        let body = try XCTUnwrap(stub.requests.first?.httpBody)
+        let sent = try XCTUnwrap(try firstEvent(body))
+        XCTAssertEqual(sent["event"] as? String, TelemetryEventName.payinCaptureCompleted)
+        XCTAssertFalse(sent.keys.contains(Self.correlatorMember), "\(sent.keys)")
+        XCTAssertNil(body.range(of: Data(key.utf8)))
+    }
+
+    func testTheDeviceStampKeepsTheCorrelator() {
+        let stamped = event(idempotencyKeyHash: "sD9wxoBu3KEEGFZArKUC6Q").carrying(deviceIdHash: "device")
+
+        XCTAssertEqual(stamped.idempotencyKeyHash, "sD9wxoBu3KEEGFZArKUC6Q")
+        XCTAssertEqual(stamped.deviceIdHash, "device")
+    }
+
     func testALinkageLookupAnswersByClassName() {
         XCTAssertTrue(CardPresentLinkage.resolves("NSObject"))
         XCTAssertFalse(CardPresentLinkage.resolves("PayabliNoSuchClassAnywhere"))
@@ -163,9 +229,11 @@ final class TelemetryWireContractTests: XCTestCase {
     }
 
     private func event(
+        name: String = TelemetryEventName.payinCaptureCompleted,
         deviceIdHash: String? = nil,
         properties: [String: String] = [:],
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        idempotencyKeyHash: String? = nil
     ) -> TelemetryEvent {
         TelemetryEvent(
             sdkVersion: "0.1.0",
@@ -173,9 +241,10 @@ final class TelemetryWireContractTests: XCTestCase {
             deviceIdHash: deviceIdHash,
             entry: "an-entry-point",
             environment: "sandbox",
-            event: "payin.capture.completed",
+            event: name,
             properties: properties,
-            timestamp: timestamp
+            timestamp: timestamp,
+            idempotencyKeyHash: idempotencyKeyHash
         )
     }
 

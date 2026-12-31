@@ -359,6 +359,90 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
         XCTAssertEqual(sent, 0, "a request was sent")
     }
 
+    /// A live capture's event carries its attempt and correlator, and the route accepts the batch that holds it. The
+    /// correlator, a digest of the key and never the key, is printed when a run asks for identifiers, so the event
+    /// can be found.
+    func testKACaptureReportsItsAttemptAndCorrelatorAndTheRouteTakesThem() async throws {
+        let delivered = DeliveredTelemetry()
+        let session = PayabliSession(config: try PayabliConfig(
+            entryPoint: named.entry,
+            environment: named.environment,
+            tokenProvider: { try await Secrets.fetchPaymentMethodAccessToken() }
+        ), wiring: SessionWiring(telemetryTransport: delivered), sink: SdkStateSink(), predecessor: nil)
+        // The session's own transport, as a production session's telemetry uses: a batch goes out only on a held
+        // credential, and only the session that captures holds one.
+        let wire = RecordingTransport(sendingThrough: session.transport)
+        await delivered.route(through: TelemetryEndpointTransport(transport: wire))
+        TelemetryRecorders.install(session.telemetry)
+        // The host app's session reports through the process's one channel, so it gets that channel back.
+        defer {
+            if let host = PayabliSession.current {
+                TelemetryRecorders.install(host.telemetry)
+            } else {
+                TelemetryRecorders.clear()
+            }
+        }
+        let flow = PayabliPayIn(session: session)
+
+        let captured: PayabliPayInResult
+        do {
+            captured = try await flow.capture(request(with: try card()))
+        } catch let unsettled as PayabliPayInError.Unsettled {
+            // The service may hold the capture, so it is reversed when the error names its transaction. When it
+            // names none, the payment's reference is what reads it back.
+            if let transId = unsettled.paymentTransId {
+                await reverse(transId, on: flow, whenLeftStanding: "the unsettled capture was left standing")
+            } else {
+                LiveEnvironment.reportIdentifier(
+                    "UNSETTLED_REFERENCE",
+                    unsettled.paymentReference ?? "<none>",
+                    env: named.name
+                )
+                XCTFail(
+                    "the capture's outcome is unknown and it may be standing: read it back by the reference "
+                        + "reported as PAYABLI_UNSETTLED_REFERENCE"
+                )
+            }
+            throw unsettled
+        }
+        // The code and none of the reason, which is the service's own text.
+        let transId = try XCTUnwrap(
+            captured.transaction?.paymentTransId,
+            "capture returned no paymentTransId: code=\(captured.code)"
+        )
+        // Reversed before any assertion on the telemetry.
+        await reverse(transId, on: flow, whenLeftStanding: "the transaction was left standing")
+        await TelemetryRecorders.settled()
+        await session.telemetry.flush()
+
+        let accepted = await delivered.accepted.filter { $0.event == TelemetryEventName.payinCaptureCompleted }
+        XCTAssertEqual(accepted.count, 1, "the capture's event was not delivered")
+        let event = try XCTUnwrap(accepted.first)
+        XCTAssertEqual(event.properties["attempt"], "1")
+        let correlator = try XCTUnwrap(event.idempotencyKeyHash, "the capture's event carried no correlator")
+        let sentCorrelators = await wire.bodies.flatMap(Self.idempotencyKeyHashes(ofCaptureEventsIn:))
+        // A batch the route refused is sent again, so a correlator may appear more than once. A failure names no
+        // correlator, which is printed only when a run asks for identifiers.
+        XCTAssertTrue(
+            Set(sentCorrelators) == [correlator],
+            "a batch sent did not carry the capture's correlator (\(Set(sentCorrelators).count) distinct sent)"
+        )
+        LiveEnvironment.reportIdentifier("CORRELATOR", correlator, env: named.name)
+    }
+
+    /// The correlator of each capture event in a telemetry batch as it was sent.
+    ///
+    /// - Parameter body: a request body the telemetry route was sent.
+    /// - Returns: each capture event's `idempotencyKeyHash`, in order; empty for a body that is not a batch.
+    private static func idempotencyKeyHashes(ofCaptureEventsIn body: Data) -> [String] {
+        guard let batch = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let events = batch["events"] as? [[String: Any]]
+        else { return [] }
+        return events
+            .filter { $0["event"] as? String == TelemetryEventName.payinCaptureCompleted }
+            .compactMap { $0["idempotencyKeyHash"] as? String }
+    }
+
     // MARK: - Void
 
     /// Reads `transId` until the service finds it, every 10 seconds for at most 5 minutes.
@@ -424,10 +508,12 @@ final class CardNotPresentOnDeviceTests: XCTestCase {
     }
 }
 
-/// Sends every request through the session's own transport and counts them, so a test can say none went out.
+/// Sends every request through the session's own transport and counts them and keeps their bodies, so a test can say
+/// none went out or read what did.
 private actor RecordingTransport: PayabliTransport {
     private let base: any PayabliTransport
     private(set) var sent = 0
+    private(set) var bodies: [Data] = []
 
     init(sendingThrough base: any PayabliTransport) {
         self.base = base
@@ -435,6 +521,7 @@ private actor RecordingTransport: PayabliTransport {
 
     func perform(_ request: PayabliRequest) async throws -> PayabliResponse {
         sent += 1
+        bodies += request.body.map { [$0] } ?? []
         return try await base.perform(request)
     }
 
@@ -443,7 +530,31 @@ private actor RecordingTransport: PayabliTransport {
         decoding: T.Type
     ) async throws -> PayabliV2Envelope<T> {
         sent += 1
+        bodies += request.body.map { [$0] } ?? []
         return try await base.performV2(request, decoding: decoding)
+    }
+}
+
+/// Sends each batch through the route's own transport and keeps the events of every batch it accepted. A batch sent
+/// before the route is set is kept for a later flush.
+private actor DeliveredTelemetry: TelemetryTransport {
+    private var route: TelemetryEndpointTransport?
+    private(set) var accepted: [TelemetryEvent] = []
+
+    /// Sets the route every later batch is sent through.
+    ///
+    /// - Parameter route: the telemetry route's transport.
+    func route(through route: TelemetryEndpointTransport) {
+        self.route = route
+    }
+
+    func send(_ batch: [TelemetryEvent]) async -> TelemetrySendOutcome {
+        guard let route else { return .kept }
+        let outcome = await route.send(batch)
+        if outcome == .delivered {
+            accepted += batch
+        }
+        return outcome
     }
 }
 
